@@ -266,7 +266,8 @@ export default class TaskIds {
     // A day's [>] line (OBS-254): the line Schedule leaves on a day, under its parent, in place of a nested task
     // it sent through the parent's note. A nested [>] checklist line ending in a forward date and an ID; the
     // caller knows the note is a daily note. It's one of its subtask's lines: the search by ID finds it, its
-    // forward date follows the subtask, and nothing else on it counts (it never carries a ⭕, 🗃️ or ↗).
+    // forward date names the day the subtask went to from there, as a task's [>] line on a day does (OBS-354), and
+    // nothing else on it counts (it never carries a ⭕, 🗃️ or ↗).
     /** @param {string[]} lines @param {number} i @param {NameReader} [read] @returns {boolean} */
     static isDayLine(lines, i, read) {
         return (lines[i] ?? "").match(TaskIds.CHECKBOX)?.[1] === ">" && TaskIds.isNestedSent(lines, i, read);
@@ -288,24 +289,29 @@ export default class TaskIds {
     // and an older breadcrumb in front of it taken off; with `reopen`, a done or canceled one becomes [>]
     // too, since the task is open elsewhere now (rule 13); with `mark` ("x" or "-"), each one is finished
     // instead, since the task was (CheckOff, OBS-232). A nested task sent on its own from the note (isNestedSent) is
-    // one of these lines too (OBS-254). With `sub`, in a daily note, only its day's [>] lines
-    // (isDayLine), whose forward date follows and which are never finished or reopened. { text, changed }.
+    // one of these lines too (OBS-254). With `names`, in a daily note, only its [>] lines there, at the top of their
+    // nest or a day's [>] line (isDayLine), whose forward date names a note `names` (a link's name → whether it's
+    // that note) says yes to: a day's date changes only when the day it names loses the task's line (OBS-354).
+    // Those lines are never finished or reopened, and one a reopen has just opened is passed by. { text, changed }.
     // Line endings are kept.
     /**
      * @param {string} text
      * @param {string} id
      * @param {string | null} link
-     * @param {{ reopen?: boolean, mark?: string | null, sub?: boolean, read?: NameReader }} [options]
+     * @param {{ reopen?: boolean, mark?: string | null, names?: ((linkpath: string) => boolean) | null, read?: NameReader }} [options]
      * @returns {{ text: string, changed: boolean }}
      */
-    static setForwardIn(text, id, link, { reopen = false, mark = null, sub = false, read } = {}) {
+    static setForwardIn(text, id, link, { reopen = false, mark = null, names = null, read } = {}) {
         let changed = false;
         const all = text.split("\n");
         const lines = all.map((l, i) => {
             const cr = l.endsWith("\r") ? "\r" : "";
             const bare = cr ? l.slice(0, -1) : l;
-            if (sub) {
-                if (!TaskIds.isDayLine(all, i, read) || TaskIds.idOf(bare)?.toLowerCase() !== id.toLowerCase()) return l;
+            if (names) {
+                if (bare.match(TaskIds.CHECKBOX)?.[1] !== ">" || TaskIds.isEvent(bare) || TaskIds.idOf(bare)?.toLowerCase() !== id.toLowerCase()) return l;
+                if (!TaskIds.isTop(all, i) && !TaskIds.isDayLine(all, i, read)) return l;
+                const fwd = TaskIds.forwardOf(bare, read);
+                if (!fwd || !names(fwd.linkpath)) return l;
                 const next = TaskIds.withForward(bare, link, read);
                 if (next === bare) return l;
                 changed = true;
@@ -601,7 +607,8 @@ export default class TaskIds {
     // forward date is checked as a sent line's, and its project isn't compared.
     // Returns [{ rule, id, lines: [{ path, line, text }], detail }], in the spec's order: "project" (two
     // projects), "open" (open twice), "finished" (done while open, or done on two days), "forward" (a
-    // source's forward date points where the task isn't), "notes" (lines in two notes outside the periodic
+    // source's forward date points where the task isn't, or a day's [>] line's at a note with no line of the
+    // task, OBS-354), "notes" (lines in two notes outside the periodic
     // notes), "ownNotes" (two different ⋯ notes), "twice" (an ID twice in a note), "trailing" (text after
     // a task's ID, which Obsidian then doesn't read).
     /**
@@ -664,12 +671,18 @@ export default class TaskIds {
             const at = open.filter((h) => h.kind !== "other");
             if (!at.length && !open.length) at.push(...finished.filter((h) => h.kind !== "other").slice(0, 1));
             const current = at[0] ?? null;
-            for (const s of hits.filter((h) => (h.kind === "other" || h.sub) && !isOpen(h))) {
+            // A day's [>] lines, at the left edge or nested (OBS-354): each names the day the task went to from there
+            const onDay = (/** @type {TaskHit<N>} */ h) => h.kind === "day" && h.task === ">";
+            for (const s of hits.filter((h) => (h.kind === "other" || h.sub || onDay(h)) && !isOpen(h))) {
                 const fwd = TaskIds.forwardOf(s.text, read);
-                // A [>] line with its date in front is in the old shape: the backfill gives it its forward date
-                if (!fwd && (s.task !== ">" || TaskIds.oldForward(s.text, read))) continue;
+                // A [>] line with its date in front is in the old shape, and a day's [>] line written before OBS-354
+                // has none: the backfill gives it its forward date
+                if (!fwd && (s.task !== ">" || onDay(s) || TaskIds.oldForward(s.text, read))) continue;
                 const to = fwd ? resolve(fwd.linkpath, s.path) : null;
-                if (fwd && at.some((h) => h.path === to) && (fwd.id ?? "").toLowerCase() === id) continue;
+                // A day's line is right while the note it names holds a line of the task; a sent line in a note, while
+                // the task is there
+                const there = onDay(s) ? hits.some((h) => h !== s && h.kind !== "other" && h.path === to) : at.some((h) => h.path === to);
+                if (fwd && there && (fwd.id ?? "").toLowerCase() === id) continue;
                 out.push({ rule: "forward", id, lines: [s, ...(current ? [current] : [])].map(TaskIds.where), detail: { to, missing: !fwd } });
             }
             const others = hits.filter((h) => h.kind === "other");

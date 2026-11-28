@@ -105,6 +105,17 @@ test("setForwardIn: top-level lines only, and with `reopen` a done or canceled l
     assert.equal(TaskIds.setForwardIn(text, "k3x9m2", F, { reopen: true }).text, [`- [>] Book it ${F} ^k3x9m2`, `- [>] Book it again ${F} ^k3x9m2`, `- [>] Sent ${F} ^k3x9m2`, "- [ ] Open ^k3x9m2", "\t- [x] Nested ^k3x9m2"].join("\n"));
 });
 
+test("setForwardIn with `names`: in a daily note, only the task's [>] lines whose forward date names that note, at the left edge or nested as a day's [>] line; never a finished, open or undated line, or another task's (OBS-354)", () => {
+    const G = "[[2026-10-09#^k3x9m2|10/9]]";
+    const names = (linkpath) => linkpath === "2026-10-08";
+    const text = [`- [>] Book it ${F} [[Kestrel|⭕]] ^k3x9m2`, "\t- 9:00am - 9:30am", "- [ ] Errands ^q1w2e3", `\t- [>] Book it ${F} ^k3x9m2`, "- [>] Names another day [[2026-10-07#^k3x9m2|10/7]] ^k3x9m2", `- [x] Done ${F} ^k3x9m2`, `- [/] Reopened ${F} ^k3x9m2`, "- [>] Written before ^k3x9m2", `- [>] Another task ${F} ^zzzzzz`].join("\r\n");
+    const out = TaskIds.setForwardIn(text, "k3x9m2", G, { names });
+    const want = text.split("\r\n");
+    want[0] = `- [>] Book it ${G} [[Kestrel|⭕]] ^k3x9m2`;
+    want[3] = `\t- [>] Book it ${G} ^k3x9m2`;
+    assert.deepEqual([out.text, out.changed], [want.join("\r\n"), true]);
+    assert.equal(TaskIds.setForwardIn(text, "k3x9m2", G, { names: () => false }).changed, false);
+});
 test("setForwardIn, review: a capital [X] source line is a finished one too (OBS-193)", () => {
     assert.equal(TaskIds.setForwardIn("- [X] Book it ^k3x9m2", "k3x9m2", F, { reopen: true }).text, `- [>] Book it ${F} ^k3x9m2`);
 });
@@ -297,6 +308,22 @@ test("check 3: done while still open; done on two days", () => {
 test("check 4: a forward date pointing where the task isn't, or a [>] source with none", () => {
     assert.deepEqual(run([{ ...SRC, text: SRC.text.replace("2026-10-08#", "2026-10-06#").replace("10/8]]", "10/6]]") }, OPEN]), [["forward", ["P/Kestrel.md:0", "days/2026-10-08.md:0"]]]);
     assert.deepEqual(run([{ ...SRC, text: "- [>] Book it ^k3x9m2" }, OPEN]).map((v) => v[0]), ["forward"]);
+});
+test("check 4 on days (OBS-354): a day's [>] line is right while the note its date names holds a line of the task; one with no date, written before, isn't listed; a sent line in a note still names where the task is", () => {
+    const d7 = (fwd) => ({ path: "days/2026-10-07.md", kind: "day", text: `- [>] Book it ${fwd}[[Kestrel|⭕]] ^k3x9m2\n\t- 9:00am - 9:30am` });
+    const D8 = { path: "days/2026-10-08.md", kind: "day", text: "- [>] Book it [[2026-10-09#^k3x9m2|10/9]] [[Kestrel|⭕]] ^k3x9m2\n\t- 9:00am - 9:30am" };
+    const D9 = { path: "days/2026-10-09.md", kind: "day", text: "- [/] Book it [[Kestrel|⭕]] ^k3x9m2" };
+    assert.deepEqual(run([d7("[[2026-10-08#^k3x9m2|10/8]] "), D8, D9]), [], "10/7 names 10/8, where it went from there, though it's on 10/9 now");
+    assert.deepEqual(run([d7("[[2026-10-06#^k3x9m2|10/6]] "), D8, D9]), [["forward", ["days/2026-10-07.md:0", "days/2026-10-09.md:0"]]]);
+    assert.deepEqual(run([d7("[[2026-10-07#^k3x9m2|10/7]] "), D8, D9]).map((v) => v[0]), ["forward"], "its own day, which has no other line of the task");
+    assert.deepEqual(run([d7(""), D8, D9]), [], "no date: written before");
+    // A nested task's day [>] line, the same way
+    const nested = (fwd) => ({ path: "days/2026-10-07.md", kind: "day", text: `- [ ] Errands [[Kestrel|⭕]] ^q1w2e3\n\t- [>] Book it ${fwd} ^k3x9m2` });
+    assert.deepEqual(run([nested("[[2026-10-08#^k3x9m2|10/8]]"), D8, D9]), []);
+    assert.deepEqual(run([nested("[[2026-10-06#^k3x9m2|10/6]]"), D8, D9]).map((v) => v[0]), ["forward"]);
+    // A note's sent line names where the task is now, not where it went first
+    assert.deepEqual(run([SRC, D8, D9]), [["forward", ["P/Kestrel.md:0", "days/2026-10-09.md:0"]]]);
+    assert.deepEqual(run([{ ...SRC, text: SRC.text.replace("2026-10-08#", "2026-10-09#").replace("10/8]]", "10/9]]") }, D8, D9]), []);
 });
 test("check 5: an ID twice in one note", () => {
     assert.deepEqual(run([SRC, { ...OPEN, text: `${OPEN.text}\n${OPEN.text}` }]).map((v) => v[0]), ["open", "twice"]);

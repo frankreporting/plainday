@@ -46,13 +46,13 @@ scenario("a block ID of your own that a line on a day also has: the first send g
 scenario("a worked-on day line whose block ID of your own an open line on another day has is forwarded with a fresh one; an untouched one isn't moved onto that day", async ({ lag }) => {
     const other = "- [ ] Water the plants ^agenda\n";
     // Forwarded to another day, and onto the day with the other line
-    for (const to of ["2026-09-17", "2026-09-16"]) {
+    for (const [to, label] of [["2026-09-17", "9/17"], ["2026-09-16", "9/16"]]) {
         const v = standIn({ notes: { [KES]: KES_TEXT, [day("2026-09-15")]: "- [/] Draft the agenda [[Kestrel|⭕]] ^agenda\n\t- 9:00am - 9:30am\n", [day("2026-09-16")]: other }, open: day("2026-09-15"), at: 0, lag });
         await v.schedule(to);
         assert.deepEqual(v.check(), [], to);
         const id = idIn(v.notes()[day("2026-09-15")]);
         assert.notEqual(id, "agenda");
-        assert.equal(v.notes()[day("2026-09-15")], `- [>] Draft the agenda [[Kestrel|⭕]] ^${id}\n\t- 9:00am - 9:30am\n`, to);
+        assert.equal(v.notes()[day("2026-09-15")], `- [>] Draft the agenda [[${to}#^${id}|${label}]] [[Kestrel|⭕]] ^${id}\n\t- 9:00am - 9:30am\n`, to);
         assert.ok(v.notes()[day(to)].includes(`- [/] Draft the agenda [[Kestrel|⭕]] ^${id}`), to);
         assert.ok(v.notes()[day("2026-09-16")].startsWith(other), "the other task stays");
         assert.match(v.notices.join("\n"), /\^agenda is also on a line in another note/);
@@ -82,7 +82,7 @@ scenario("a day's [>] line clicked back to [ ] and scheduled is forwarded with i
     editor.replaceRange(" ", { line: 0, ch: 3 }, { line: 0, ch: 4 });
     await v.schedule("2026-09-21");
     assert.deepEqual([...idsIn(v)], [id], "one ID: 9/16's time stays with its task");
-    assert.equal(v.notes()[day("2026-09-16")].trim(), `- [>] Book the photographer [[Kestrel#^${id}|⭕]] ^${id}\n\t- 9:00am - 9:30am`);
+    assert.equal(v.notes()[day("2026-09-16")].trim(), `- [>] Book the photographer [[2026-09-21#^${id}|9/21]] [[Kestrel#^${id}|⭕]] ^${id}\n\t- 9:00am - 9:30am`);
     assert.deepEqual(v.check().map((x) => x.rule), ["open"], "open on 9/18 and 9/21, listed; Kestrel's forward date names 9/21, one of them");
     assert.doesNotMatch(v.notices.join("\n"), /got a new ID/);
 });
@@ -108,7 +108,7 @@ scenario("a worked-on task is forwarded with its ID on both lines, and no task n
     await v.schedule("2026-09-18");
     assert.deepEqual(v.check(), []);
     const id = idIn(v.notes()[day("2026-09-16")]);
-    assert.equal(v.notes()[day("2026-09-16")], `- [>] Call the printer [[Kestrel|⭕]] ^${id}\n\t- 9:00am - 9:30am\n`);
+    assert.equal(v.notes()[day("2026-09-16")], `- [>] Call the printer [[2026-09-18#^${id}|9/18]] [[Kestrel|⭕]] ^${id}\n\t- 9:00am - 9:30am\n`);
     assert.equal(v.notes()[day("2026-09-18")].trim() + "\n", `- [/] Call the printer [[Kestrel|⭕]] ^${id}\n`);
     assert.deepEqual(Object.keys(v.notes()).sort(), [KES, day("2026-09-16"), day("2026-09-18")].sort(), "no note made");
     assert.deepEqual(v.notices, []);
@@ -121,7 +121,7 @@ scenario("Schedule from a plain line under a task schedules its task: with time 
         await v.schedule("2026-09-18");
         assert.deepEqual(v.check(), [], `from line ${at}`);
         const id = idIn(v.notes()[day("2026-09-16")]);
-        assert.equal(v.notes()[day("2026-09-16")], `- [>] Kestrel errands [[Kestrel|⭕]] ^${id}\n\t- [/] Call the printer\n\t\t- 9:00am - 9:30am\n\t- ask about the toner brand\n`, `from line ${at}`);
+        assert.equal(v.notes()[day("2026-09-16")], `- [>] Kestrel errands [[2026-09-18#^${id}|9/18]] [[Kestrel|⭕]] ^${id}\n\t- [/] Call the printer\n\t\t- 9:00am - 9:30am\n\t- ask about the toner brand\n`, `from line ${at}`);
         assert.equal(v.notes()[day("2026-09-18")].trim(), `- [/] Kestrel errands [[Kestrel|⭕]] ^${id}\n\t- [ ] Order toner`, `from line ${at}`);
         assert.equal(v.notices.at(-1), undefined, `from line ${at}`);
     }
@@ -319,7 +319,7 @@ scenario("a worked-on line whose block ID of your own an open line in another no
     assert.deepEqual(v.check(), []);
     const id = idIn(v.notes()[day("2026-09-16")]);
     assert.notEqual(id, "review");
-    assert.equal(v.notes()[day("2026-09-16")], `- [>] Weekly review [[Kestrel|⭕]] ^${id}\n\t- 9:00am - 9:30am\n`);
+    assert.equal(v.notes()[day("2026-09-16")], `- [>] Weekly review [[2026-09-18#^${id}|9/18]] [[Kestrel|⭕]] ^${id}\n\t- 9:00am - 9:30am\n`);
     assert.equal(v.notes()[day("2026-09-18")].trim(), `- [/] Weekly review [[Kestrel|⭕]] ^${id}`);
     assert.match(v.notices.join("\n"), /\^review is also on a line in another note/);
     assert.ok(v.notes()[OTHER].includes("- [ ] Weekly review ^review"), "the other note is left alone");
@@ -400,7 +400,7 @@ scenario("run again on a line worked on: the open line is forwarded, its time le
     await v.schedule("2026-09-21");
     assert.deepEqual(v.check(), []);
     const id = idIn(v.notes()[KES]);
-    assert.equal(v.notes()[day("2026-09-17")].trim(), `- [>] Book the photographer [[Kestrel#^${id}|⭕]] ^${id}\n\t- 9:00am - 9:30am`);
+    assert.equal(v.notes()[day("2026-09-17")].trim(), `- [>] Book the photographer [[2026-09-21#^${id}|9/21]] [[Kestrel#^${id}|⭕]] ^${id}\n\t- 9:00am - 9:30am`);
     assert.equal(v.notes()[day("2026-09-21")].trim(), `- [/] Book the photographer [[Kestrel#^${id}|⭕]] ^${id}`, "started: time was logged");
     assert.ok(v.left.includes(day("2026-09-17")), "the daily note it changed gets its fold snapshot again");
 });
@@ -472,7 +472,7 @@ scenario("an older sent line whose day line was worked on and forwarded since ta
     assert.equal(await v.schedule("2026-09-21"), "Scheduled for Fri 9/18. Move it to");
     assert.deepEqual(v.check(), []);
     assert.equal(v.notes()[KES].split("\n")[5], `- [>] Book the photographer [[2026-09-21#^${id}|9/21]] ^${id}`);
-    assert.equal(v.notes()[day("2026-09-17")], `- [>] Book the photographer [[Kestrel|⭕]] ^${id}\n\t- 9:00am - 9:30am\n`);
+    assert.equal(v.notes()[day("2026-09-17")], `- [>] Book the photographer [[2026-09-21#^${id}|9/21]] [[Kestrel|⭕]] ^${id}\n\t- 9:00am - 9:30am\n`);
     assert.equal(v.notes()[day("2026-09-18")].trim(), "", "moved, not copied");
     assert.equal(v.notes()[day("2026-09-21")].trim(), `- [/] Book the photographer [[Kestrel|⭕]] ^${id}`);
 });
@@ -813,7 +813,7 @@ scenario("Schedule on a task with a [>] line nested under it, time under that: t
     assert.equal(await v.schedule("2026-09-21"), "Schedule for");
     const id = idIn(v.notes()[day("2026-09-16")]);
     assert.notEqual(id, "abc123");
-    assert.equal(v.notes()[day("2026-09-16")], `- [>] Kestrel errands [[Kestrel|⭕]] ^${id}\n\t- [>] Call the printer ^abc123\n\t\t- 9:00am - 9:30am\n`);
+    assert.equal(v.notes()[day("2026-09-16")], `- [>] Kestrel errands [[2026-09-21#^${id}|9/21]] [[Kestrel|⭕]] ^${id}\n\t- [>] Call the printer ^abc123\n\t\t- 9:00am - 9:30am\n`);
     assert.equal(v.notes()[day("2026-09-21")].trim(), `- [/] Kestrel errands [[Kestrel|⭕]] ^${id}`);
     assert.equal(v.notices.at(-1), undefined);
 });
@@ -827,7 +827,7 @@ scenario("Schedule under a finished task reopens it: the done line stays [>] wit
         const v = standIn({ notes: { [CAT]: "---\ntags: [project]\n---\n", [day("2026-09-15")]: text }, open: day("2026-09-15"), at, lag });
         await v.schedule("2026-09-19");
         const id = idIn(v.notes()[day("2026-09-15")]);
-        assert.equal(v.notes()[day("2026-09-15")], `- [>] Plan the catalog shoot [[Catalog|⭕]] ^${id}\n\t- 1:00pm - 1:50pm: call sheet\n\t- [x] Shot list\n\t\t- 2:00pm - 3:05pm\n`, `from line ${at}`);
+        assert.equal(v.notes()[day("2026-09-15")], `- [>] Plan the catalog shoot [[2026-09-19#^${id}|9/19]] [[Catalog|⭕]] ^${id}\n\t- 1:00pm - 1:50pm: call sheet\n\t- [x] Shot list\n\t\t- 2:00pm - 3:05pm\n`, `from line ${at}`);
         assert.equal(v.notes()[day("2026-09-19")].trim(), `- [/] Plan the catalog shoot [[Catalog|⭕]] ^${id}\n\t- [ ] Return the light stands`, `from line ${at}`);
         assert.equal(v.notices.at(-1), undefined, `from line ${at}`);
         assert.deepEqual(v.check(), [], `from line ${at}`);
@@ -999,7 +999,7 @@ scenario("worked on and forwarded twice: one ID on all three days, the source's 
         assert.deepEqual(v.check(), []);
     }
     const id = idIn(v.notes()[KES]);
-    for (const d of ["2026-09-16", "2026-09-17"]) assert.ok(v.notes()[day(d)].includes(`- [>] Book the photographer [[Kestrel#^${id}|⭕]] ^${id}`));
+    for (const [d, to, label] of [["2026-09-16", "2026-09-17", "9/17"], ["2026-09-17", "2026-09-18", "9/18"]]) assert.ok(v.notes()[day(d)].includes(`- [>] Book the photographer [[${to}#^${id}|${label}]] [[Kestrel#^${id}|⭕]] ^${id}`), "each day names the day it went to from there");
     assert.ok(v.notes()[day("2026-09-18")].includes(`- [/] Book the photographer [[Kestrel#^${id}|⭕]] ^${id}`));
     assert.ok(v.notes()[KES].includes(`[[2026-09-18#^${id}|9/18]]`));
 });
@@ -1034,7 +1034,7 @@ test("time typed in the note a move just left, then that line forwarded: the mov
     await v.schedule("2026-09-18");
     assert.deepEqual(v.check(), []);
     const book = idIn(v.notes()[KES]), proofs = v.notes()[KES].match(/Send the proofs.*\^([a-z0-9]{6})$/m)[1];
-    assert.equal(v.notes()[day("2026-09-16")].trim(), `- [>] Book the photographer [[Kestrel#^${book}|⭕]] ^${book}\n\t- 9:00am - 9:30am`);
+    assert.equal(v.notes()[day("2026-09-16")].trim(), `- [>] Book the photographer [[2026-09-18#^${book}|9/18]] [[Kestrel#^${book}|⭕]] ^${book}\n\t- 9:00am - 9:30am`);
     assert.equal(v.notes()[day("2026-09-18")].trim(), `- [/] Book the photographer [[Kestrel#^${book}|⭕]] ^${book}`);
     assert.equal(v.notes()[day("2026-09-21")].trim(), `- [ ] Send the proofs [[Kestrel#^${proofs}|⭕]] ^${proofs}`);
     assert.ok(v.notes()[KES].includes(`[[2026-09-18#^${book}|9/18]] ^${book}`));
@@ -1157,7 +1157,7 @@ scenario("review: the task's line on a CRLF day not open in an editor: its time 
         [day("2026-09-16")]: "- [/] Book the photographer [[Kestrel|⭕]] ^abc123\r\n\t- 9:00am - 9:30am\r\n\t- [ ] open step\r\n",
     }, open: KES, at: 5, lag });
     await v.schedule("2026-09-18");
-    assert.equal(v.notes()[day("2026-09-16")], "- [>] Book the photographer [[Kestrel|⭕]] ^abc123\r\n\t- 9:00am - 9:30am\r\n");
+    assert.equal(v.notes()[day("2026-09-16")], "- [>] Book the photographer [[2026-09-18#^abc123|9/18]] [[Kestrel|⭕]] ^abc123\r\n\t- 9:00am - 9:30am\r\n");
     assert.equal(v.notes()[day("2026-09-18")].trim(), "- [/] Book the photographer [[Kestrel|⭕]] ^abc123\n\t- [ ] open step");
     assert.equal(v.notices.at(-1), undefined);
 });
@@ -1286,7 +1286,7 @@ scenario("PR 54 confirmation: a note added under a worked-on task while its dest
     const S = v.plainday.Schedule, append = S.appendToTopChecklist.bind(S);
     S.appendToTopChecklist = async (file, lines) => { const out = await append(file, lines); v.app.workspace.activeLeaf.view.editor.replaceRange("\n\t- added", { line: 1, ch: "\t- 9:00am - 9:30am".length }); return out; };
     await v.schedule("2026-09-18");
-    assert.equal(v.notes()[day("2026-09-16")], "- [>] Task ^abc123\n\t- 9:00am - 9:30am\n\t- added\n- [ ] Other\n");
+    assert.equal(v.notes()[day("2026-09-16")], "- [>] Task [[2026-09-18#^abc123|9/18]] ^abc123\n\t- 9:00am - 9:30am\n\t- added\n- [ ] Other\n");
     assert.equal(v.notices.at(-1), undefined);
 });
 
@@ -1294,7 +1294,7 @@ scenario("OBS-210: a worked-on task forwarded from its day takes its open sub-ta
     const v = standIn({ notes: { [day("2026-09-18")]: "- [ ] Garden club: print and fold the newsletter\n\t- 9:00am - 9:30am\n\t- [x] Fold the first batch\n\t- [ ] Fold the second batch\n\t- printer is on Elm St\n- [ ] Send September invoices\n" }, open: day("2026-09-18"), at: 0, lag });
     await v.schedule("2026-09-19");
     const id = idIn(v.notes()[day("2026-09-18")]);
-    assert.equal(v.notes()[day("2026-09-18")], `- [>] Garden club: print and fold the newsletter ^${id}\n\t- 9:00am - 9:30am\n\t- [x] Fold the first batch\n\t- printer is on Elm St\n- [ ] Send September invoices\n`);
+    assert.equal(v.notes()[day("2026-09-18")], `- [>] Garden club: print and fold the newsletter [[2026-09-19#^${id}|9/19]] ^${id}\n\t- 9:00am - 9:30am\n\t- [x] Fold the first batch\n\t- printer is on Elm St\n- [ ] Send September invoices\n`);
     assert.equal(v.notes()[day("2026-09-19")].trim(), `- [/] Garden club: print and fold the newsletter ^${id}\n\t- [ ] Fold the second batch`);
     // Back onto 9/18: the second batch comes back under the reopened line
     v.open(day("2026-09-19"), v.lineOf(day("2026-09-19"), "Garden club"));
@@ -1334,4 +1334,95 @@ scenario("a reopen onto a day line with no time says nothing about time, even wh
     await v.schedule("2026-09-15");
     assert.equal(v.notes()[day("2026-09-15")], "- [ ] Draft [[Newco|⭕]] ^abc123\n");
     assert.equal(v.notices.at(-1), "Reopened on 9/15");
+});
+
+// OBS-354: the [>] line Schedule leaves on a day names the day the task went to from there, so walking the dates from
+// the first day retraces the work. It changes only when the day it names loses the task's line.
+const NEWS = "Print the newsletter";
+const newsAt = (v, d) => (v.notes()[day(d)] ?? "").split("\n").find((l) => l.includes(NEWS)) ?? null;
+scenario("a day's [>] line names the day the task went to from there: a move with work leaves earlier dates alone, one without rewrites the date naming the day it left, and back onto a day its date comes off (OBS-354, test plan 2 to 5)", async ({ lag }) => {
+    const v = standIn({ notes: { [KES]: KES_TEXT, [day("2026-09-18")]: `- [ ] ${NEWS} [[Kestrel|⭕]]\n\t- 2:00pm - 3:00pm\n` }, open: day("2026-09-18"), at: 0, lag });
+    // Forwarded after work: its line stays with the date of where it went, after the 🚩 and before the ⭕
+    await v.schedule("2026-09-19");
+    const id = idIn(v.notes()[day("2026-09-18")]);
+    assert.equal(v.notes()[day("2026-09-18")], `- [>] ${NEWS} [[2026-09-19#^${id}|9/19]] [[Kestrel|⭕]] ^${id}\n\t- 2:00pm - 3:00pm\n`);
+    assert.equal(newsAt(v, "2026-09-19"), `- [/] ${NEWS} [[Kestrel|⭕]] ^${id}`, "the open line carries no forward date");
+    assert.deepEqual(v.notices, [], "the line stays and shows where it went");
+    assert.deepEqual(v.check(), []);
+
+    // Again, after more work: 9/19's line names 9/21, and 9/18's still names 9/19
+    await v.app.vault.process(v.app.vault.getFileByPath(day("2026-09-19")), (s) => s.replace(/(Print the newsletter.*)$/m, "$1\n\t- 9:00am - 9:30am"));
+    v.open(day("2026-09-19"), v.lineOf(day("2026-09-19"), NEWS));
+    await v.schedule("2026-09-21");
+    assert.equal(newsAt(v, "2026-09-19"), `- [>] ${NEWS} [[2026-09-21#^${id}|9/21]] [[Kestrel|⭕]] ^${id}`);
+    assert.equal(newsAt(v, "2026-09-18"), `- [>] ${NEWS} [[2026-09-19#^${id}|9/19]] [[Kestrel|⭕]] ^${id}`);
+    assert.deepEqual(v.check(), []);
+
+    // From an earlier day's line, with no work on 9/21: the open line leaves 9/21 whole, so 9/19's line names 9/22;
+    // 9/18's still names 9/19, which doesn't show the move, so the notice says it
+    v.open(day("2026-09-18"), 0);
+    assert.equal(await v.schedule("2026-09-22"), "Scheduled for Mon 9/21. Move it to");
+    assert.equal(newsAt(v, "2026-09-21"), null);
+    assert.equal(newsAt(v, "2026-09-22"), `- [/] ${NEWS} [[Kestrel|⭕]] ^${id}`);
+    assert.equal(newsAt(v, "2026-09-19"), `- [>] ${NEWS} [[2026-09-22#^${id}|9/22]] [[Kestrel|⭕]] ^${id}`);
+    assert.equal(newsAt(v, "2026-09-18"), `- [>] ${NEWS} [[2026-09-19#^${id}|9/19]] [[Kestrel|⭕]] ^${id}`);
+    assert.equal(v.notices.at(-1), "Moved to 9/22");
+    assert.deepEqual(v.check(), []);
+
+    // Back onto a day it left: 9/19's line reopens with its time and loses its date; 9/18's still names 9/19
+    v.open(day("2026-09-22"), v.lineOf(day("2026-09-22"), NEWS));
+    await v.schedule("2026-09-19");
+    assert.equal(v.notes()[day("2026-09-19")].trim(), `- [/] ${NEWS} [[Kestrel|⭕]] ^${id}\n\t- 9:00am - 9:30am`);
+    assert.equal(newsAt(v, "2026-09-22"), null);
+    assert.equal(newsAt(v, "2026-09-18"), `- [>] ${NEWS} [[2026-09-19#^${id}|9/19]] [[Kestrel|⭕]] ^${id}`);
+    assert.equal(v.notices.at(-1), "Reopened on 9/19");
+    assert.deepEqual(v.check(), []);
+
+    // Ticked there: 9/18's line stays [>], still naming 9/19
+    v.open(day("2026-09-19"), 0);
+    await v.box("x");
+    assert.equal(newsAt(v, "2026-09-19"), `- [x] ${NEWS} [[Kestrel|⭕]] ^${id}`);
+    assert.equal(newsAt(v, "2026-09-18"), `- [>] ${NEWS} [[2026-09-19#^${id}|9/19]] [[Kestrel|⭕]] ^${id}`);
+    assert.deepEqual(v.check(), []);
+});
+
+scenario("Schedule on a day's [>] line whose date names the day the task leaves whole: that date names the new day, so no notice (OBS-354)", async ({ lag }) => {
+    const v = standIn({ notes: { [KES]: KES_TEXT, [day("2026-09-18")]: `- [>] ${NEWS} [[2026-09-19#^abc123|9/19]] [[Kestrel|⭕]] ^abc123\n\t- 2:00pm - 3:00pm\n`, [day("2026-09-19")]: `- [/] ${NEWS} [[Kestrel|⭕]] ^abc123\n` }, open: day("2026-09-18"), at: 0, lag });
+    assert.equal(await v.schedule("2026-09-23"), "Scheduled for Sat 9/19. Move it to");
+    assert.equal(newsAt(v, "2026-09-18"), `- [>] ${NEWS} [[2026-09-23#^abc123|9/23]] [[Kestrel|⭕]] ^abc123`);
+    assert.equal(newsAt(v, "2026-09-23"), `- [/] ${NEWS} [[Kestrel|⭕]] ^abc123`);
+    assert.deepEqual(v.notices, []);
+    assert.deepEqual(v.check(), []);
+});
+
+scenario("a day's [>] line naming a week names the day the task goes to when it leaves the week; a sent line in a note names where the task is now (OBS-354)", async ({ lag }) => {
+    const W = `${PLANNER}/weeks/2026w39.md`;
+    const v = standIn({ notes: { [KES]: KES_TEXT }, open: KES, at: 5, lag });
+    await v.schedule("2026-09-18");
+    const id = idIn(v.notes()[KES]);
+    await v.app.vault.process(v.app.vault.getFileByPath(day("2026-09-18")), (s) => s.replace(/(Book the photographer.*)$/m, "$1\n\t- 9:00am - 9:30am"));
+    v.open(day("2026-09-18"), v.lineOf(day("2026-09-18"), "Book the photographer"));
+    await v.schedule("2026-09-20", "week");
+    assert.ok(v.notes()[day("2026-09-18")].includes(`- [>] Book the photographer [[2026w39#^${id}|Wk of 9/20]] [[Kestrel#^${id}|⭕]] ^${id}`));
+    assert.ok(v.notes()[KES].includes(`[[2026w39#^${id}|Wk of 9/20]] ^${id}`));
+    assert.deepEqual(v.check(), []);
+    // Worked on 9/22 and forwarded: 9/18's date names 9/22, where it went from the week; Kestrel's, 9/24, where it is
+    v.open(W, v.lineOf(W, "Book the photographer"));
+    await v.schedule("2026-09-22");
+    assert.ok(v.notes()[day("2026-09-18")].includes(`- [>] Book the photographer [[2026-09-22#^${id}|9/22]] [[Kestrel#^${id}|⭕]] ^${id}`));
+    await v.app.vault.process(v.app.vault.getFileByPath(day("2026-09-22")), (s) => s.replace(/(Book the photographer.*)$/m, "$1\n\t- 9:00am - 9:30am"));
+    v.open(day("2026-09-22"), v.lineOf(day("2026-09-22"), "Book the photographer"));
+    await v.schedule("2026-09-24");
+    assert.ok(v.notes()[day("2026-09-18")].includes(`[[2026-09-22#^${id}|9/22]]`), "9/22 keeps its line, so 9/18's date stays");
+    assert.ok(v.notes()[day("2026-09-22")].includes(`- [>] Book the photographer [[2026-09-24#^${id}|9/24]] [[Kestrel#^${id}|⭕]] ^${id}`));
+    assert.ok(v.notes()[KES].includes(`[[2026-09-24#^${id}|9/24]] ^${id}`));
+    assert.deepEqual(v.check(), []);
+});
+
+scenario("the report lists a day's [>] line whose date names a day with no line of the task, and not one with no date, written before (OBS-354)", async ({ lag }) => {
+    const notes = { [KES]: KES_TEXT, [day("2026-09-19")]: `- [/] ${NEWS} [[Kestrel|⭕]] ^abc123\n` };
+    const at = (fwd) => standIn({ notes: { ...notes, [day("2026-09-18")]: `- [>] ${NEWS} ${fwd}[[Kestrel|⭕]] ^abc123\n\t- 2:00pm - 3:00pm\n` }, lag });
+    assert.deepEqual(at("[[2026-09-19#^abc123|9/19]] ").check(), []);
+    assert.deepEqual(at("[[2026-09-17#^abc123|9/17]] ").check().map((x) => [x.rule, x.lines.map((l) => l.path)]), [["forward", [day("2026-09-18"), day("2026-09-19")]]]);
+    assert.deepEqual(at("").check(), []);
 });
