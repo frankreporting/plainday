@@ -304,9 +304,13 @@ export default class TaskMenu {
         });
     }
 
-    // Opens an entry, in this tab or (`split`) a split to the right: at the task's line, unfolded, when the
-    // note holds one; else as a click on its link would; a due date's day with no note yet after asking, as
-    // Jump to date makes one. `from` is the note the menu ran in.
+    // Where the cursor goes on a task's line: the start of its text, after its bullet and checkbox (Brian, 11/28)
+    static TEXT_START = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[.\]\s+)?/;
+
+    // Opens an entry, in this tab or (`split`) a split to the right. A note holding one of the task's lines opens
+    // through that line's own block link, as a click on one does, so Obsidian highlights the line, then the cursor
+    // goes to the start of its text, unfolded (Brian, 11/28); any other entry as a click on its link would; a due
+    // date's day with no note yet after asking, as Jump to date makes one. `from` is the note the menu ran in.
     /**
      * @param {Stop} stop
      * @param {boolean} split
@@ -331,12 +335,16 @@ export default class TaskMenu {
             await app.workspace.openLinkText(stop.link ?? file.path, from.path, split ? "split" : false);
             return;
         }
-        const report = plainday.TimeReport;
-        const pos = report.lineCursor(report.lines(await plainday.TaskIds.readNow(file)), stop.line);
-        // In a split: open it there first, in editing view, and let a daily note refold as it opens; goTo then
-        // finds it in front and only unfolds the line and puts the cursor on it
-        if (split) {
-            await leaf().openFile(file, { active: true, state: { mode: "source" } });
+        const text = plainday.TimeReport.lines(await plainday.TaskIds.readNow(file))[stop.line] ?? "";
+        const id = plainday.TaskIds.constructor.idOf(text);
+        const pos = { line: stop.line, ch: text.match(TaskMenu.TEXT_START)?.[0].length ?? 0 };
+        // Opened here, by the line's block link (or, for a line with no ID, the note itself, in a split), in
+        // editing view, and a daily note left to refold as it opens; goTo then finds it in front and only unfolds
+        // the line and puts the cursor on it. Without either, goTo opens it in this tab itself.
+        if (id || split) {
+            const state = { active: true, state: { mode: "source" } };
+            if (id) await app.workspace.openLinkText(`${app.metadataCache.fileToLinktext(file, from.path)}#^${id}`, from.path, split ? "split" : false, state);
+            else await leaf().openFile(file, state);
             await plainday.RefoldDailyNotes?.onOpen(file);
         }
         await plainday.ToggleTimeEntry.goTo(file, pos);

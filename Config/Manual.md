@@ -945,7 +945,7 @@ Sat 9/19                         worked
 - **A task's lines** are those ending in its ID (see *Links at the end of a line*). A line with no ID lists its own links, so older lines that share only a ⋯ don't list each other.
 - **Under a task** (a nested task, a plain bullet, a time entry), the line's own links come first, then those of the tasks it's nested under, then the list of the task at the top. A nested task *Schedule* sent on its own lists the day it's scheduled for first. An event lists its own links: its log, its ⭕ and the links in its text.
 - **Left out:** the note you're in, and a link to a note that doesn't exist, except a due date's day: that one is made after asking, as *Jump to date* makes a day. With nothing left, it says *Nothing to jump to from this line*.
-- **Opening:** a note holding one of the task's lines opens with the cursor on that line, unfolded if a fold hid it. Any other note opens as a click on its link would.
+- **Opening:** a note holding one of the task's lines opens through that line's block link, as a click on one does, so the line is highlighted, and the cursor goes to the start of its text, unfolded if a fold hid it. Any other note opens as a click on its link would.
 - It writes nothing. Reading view has no cursor, so it asks for editing view.
 
 ### New project

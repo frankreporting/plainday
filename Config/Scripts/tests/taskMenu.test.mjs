@@ -228,7 +228,7 @@ test("the command: a notice on a line with nothing to jump to, else the list, wh
     assert.equal(shown.placeholder, "Open a link...", "the same on a task's line");
 });
 
-test("opening: at the task's line in this tab or a split, a link as a click would, and a missing due date's day after asking", async () => {
+test("opening: at the task's line, by its block link, in this tab or a split, a link as a click would, and a missing due date's day after asking", async () => {
     const { v, at } = await spread();
     const m = menuOf(v);
     const calls = [];
@@ -238,7 +238,7 @@ test("opening: at the task's line in this tab or a split, a link as a click woul
     const leaf = (how) => ({ openFile: async (file, state) => { calls.push(["openFile", how, file.path, state ?? null]); } });
     Object.assign(v.app.workspace, {
         getLeaf: (a, b) => leaf(a ? `${a} ${b}` : "this tab"),
-        openLinkText: async (link, from, newLeaf) => { calls.push(["openLinkText", link, from, newLeaf]); },
+        openLinkText: async (link, from, newLeaf, state) => { calls.push(["openLinkText", link, from, newLeaf, ...(state ? [state] : [])]); },
     });
     v.open(day("2026-09-21"), at.d21);
     const ls = lines(v, day("2026-09-21"));
@@ -247,14 +247,20 @@ test("opening: at the task's line in this tab or a split, a link as a click woul
     const here = v.file(day("2026-09-21"));
 
     await m.open(by("worked"), false, here);
-    const end = lines(v, day("2026-09-19"))[at.d19].length;
-    assert.deepEqual(took(), [["goTo", day("2026-09-19"), { line: at.d19, ch: end }]]);
+    const id = lines(v, day("2026-09-19"))[at.d19].match(/\^([a-z0-9]+)$/)[1];
+    const atText = { line: at.d19, ch: "- [>] ".length };
+    const state = { active: true, state: { mode: "source" } };
+    assert.deepEqual(took(), [
+        ["openLinkText", `2026-09-19#^${id}`, day("2026-09-21"), false, state],
+        ["refold", day("2026-09-19")],
+        ["goTo", day("2026-09-19"), atText],
+    ], "through the line's block link, so Obsidian highlights it, with the cursor at the start of its text");
 
     await m.open(by("worked"), true, here);
     assert.deepEqual(took(), [
-        ["openFile", "split vertical", day("2026-09-19"), { active: true, state: { mode: "source" } }],
+        ["openLinkText", `2026-09-19#^${id}`, day("2026-09-21"), "split", state],
         ["refold", day("2026-09-19")],
-        ["goTo", day("2026-09-19"), { line: at.d19, ch: end }],
+        ["goTo", day("2026-09-19"), atText],
     ]);
 
     await m.open(by("link"), true, here);
