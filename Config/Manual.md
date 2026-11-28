@@ -417,6 +417,7 @@ In daily notes, links to other notes go at the **end** of the line, each with a 
 	- Enter at the end of the text acts as at the end of the line, so End, then Enter, starts a new task below, and the links and the ID stay on their line. Anywhere else in the text it splits the line as usual, and the links and the ID go with the new line; in Source mode it does that at the end of the text too. Text typed just after the ID (a click right of the line puts the cursor there) goes in at the end of the line's text, ahead of its links, so they're still read; on a line with no links, just before the ID. Pasted text goes there too, its first line there and the rest after the ID; pasted before the ID, it's left as it is. On a task with no text yet, what's typed gets a space of its own after the checkbox, so the box stays a box. This holds in Source mode too.
 	- **Limits:** Shift-Enter at the end of the text, Forward Delete there (it deletes the hidden space) and joining the next line onto an ID line can leave an ID Obsidian no longer reads. A joined line is listed under Problems, as text after its ID. After Shift-Enter or Forward Delete, Problems only shows it for a task sent from a note, whose forward date then points where the task isn't; a task that has only moved between days isn't listed.
 	- → from the end of the text opens the first link for editing, and the line reads as its markdown until the cursor leaves the links.
+	- *Task menu* opens any of them from anywhere on the line, past the ID too: its ⋯, ⭕, 🚩 and ↗, and the task's other days (see *Task menu*).
 - **Elsewhere:** source mode and reading view show the links as written.
 
 ### Links at the start of a line: older sent lines
@@ -580,6 +581,7 @@ who:
 - **Previous and next daily note:** Daily notes' commands, or Notebook Navigator's calendar.
 - ***Plan*** ("Plainday: Plan"): opens the next 2–5 days side by side (as tabs on a phone), starting from the day you're on, or from today.
 - ***Jump to date*** ("Plainday: Jump to date"): type a date in words and open its daily note, or its weekly or monthly note for `next week` or `last month`.
+- ***Task menu*** ("Plainday: Task menu"): from any line of a task, a list of its note, parent, project and area, due date and links, and the days it was worked on; pick one to open it at the task's line (see *Task menu*).
 - **On a list line:** in Live Preview the cursor rests after the bullet, number or checkbox, never in front of them, so a checkbox stays drawn. ⌘←, Home and a click land at the start of the text, and ← from there goes to the very end of the line above, folded or not. → from the very end of a folded line goes straight to the line below it. Shift-arrows can still select the bullet or checkbox, and Source mode stays raw. End and ⌘→ stop at the end of the text first (see *Links at the end of a line*). The *ListCursor* startup script does this (*Settings → Plainday → Editor* turns it off); the idea comes from the *Stick the cursor to the content* setting in [Outliner](https://github.com/vslinko/obsidian-outliner).
 
 ### Calendar sync
@@ -925,6 +927,28 @@ Asks for a date (see *Typing a date*) and opens its note in the pane you're in; 
 - **A note that doesn't exist yet** is made after asking (`Create 9/20/26?`, a day in your date format, a week, month or year by its note's name), as every periodic note is (see *The periodic notes*): in the folder *Settings → Plainday → Folders → Periodic notes* gives it, with its alias, then that kind of note's template if it has anything in it. With the Daily notes plugin and Plainday, that's the Daily notes plugin's template for a day and Plainday's own weekly, monthly or yearly template (else *Weekly Note*, *Monthly Note* or *Yearly Note* in `Templates`); with Notebook Navigator, its own template for that calendar. With Templater on, a template runs through it, and its properties are combined with the alias; without Templater, its `{{title}}`, `{{date}}` and `{{time}}` are filled in, and one holding Templater code isn't used, with a notice. Tick **Don't ask again on this device** to skip the question from then on; while it's skipped, the prompt says so and offers **Ask again**. If a template moves the note somewhere other than its folder, a notice says so: make the two agree, or Plainday won't find the note next time.
 - It replaces the *Natural Language Date* command of the Jump-to-Date plugin, and needs no date plugin. If `⌘J` runs that command, move the hotkey to *Plainday: Jump to date*.
 
+### Task menu
+
+Lists everything the task on the cursor's line connects to, and opens the one you pick: Enter in the pane you're in, `⌘↵` in a split to the right. Typing narrows the list, by name or by kind. It has no hotkey until you give it one in *Settings → Hotkeys*.
+
+On the open line of a task sent from a log to 9/19, given a due date, worked on there and sent on to 9/21:
+
+```
+↗ 2026-09-18 Printer call        parent
+⭕ Pinecrest Library Brochure     project
+🗃️ Freelance                      area
+🚩 Fri 9/25                       due
+Rafe Oakes                       link
+Sat 9/19                         worked
+```
+
+- **The order:** where the task is scheduled (the day, week, month or year with its open line; once it's done, the day it was done), then upward from the task: its note (⋯), its parent (the note it was sent from), its project or area and the project's area; then its due date's day, the links in its text, then the days it was worked on (*worked*), newest first and always last. These are read from every line of the task, so the line it was sent from, which has no ⭕, still lists the project. On 9/19's `[>]` line, *Mon 9/21* (scheduled) comes first; on the log's line too, with *Sat 9/19* still last.
+- **A task's lines** are those ending in its ID (see *Links at the end of a line*). A line with no ID lists its own links, so older lines that share only a ⋯ don't list each other.
+- **Under a task** (a nested task, a plain bullet, a time entry), the line's own links come first, then those of the tasks it's nested under, then the list of the task at the top. A nested task *Schedule* sent on its own lists the day it's scheduled for first. An event lists its own links: its log, its ⭕ and the links in its text.
+- **Left out:** the note you're in, and a link to a note that doesn't exist, except a due date's day: that one is made after asking, as *Jump to date* makes a day. With nothing left, it says *Nothing to jump to from this line*.
+- **Opening:** a note holding one of the task's lines opens through that line's block link, as a click on one does, so the line is highlighted, and the cursor goes to the start of its text, unfolded if a fold hid it. Any other note opens as a click on its link would.
+- It writes nothing. Reading view has no cursor, so it asks for editing view.
+
 ### New project
 
 Asks for a name and makes the project: a folder of that name at the top of the Projects folder (*Settings → Plainday → Folders*), with the project's note inside it, named like the folder, then opens the note with the cursor below its properties. *Move to project* files it under an area or another project afterwards.
@@ -1017,7 +1041,7 @@ One choice decides who owns the daily, weekly, monthly and yearly notes, rather 
 - **Notes from before folders by date:** until Plainday followed them, it kept the notes of a Navigator pattern with folders by date, or with no periodic notes folder, beside the daily notes. Those stay where they are and no longer count: move each into the folder its date gives.
 - **Nothing is chosen until you choose.** Plainday never picks one itself, so installing Notebook Navigator, whose calendar is on as it comes, never moves where Plainday looks for your daily notes. A vault from before this setting has nothing chosen either: choose once.
 - **An orange line** under *Periodic notes*, and under *Define periodic notes using* on its page, says what's wrong while nothing is chosen ("Choose who keeps your periodic notes. Until then, Plainday finds none."), or while the one chosen is off: the Daily notes core plugin turned off, or Notebook Navigator not on, or its calendar set to the Daily notes plugin's. With nothing chosen, the page shows only the choice.
-- **While the line shows,** *Schedule*, *Due date*, *Add note*, *New event log*, *Add project link*, *Toggle time entry*, *Jump to date*, *Plan*, *Time report*, *Invoice* and *Sync calendars* change nothing and say what's wrong and where to fix it: "Plainday's periodic notes come from Notebook Navigator, which isn't on. Turn it on, or choose another in Settings → Plainday → Folders → Periodic notes." *New project*, *New area*, *Convert to project*, *Move to project* and *View error logs* work as before. On its own, Plainday writes no time report as the vault opens and finishes no new periodic note; the report catches up at the next start, or with *Time report*, once it's fixed.
+- **While the line shows,** *Schedule*, *Due date*, *Add note*, *New event log*, *Add project link*, *Toggle time entry*, *Jump to date*, *Task menu*, *Plan*, *Time report*, *Invoice* and *Sync calendars* change nothing and say what's wrong and where to fix it: "Plainday's periodic notes come from Notebook Navigator, which isn't on. Turn it on, or choose another in Settings → Plainday → Folders → Periodic notes." *New project*, *New area*, *Convert to project*, *Move to project* and *View error logs* work as before. On its own, Plainday writes no time report as the vault opens and finishes no new periodic note; the report catches up at the next start, or with *Time report*, once it's fixed.
 - **A move to Notebook Navigator's calendar** (or away from it) is a change here too: Plainday follows only this choice.
 - **Each folder row without a field** says who sets it, then shows the note it makes now, folders by date included: "Set in Notebook Navigator." and under it "This week's note: `Planner/weeks/2026w48`".
 - **A red line under a row** says the notes' names don't give their whole date, such as daily notes named `MM-DD`, or Navigator's default week pattern `gggg/[W]ww`, which names a week `W40`: "Plainday reads a note's date from its name alone, so it needs the year, month, and day, such as `YYYY-MM-DD`." The name is the part after the format's last `/`; the folders before it say where the note goes, not its date. Navigator's pattern is checked as you typed it. Each row shows the note it makes now, so the line doesn't repeat the name. Nothing else changes: Plainday still takes such notes for this year's, or doesn't find them.
