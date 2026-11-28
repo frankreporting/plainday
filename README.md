@@ -97,6 +97,7 @@ All of them are in the command palette as "Plainday: …". [The manual's *Comman
 | Convert to project | Turns the selected text into a new project, and links it there |
 | Toggle time entry | Starts or stops a timer on the task or event you're on; anywhere else, picks one |
 | Jump to date | Opens the note for a date in words: `friday`, `next week`, `oct 2` |
+| Task menu | Lists the task's note, parent, project and area, due date and links, and the days it was worked on, and opens the one you pick at the task's line |
 | Plan | Opens the next 2 to 5 daily notes side by side |
 | Sync calendars | Downloads your calendars and writes their events into your daily notes |
 | Time report | Writes time totals into project, area, weekly, monthly and yearly notes, and each project's timesheet |

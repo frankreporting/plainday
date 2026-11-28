@@ -31,13 +31,14 @@ import NewProject from "./newProject.js";
 import Plan from "./plan.js";
 import Schedule from "./schedule.js";
 import DueDate from "./setDueDate.js";
+import TaskMenu from "./taskMenu.js";
 import TimeReport from "./timeReport.js";
 import ToggleTimeEntry from "./toggleTimeEntry.js";
 import ViewErrorLogs from "./viewErrorLogs.js";
 
 export const CLASSES = {
     AddProjectLink, AddTaskNote, CalendarSync, ConvertToProject, DueDate, Invoice, JumpToDate, MoveToProject, NewArea, NewEventLog,
-    NewProject, Plan, Schedule, TimeReport, ToggleTimeEntry, ViewErrorLogs,
+    NewProject, Plan, Schedule, TaskMenu, TimeReport, ToggleTimeEntry, ViewErrorLogs,
 };
 
 export const COMMANDS = [
@@ -52,6 +53,7 @@ export const COMMANDS = [
     { id: "convert-to-project", name: "Convert to project", script: "ConvertToProject", icon: "folder-plus" },
     { id: "toggle-time-entry", name: "Toggle time entry", script: "ToggleTimeEntry", icon: "timer", periodic: true },
     { id: "jump-to-date", name: "Jump to date", script: "JumpToDate", icon: "calendar-search", periodic: true },
+    { id: "task-menu", name: "Task menu", script: "TaskMenu", icon: "waypoints", periodic: true },
     { id: "plan", name: "Plan", script: "Plan", icon: "columns-3", periodic: true },
     { id: "time-report", name: "Time report", script: "TimeReport", icon: "table-2", periodic: true },
     { id: "invoice", name: "Invoice", script: "Invoice", icon: "receipt", periodic: true },
