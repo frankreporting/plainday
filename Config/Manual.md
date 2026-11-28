@@ -938,10 +938,10 @@ On the open line of a task sent from a log to 9/19, given a due date, worked on 
 🚩 Fri 9/25                       due
 ↗ 2026-09-18 Printer call        parent
 Rafe Oakes                       link
-Sat 9/19                         worked on
+Sat 9/19                         worked
 ```
 
-- **The order:** where the task is scheduled (the day, week, month or year with its open line; once it's done, the day it was done), then its project or area, its due date's day, its parent (the note it was sent from) and its note (⋯), then the links in its text, then the days it was worked on, newest first. These are read from every line of the task, so the line it was sent from, which has no ⭕, still lists the project. On 9/19's `[>]` line, *Mon 9/21* (scheduled) comes first; on the log's line too, with *Sat 9/19* still last.
+- **The order:** where the task is scheduled (the day, week, month or year with its open line; once it's done, the day it was done), then its project or area, its due date's day, its parent (the note it was sent from) and its note (⋯), then the links in its text, then the days it was worked on (*worked*), newest first and always last. These are read from every line of the task, so the line it was sent from, which has no ⭕, still lists the project. On 9/19's `[>]` line, *Mon 9/21* (scheduled) comes first; on the log's line too, with *Sat 9/19* still last.
 - **A task's lines** are those ending in its ID (see *Links at the end of a line*). A line with no ID lists its own links, so older lines that share only a ⋯ don't list each other.
 - **Under a task** (a nested task, a plain bullet, a time entry), the line's own links come first, then those of the tasks it's nested under, then the list of the task at the top. A nested task *Schedule* sent on its own lists the day it's scheduled for first. An event lists its own links: its log, its ⭕ and the links in its text.
 - **Left out:** the note you're in, and a link to a note that doesn't exist, except a due date's day: that one is made after asking, as *Jump to date* makes a day. With nothing left, it says *Nothing to jump to from this line*.

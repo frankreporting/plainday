@@ -29,7 +29,7 @@ export default class TaskMenu {
     //   2. its project or area (⭕ or 🗃️), its due date's day (🚩), its parent (the note it was sent from, and
     //      any ↗) and its own note (⋯), read from every line of the task;
     //   3. the links in its text;
-    //   4. the days it was worked on, its [>] lines in the periodic notes, newest first.
+    //   4. the days it was worked on, its [>] lines in the periodic notes, newest first, always last (Brian, 11/28).
     // A task's lines are the ones ending in its ID (TaskIds.gather), and only when they're a task's
     // (TaskIds.isTask): a line with no ID, or a block ID of your own, lists its own links. On a line nested
     // under a task (a nested task, a plain bullet, a time entry), that line's own links come first, then
@@ -151,7 +151,7 @@ export default class TaskMenu {
         // 4. The days it was worked on, newest first
         const dateOf = (/** @type {TaskLine} */ l) => read(l.file.basename)?.date ?? "";
         const past = lines.filter((l) => periodic(l) && l.task === ">").sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
-        out.push(...past.map((l) => lineStop(l, plainday.Schedule.isDailyNote(l.file) ? "worked on" : "planned")));
+        out.push(...past.map((l) => lineStop(l, "worked")));
         return out;
     }
 

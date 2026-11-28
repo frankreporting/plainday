@@ -87,7 +87,7 @@ test("on the open line: its project, due date and parent, then the links in its 
         "🚩 Fri 9/25 (due)",
         `↗ 2026-09-18 Printer call (parent) @${LOG}:${at.log}`,
         "Rafe Oakes (link)",
-        `Sat 9/19 (worked on) @${day("2026-09-19")}:${at.d19}`,
+        `Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`,
     ]);
 });
 
@@ -111,7 +111,7 @@ test("on the line it was sent from: where it's scheduled first, the log left out
         "⭕ Pinecrest Library Brochure (project)",
         "🚩 Fri 9/25 (due)",
         "Rafe Oakes (link)",
-        `Sat 9/19 (worked on) @${day("2026-09-19")}:${at.d19}`,
+        `Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`,
     ]);
 });
 
@@ -147,6 +147,15 @@ test("lines with no ID list their own links: a task with its note, its nested ta
     assert.deepEqual(await menu(v, LOG, v.lineOf(LOG, "The printer wants")), []);
 });
 
+test("the days it was worked on come last, after a nested line's own links too", async () => {
+    const { v, at } = await spread();
+    await setLine(v, day("2026-09-21"), at.d21 + 1, "\t- Ask [[Household]] about the gate code", true);
+    const got = await menu(v, day("2026-09-21"), at.d21 + 1);
+    assert.deepEqual(got[0], "Household (link)", "the nested line's own link first");
+    assert.deepEqual(got[got.length - 1], `Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`);
+    assert.equal(got.filter((s) => s.includes("(worked)")).length, 1);
+});
+
 test("a nested line's own links come first, then those of the lines it's under, then its task's", async () => {
     const v = standIn({ notes: { ...NOTES, [day("2026-09-17")]: D17.replace("\t\t- Imogen sent the tone guide", "\t\t- [[Rafe Oakes]] sent the tone guide [[2026-09-24|🚩 9/24]]").replace("\t- [ ] Write the category blurbs", "\t- [ ] Write the category blurbs [[Renew car registration|⋯]]") } });
     assert.deepEqual(await menu(v, day("2026-09-17"), 6), [
@@ -171,7 +180,7 @@ test("a nested task sent on its own (OBS-254): its forward date first on its day
     assert.deepEqual(await menu(v, day("2026-09-19"), at19), [
         "⭕ Kestrel Outfitters 2026 (project)",
         `↗ Homepage build - category pages (parent) @${HOMEPAGE}:${v.lineOf(HOMEPAGE, "Pick a hero image")}`,
-        `Thu 9/17 (worked on) @${day("2026-09-17")}:4`,
+        `Thu 9/17 (worked) @${day("2026-09-17")}:4`,
     ]);
 });
 
@@ -237,11 +246,11 @@ test("opening: at the task's line in this tab or a split, a link as a click woul
     const by = (kind) => stops.find((s) => s.kind === kind);
     const here = v.file(day("2026-09-21"));
 
-    await m.open(by("worked on"), false, here);
+    await m.open(by("worked"), false, here);
     const end = lines(v, day("2026-09-19"))[at.d19].length;
     assert.deepEqual(took(), [["goTo", day("2026-09-19"), { line: at.d19, ch: end }]]);
 
-    await m.open(by("worked on"), true, here);
+    await m.open(by("worked"), true, here);
     assert.deepEqual(took(), [
         ["openFile", "split vertical", day("2026-09-19"), { active: true, state: { mode: "source" } }],
         ["refold", day("2026-09-19")],
