@@ -73,10 +73,10 @@ async function spread() {
     return { v, id, at: { log: v.lineOf(LOG, "Confirm the delivery address"), d19: v.lineOf(day("2026-09-19"), "Confirm the delivery address"), d21: v.lineOf(day("2026-09-21"), "Confirm the delivery address") } };
 }
 
-test("test plan step 1: the task's lines, as the commands already on main write them (9/21's is started, [/], since 9/19 has time on it)", async () => {
+test("test plan step 1: the task's lines, as the commands write them (9/21's is started, [/], since 9/19 has time on it, and 9/19's [>] line names 9/21, OBS-354)", async () => {
     const { v, id, at } = await spread();
     assert.equal(lines(v, LOG)[at.log], `- [>] Confirm the delivery address with [[Rafe Oakes]] [[2026-09-25|🚩 9/25]] [[2026-09-21#^${id}|9/21]] ^${id}`);
-    assert.equal(lines(v, day("2026-09-19"))[at.d19], `- [>] Confirm the delivery address with [[Rafe Oakes]] [[2026-09-25|🚩 9/25]] [[Pinecrest Library Brochure|⭕]] [[2026-09-18 Printer call#^${id}|↗]] ^${id}`);
+    assert.equal(lines(v, day("2026-09-19"))[at.d19], `- [>] Confirm the delivery address with [[Rafe Oakes]] [[2026-09-25|🚩 9/25]] [[2026-09-21#^${id}|9/21]] [[Pinecrest Library Brochure|⭕]] [[2026-09-18 Printer call#^${id}|↗]] ^${id}`);
     assert.equal(lines(v, day("2026-09-19"))[at.d19 + 1], "\t- 10:00am - 10:30am");
     assert.equal(lines(v, day("2026-09-21"))[at.d21], `- [/] Confirm the delivery address with [[Rafe Oakes]] [[2026-09-25|🚩 9/25]] [[Pinecrest Library Brochure|⭕]] [[2026-09-18 Printer call#^${id}|↗]] ^${id}`);
     assert.deepEqual(v.check(), []);
