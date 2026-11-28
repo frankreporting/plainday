@@ -6,6 +6,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { src, PLANNER, NN, MONTHS, SHORT, momentOn, standIn, withDates, withFolders, YAML } from "./standInVault.mjs";
 import { classScript, withWindow } from "../../../plugin/classShape.mjs";
+import { periodicNames } from "./dayNames.mjs";
 const code = src("schedule");
 // Schedule's statics, beside a TaskIds for the ones that read its text rules (reopenIn) and the
 // calendar sync, whose top list placeInTopList writes into (OBS-280)
@@ -14,6 +15,8 @@ const Schedule = vm.runInContext(code + "\n;Schedule", statics);
 statics.plainday.TaskIds = new (vm.runInContext(src("taskIds") + "\n;TaskIds", statics))();
 statics.plainday.TimeReport = new (vm.runInContext(src("timeReport") + "\n;TimeReport", statics))();
 statics.plainday.CalendarSync = new (vm.runInContext(src("calendarSync") + "\n;CalendarSync", statics))();
+// The reader of periodic note names, for a line's forward date (leaveBehind, OBS-354)
+statics.plainday.PeriodicNotes = periodicNames();
 // Values made in the vm, as plain ones, so deepEqual doesn't trip on the vm's own Array
 const plainOf = (x) => JSON.parse(JSON.stringify(x));
 const file = (path) => ({ basename: path.split("/").pop().replace(/\.md$/, ""), parent: { path: path.slice(0, path.lastIndexOf("/")) } });
@@ -312,7 +315,7 @@ test("Schedule: an untouched task moves into next month's note, which is made fo
 
 test("Schedule: a worked-on task is forwarded to a week, its time entries staying where they were logged (OBS-96)", async () => {
     const r = await scheduleIn({ notes: { [DAY]: DAY_TEXT, [WEEK]: WEEK_TEXT }, open: DAY, at: 6, pick: (dp) => dp.result("2026-09-23", "week") });
-    assert.equal(r.editor, DAY_TEXT.replace("- [/] Draft the brochure [[Brochure|⭕]] [[Draft the brochure|⋯]]", "- [>] Draft the brochure [[Brochure|⭕]] [[Draft the brochure|⋯]] ^k3x9m2"));
+    assert.equal(r.editor, DAY_TEXT.replace("- [/] Draft the brochure [[Brochure|⭕]] [[Draft the brochure|⋯]]", "- [>] Draft the brochure [[2026w39#^k3x9m2|Wk of 9/20]] [[Brochure|⭕]] [[Draft the brochure|⋯]] ^k3x9m2"));
     assert.equal(r.notes[WEEK], WEEK_TEXT.replace("\t- 2:00pm - 3:00pm\n", "\t- 2:00pm - 3:00pm\n- [/] Draft the brochure [[Brochure|⭕]] [[Draft the brochure|⋯]] ^k3x9m2\n"));
     assert.deepEqual(r.notices, []);
 });
@@ -409,6 +412,17 @@ test("leaveBehind: from a day, with time logged under it, the line stays [>] wit
     // A CRLF note keeps its line endings, and what goes leaves without them
     const crlf = plainOf(Schedule.leaveBehind(["- [/] T ^abc123\r", "\t- 9:00am - 9:30am\r", "\t- [ ] open\r", ""], 0, { daily: true }));
     assert.deepEqual([crlf.lines, crlf.outgoing], [["- [>] T ^abc123\r", "\t- 9:00am - 9:30am\r", ""], ["- [/] T ^abc123", "\t- [ ] open"]]);
+});
+
+test("leaveBehind with `forward` (OBS-354): the [>] line that stays on its day gets it, after its 🚩 and before its ⭕ and ⋯; the line that goes carries no forward date", () => {
+    const fwd = "[[2026-09-19#^abc123|9/19]]";
+    const b = plainOf(Schedule.leaveBehind(["- [/] T [[2026-09-18|🚩 9/18]] [[K|⭕]] [[T|⋯]] ^abc123\r", "\t- 9:00am - 9:30am\r", ""], 0, { daily: true, forward: fwd }));
+    assert.deepEqual(b.kept, [`- [>] T [[2026-09-18|🚩 9/18]] ${fwd} [[K|⭕]] [[T|⋯]] ^abc123\r`, "\t- 9:00am - 9:30am\r"]);
+    assert.deepEqual(b.outgoing, ["- [/] T [[2026-09-18|🚩 9/18]] [[K|⭕]] [[T|⋯]] ^abc123"]);
+    // A [>] line clicked back to [ ] by hand still has its date: the line that stays takes the new one, the copy none
+    const clicked = plainOf(Schedule.leaveBehind(["- [ ] T [[2026-09-17#^abc123|9/17]] [[K|⭕]] ^abc123", "\t- 9:00am - 9:30am"], 0, { daily: true, forward: fwd }));
+    assert.deepEqual([clicked.kept[0], clicked.outgoing], [`- [>] T ${fwd} [[K|⭕]] ^abc123`, ["- [/] T [[K|⭕]] ^abc123"]]);
+    assert.deepEqual(plainOf(Schedule.leaveBehind(["- [ ] T [[2026-09-17#^abc123|9/17]] [[K|⭕]] ^abc123"], 0, { daily: true, forward: fwd })).outgoing, ["- [ ] T [[K|⭕]] ^abc123"], "moving whole too");
 });
 
 test("reopenIn: the moving line takes the place of the day's [>], done or canceled line, keeping what it gained; its box is [/] with time logged, else [ ]; sub-bullets follow (OBS-181, OBS-193)", () => {

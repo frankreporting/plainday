@@ -246,7 +246,7 @@ for (const lag of [false, true]) {
         await run(day("2026-09-15"), "Draft homepage wireframes", "2026-09-25", mid);
         assert.equal(line(day("2026-09-15"), "Draft homepage wireframes"), "- [x] Draft homepage wireframes [[2026-09-25|🚩 9/25]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|⋯]] ^w2h5nf");
         assert.deepEqual(v.placed(), { line: v.lineOf(day("2026-09-15"), "Draft homepage wireframes"), ch: mid }, "the cursor on the same words");
-        assert.equal(line(day("2026-09-14"), "Draft homepage wireframes"), "- [>] Draft homepage wireframes [[2026-09-25|🚩 9/25]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|⋯]] ^w2h5nf");
+        assert.equal(line(day("2026-09-14"), "Draft homepage wireframes"), "- [>] Draft homepage wireframes [[2026-09-25|🚩 9/25]] [[2026-09-15#^w2h5nf|9/15]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|⋯]] ^w2h5nf", "its forward date stays between the 🚩 and the ⭕");
         assert.equal(line(KESTREL, "Draft homepage wireframes"), "- [x] Draft homepage wireframes [[2026-09-25|🚩 9/25]] [[Draft homepage wireframes|⋯]]", "before its ⋯");
         assert.equal(v.notes()[WIREFRAMES], start[WIREFRAMES].replace("due: 2026-09-18", "due: 2026-09-25"), "its due, and nothing else in the note");
         assert.equal(line(REVIEW, "Mobile layout for"), "- [x] Mobile layout for [[Draft homepage wireframes]]");
@@ -352,7 +352,7 @@ for (const lag of [false, true]) {
         go(day("2026-09-11"), SITEMAP);
         await v.schedule("2026-09-18");
         // A sent line in a periodic note has no forward date: its ID ties it to the day it went to
-        assert.match(line(day("2026-09-11"), SITEMAP), /^- \[>\] Sitemap and content inventory \[\[Kestrel Outfitters 2026\|⭕\]\] \^[a-z0-9]{6}$/);
+        assert.match(line(day("2026-09-11"), SITEMAP), /^- \[>\] Sitemap and content inventory \[\[2026-09-18#\^([a-z0-9]{6})\|9\/18\]\] \[\[Kestrel Outfitters 2026\|⭕\]\] \^\1$/);
         const id = line(day("2026-09-11"), SITEMAP).match(/\^([a-z0-9]{6})$/)[1];
         assert.equal(line(day("2026-09-18"), SITEMAP), `- [/] Sitemap and content inventory [[Kestrel Outfitters 2026|⭕]] ^${id}`);
         assert.equal(report().rules.length, 0);

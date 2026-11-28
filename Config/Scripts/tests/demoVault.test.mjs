@@ -227,7 +227,8 @@ test("demo vault: every convention the manual describes shows up at least once",
 });
 
 test("demo vault: every line that links a note also links its project or area, before the note link (OBS-90)", () => {
-    const tasks = new (vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", vm.createContext({})))();
+    // With the reader of periodic note names, for a day line's forward date (OBS-354)
+    const tasks = new (vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", vm.createContext({ plainday: { PeriodicNotes: periodicNames() } })))();
     const { changes, skipped, moved } = convert(vault, tr, tr, tasks);
     assert.deepEqual(changes.map((c) => `${c.path}:${c.line}: ${c.after}`), [], "the conversion (tests/demo/addProjectLinks.mjs) finds nothing left to do");
     assert.deepEqual([skipped, moved].map((l) => l.length), [0, 0]);
@@ -237,7 +238,8 @@ test("demo vault: every line that links a note also links its project or area, b
 });
 
 test("the conversion's check: an entry counted on one side only, or with other minutes or 🆓, is caught (OBS-90 review)", () => {
-    const tasks = new (vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", vm.createContext({})))();
+    // With the reader of periodic note names, for a day line's forward date (OBS-354)
+    const tasks = new (vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", vm.createContext({ plainday: { PeriodicNotes: periodicNames() } })))();
     // The old report stood in for by the new one with some of its entries changed
     const before = tr.build(dailyNotes(vault), plan.index);
     const withEntries = (change) => Object.assign(Object.create(tr), { build: () => ({ ...before, entries: change(before.entries.map((e) => ({ ...e }))) }) });

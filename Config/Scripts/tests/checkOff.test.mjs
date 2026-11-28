@@ -302,7 +302,7 @@ scenario("Reopen today on a finished task brings it to today's note, open, as Sc
     const v = standIn({ notes: WIRE_NOTES(), open: day("2026-09-14"), at: 0, lag });
     await v.click({ answer: "Reopen today" });
     assert.equal(v.notes()[day("2026-09-14")], `- [>] ${WIRE}\n\t- 11:00am - 12:30pm\n`, "the clicked line stays [>]");
-    assert.equal(v.notes()[day("2026-09-15")], `- [>] ${WIRE}\n\t- 9:15am - 11:15am\n`);
+    assert.equal(v.notes()[day("2026-09-15")], `- [>] ${WIRE.replace(" [[Kestrel|⭕]]", " [[2026-09-16#^w2h5nf|9/16]] [[Kestrel|⭕]]")}\n\t- 9:15am - 11:15am\n`);
     assert.equal(v.notes()[TODAY], `- [ ] Water the plants\n- [/] ${WIRE}\n`);
     assert.deepEqual(plain(v.notices), ["Reopened on 9/16"], "the line moved, so Schedule's notice says where");
     assert.deepEqual(v.check(), []);

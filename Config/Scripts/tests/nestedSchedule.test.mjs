@@ -106,7 +106,7 @@ scenario("from a bullet under a nested task, that task is sent through its task'
     assert.deepEqual(v.notices, []);
     d17 = lines(v, day("2026-09-17"));
     const task = idOf(d17[3]);
-    assert.equal(d17[3], `- [>] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|⋯]] ^${task}`);
+    assert.equal(d17[3], `- [>] Homepage build: category pages [[2026-09-18#^${task}|9/18]] [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|⋯]] ^${task}`);
     assert.ok(d17[4].startsWith("\t- [>] Pick a hero image") && d17[5].startsWith("\t- [>] Write the category blurbs"));
     assert.deepEqual(lines(v, day("2026-09-18")).filter(Boolean), [
         `- [ ] Write the category blurbs [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`,
@@ -263,4 +263,25 @@ scenario("a task whose note is one Schedule doesn't write in, and a name another
     await v.schedule("2026-09-18");
     assert.equal(v.asked.length, 1, "Add note's question");
     assert.deepEqual(v.notes(), before);
+});
+
+scenario("a nested task's day [>] line names the day the subtask went to from there, as a task's does; its line in the note names where it is now (OBS-354, test plan 6)", async ({ lag }) => {
+    const v = standIn({ notes: NOTES, open: day("2026-09-17"), at: 4, lag });
+    await v.schedule("2026-09-19");
+    const id = idOf(lines(v, day("2026-09-17"))[4]);
+    // Worked on 9/19 and forwarded: 9/19's line names 9/21, 9/17's still names 9/19, and the note's names 9/21
+    await v.app.vault.process(v.app.vault.getFileByPath(day("2026-09-19")), (s) => s.replace(/(Pick a hero image.*)$/m, "$1\n\t- 10:00am - 10:30am"));
+    v.open(day("2026-09-19"), 0);
+    await v.schedule("2026-09-21");
+    assert.equal(lines(v, day("2026-09-19"))[0], `- [>] Pick a hero image for each category [[2026-09-21#^${id}|9/21]] [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`);
+    assert.equal(lines(v, day("2026-09-17"))[4], `\t- [>] Pick a hero image for each category [[2026-09-19#^${id}|9/19]] ^${id}`);
+    assert.ok(v.notes()[HOMEPAGE].includes(`- [>] Pick a hero image for each category [[2026-09-21#^${id}|9/21]] ^${id}`));
+    assert.deepEqual(v.check(), []);
+    // Moved on from 9/21 with no work there: 9/19's line names 9/22, 9/17's still 9/19
+    v.open(day("2026-09-21"), 0);
+    await v.schedule("2026-09-22");
+    assert.ok(lines(v, day("2026-09-19"))[0].includes(`[[2026-09-22#^${id}|9/22]]`));
+    assert.equal(lines(v, day("2026-09-17"))[4], `\t- [>] Pick a hero image for each category [[2026-09-19#^${id}|9/19]] ^${id}`);
+    assert.ok(v.notes()[HOMEPAGE].includes(`- [>] Pick a hero image for each category [[2026-09-22#^${id}|9/22]] ^${id}`));
+    assert.deepEqual(v.check(), []);
 });
