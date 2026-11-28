@@ -177,15 +177,16 @@ scenario("⌘⏎ over a source line and an open line below it, which Obsidian ti
     assert.deepEqual(v.check(), []);
 });
 
-scenario("Task Status setting today's own [>] line to done finishes the open line where it is, and today's line stays [>]", async ({ lag }) => {
+scenario("Task Status setting today's own [>] line to done finishes the task on today: it comes back there, and the later day loses its line (OBS-353)", async ({ lag }) => {
     const s = "- [>] Book the studio [[2026-09-17#^b5st0d|9/17]] ^b5st0d";
     const worked = "- [>] Book the studio [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d";
     for (const timed of [false, true]) {
         const v = standIn({ notes: notes({ [COPY]: copyNote(`${SOURCE}\n${s}`), [TODAY]: `${worked}\n${timed ? "\t- 9:00am - 9:30am\n" : ""}`, [day("2026-09-17")]: `${OPEN}\n${worked.replace("[>]", "[ ]")}\n` }), open: TODAY, at: 0, lag });
         assert.equal(await v.box("x"), null);
-        assert.deepEqual(idLines(v, TODAY, "b5st0d"), [worked], `timed ${timed}`);
-        assert.deepEqual(idLines(v, day("2026-09-17"), "b5st0d"), [worked.replace("[>]", "[x]")]);
-        assert.equal(lineOf(v, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-17#^b5st0d|9/17]] ^b5st0d");
+        assert.equal(v.notes()[TODAY], `${worked.replace("[>]", "[x]")}\n${timed ? "\t- 9:00am - 9:30am\n" : ""}`, `timed ${timed}`);
+        assert.deepEqual(idLines(v, day("2026-09-17"), "b5st0d"), []);
+        assert.equal(lineOf(v, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-16#^b5st0d|9/16]] ^b5st0d");
+        assert.deepEqual(plain(v.notices), []);
         assert.deepEqual(v.check(), []);
     }
 });
@@ -223,28 +224,32 @@ scenario("a click on the source's [>] box, then Cancel it: the task is canceled 
     assert.deepEqual(v.check(), []);
 });
 
-scenario("a click on an earlier day's [>] line asks with that task's day, and Mark done leaves that line [>], finishing the open line where it is", async ({ lag }) => {
+// A day's [>] line asks in Brian's words (OBS-353): finishing it there takes it off the later days
+const DAY_WORDS = "Marking it canceled or done here will also unschedule it from future dates. What would you like to do?";
+
+scenario("a click on an earlier day's [>] line asks with that task's day, and Mark done finishes it on the day clicked: the later day loses its line (OBS-353)", async ({ lag }) => {
     const s = "- [>] Book the studio [[2026-09-18#^b5st0d|9/18]] ^b5st0d";
-    const worked = "- [>] Book the studio [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d";
-    const open18 = worked.replace("[>]", "[/]");
-    const v = standIn({ notes: notes({ [COPY]: copyNote(`${SOURCE}\n${s}`), [day("2026-09-15")]: `${worked}\n\t- 9:00am - 9:30am\n`, [day("2026-09-18")]: `${open18}\n` }), open: day("2026-09-15"), at: 0, lag });
+    const worked = "- [>] Book the studio [[2026-09-18#^b5st0d|9/18]] [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d";
+    const open18 = "- [/] Book the studio [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d\n\t- [ ] Ask for the corner room\n";
+    const v = standIn({ notes: notes({ [COPY]: copyNote(`${SOURCE}\n${s}`), [day("2026-09-15")]: `${worked}\n\t- 9:00am - 9:30am\n`, [day("2026-09-18")]: open18 }), open: day("2026-09-15"), at: 0, lag });
     const asked = await v.click({ answer: "Mark done" });
-    assert.equal(asked.title, "This task is scheduled for Fri 9/18. What would you like to do?");
-    assert.deepEqual(plain(asked.buttons), ASKED.buttons);
-    assert.equal(v.notes()[day("2026-09-15")], `${worked}\n\t- 9:00am - 9:30am\n`);
-    assert.equal(v.notes()[day("2026-09-18")], `${open18.replace("[/]", "[x]")}\n`);
-    assert.equal(lineOf(v, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-18#^b5st0d|9/18]] ^b5st0d");
+    assert.deepEqual(plain(asked), { title: "This task is scheduled for Fri 9/18.", words: DAY_WORDS, name: "Book the studio", buttons: ASKED.buttons, cta: "Mark done" });
+    assert.equal(v.notes()[day("2026-09-15")], "- [x] Book the studio [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d\n\t- 9:00am - 9:30am\n\t- [ ] Ask for the corner room\n", "its date comes off, and the open step comes back under it");
+    assert.deepEqual(idLines(v, day("2026-09-18"), "b5st0d"), []);
+    assert.equal(lineOf(v, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-15#^b5st0d|9/15]] ^b5st0d");
+    assert.deepEqual(plain(v.notices), [], "no notice");
     assert.deepEqual(v.check(), []);
 });
 
-scenario("a click on today's own [>] line, then Mark done: the open line is finished where it is, and today's line stays [>] with its time", async ({ lag }) => {
+scenario("a click on today's own [>] line, then Mark done: the task comes back onto today, done, with its time; the later day loses its line (OBS-353)", async ({ lag }) => {
     const s = "- [>] Book the studio [[2026-09-17#^b5st0d|9/17]] ^b5st0d";
     const worked = "- [>] Book the studio [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d";
     const v = standIn({ notes: notes({ [COPY]: copyNote(`${SOURCE}\n${s}`), [TODAY]: `${worked}\n\t- 9:00am - 9:30am\n`, [day("2026-09-17")]: `${OPEN}\n${worked.replace("[>]", "[/]")}\n` }), open: TODAY, at: 0, lag });
     await v.click({ answer: "Mark done" });
-    assert.equal(v.notes()[TODAY], `${worked}\n\t- 9:00am - 9:30am\n`);
-    assert.deepEqual(idLines(v, day("2026-09-17"), "b5st0d"), [worked.replace("[>]", "[x]")]);
-    assert.equal(lineOf(v, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-17#^b5st0d|9/17]] ^b5st0d");
+    assert.equal(v.notes()[TODAY], `${worked.replace("[>]", "[x]")}\n\t- 9:00am - 9:30am\n`);
+    assert.deepEqual(idLines(v, day("2026-09-17"), "b5st0d"), []);
+    assert.equal(lineOf(v, day("2026-09-17"), "Send final copy"), OPEN, "the other task stays");
+    assert.equal(lineOf(v, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-16#^b5st0d|9/16]] ^b5st0d");
     assert.deepEqual(v.check(), []);
 });
 
@@ -266,15 +271,17 @@ scenario("Task Status's picker setting todo or in progress on a [>] box asks too
     }
 });
 
-scenario("Task Status's picker setting done on an earlier day's [>] line completes the task at once, where it's open, and that line goes back to [>]", async ({ lag }) => {
+scenario("Task Status's picker setting done on an earlier day's [>] line finishes the task there at once, with no question (OBS-353)", async ({ lag }) => {
     const s = "- [>] Book the studio [[2026-09-18#^b5st0d|9/18]] ^b5st0d";
     const worked = "- [>] Book the studio [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d";
-    const v = standIn({ notes: notes({ [COPY]: copyNote(`${SOURCE}\n${s}`), [day("2026-09-15")]: `${worked}\n\t- 9:00am - 9:30am\n`, [day("2026-09-18")]: `${worked.replace("[>]", "[/]")}\n` }), open: day("2026-09-15"), at: 0, lag });
-    assert.equal(await v.box("x"), null, "no question");
-    assert.equal(v.notes()[day("2026-09-15")], `${worked}\n\t- 9:00am - 9:30am\n`);
-    assert.equal(v.notes()[day("2026-09-18")], `${worked.replace("[>]", "[x]")}\n`);
-    assert.equal(lineOf(v, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-18#^b5st0d|9/18]] ^b5st0d");
-    assert.deepEqual(v.check(), []);
+    for (const mark of ["x", "-"]) {
+        const v = standIn({ notes: notes({ [COPY]: copyNote(`${SOURCE}\n${s}`), [day("2026-09-15")]: `${worked}\n\t- 9:00am - 9:30am\n`, [day("2026-09-18")]: `${worked.replace("[>]", "[/]")}\n` }), open: day("2026-09-15"), at: 0, lag });
+        assert.equal(await v.box(mark), null, "no question");
+        assert.equal(v.notes()[day("2026-09-15")], `${worked.replace("[>]", `[${mark}]`)}\n\t- 9:00am - 9:30am\n`, mark);
+        assert.deepEqual(idLines(v, day("2026-09-18"), "b5st0d"), []);
+        assert.equal(lineOf(v, COPY, "Book the studio"), `- [${mark}] Book the studio [[2026-09-15#^b5st0d|9/15]] ^b5st0d`);
+        assert.deepEqual(v.check(), []);
+    }
 });
 
 scenario("a line that changed while the question was up gets nothing written", async ({ lag }) => {
@@ -534,8 +541,10 @@ scenario("two ticks in one edit both follow", async ({ lag }) => {
     await C.follow(file, { line: 0, before: a, after: a.replace("[>]", "[x]") });
     await C.follow(file, { line: 2, before: b, after: b.replace("[ ]", "[x]") });
     assert.equal(lineOf(v, COPY, "Proof the hours panel"), "- [x] Proof the hours panel [[2026-09-16#^h7p1qq|9/16]] ^h7p1qq");
-    assert.equal(lineOf(v, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-17#^b5st0d|9/17]] ^b5st0d");
-    assert.equal(lineOf(v, day("2026-09-17"), "Book the studio"), a.replace("[>]", "[x]"));
+    // Task A's [>] line on today is finished there (OBS-353): its open step comes back under it, and 9/17 loses its line
+    assert.equal(lineOf(v, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-16#^b5st0d|9/16]] ^b5st0d");
+    assert.equal(v.notes()[TODAY], `${a.replace("[>]", "[x]")}\n\t- 9:00am - 9:30am\n\t- [ ] Call about the price\n${b.replace("[ ]", "[x]")}\n`);
+    assert.equal(lineOf(v, day("2026-09-17"), "Book the studio"), null);
     assert.deepEqual(v.check(), []);
 });
 
@@ -761,7 +770,7 @@ scenario("reading view: Task Status's menu setting in progress or todo on the so
     assert.deepEqual(v.check(), []);
 });
 
-scenario("reading view: Task Status's menu setting done on the source's [>] box completes the task at once, and on an earlier day's [>] line too", async ({ lag }) => {
+scenario("reading view: Task Status's menu setting done on the source's [>] box completes the task at once, and on an earlier day's [>] line finishes it there", async ({ lag }) => {
     const v = reading(notes(), COPY, 7, lag);
     assert.equal(await v.menu("x"), null, "no question");
     assert.equal(lineOf(v, day("2026-09-17"), "Send final copy"), OPEN.replace("[ ]", "[x]"));
@@ -771,8 +780,10 @@ scenario("reading view: Task Status's menu setting done on the source's [>] box 
     const worked = "- [>] Book the studio [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d";
     const w = reading(notes({ [COPY]: copyNote(`${SOURCE}\n${s}`), [day("2026-09-15")]: `${worked}\n\t- 9:00am - 9:30am\n`, [day("2026-09-18")]: `${worked.replace("[>]", "[/]")}\n` }), day("2026-09-15"), 0, lag);
     assert.equal(await w.menu("x"), null);
-    assert.equal(w.notes()[day("2026-09-15")], `${worked}\n\t- 9:00am - 9:30am\n`, "that line goes back to [>]");
-    assert.equal(w.notes()[day("2026-09-18")], `${worked.replace("[>]", "[x]")}\n`);
+    // Finished on the day it was set done (OBS-353)
+    assert.equal(w.notes()[day("2026-09-15")], `${worked.replace("[>]", "[x]")}\n\t- 9:00am - 9:30am\n`);
+    assert.deepEqual(idLines(w, day("2026-09-18"), "b5st0d"), []);
+    assert.equal(lineOf(w, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-15#^b5st0d|9/15]] ^b5st0d");
     assert.deepEqual(w.check(), []);
 });
 

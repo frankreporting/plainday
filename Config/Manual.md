@@ -525,7 +525,7 @@ The new task note "Homepage build - category pages", in Kestrel Outfitters 2026:
 
 - **The task's note** is the one its ⋯ links, or one *Add note* makes for it, asking what *Add note* asks. If that stops, or you cancel, nothing moves. Under an event it's the event's log. A note *Schedule* can't add to (outside `Projects` and the `Inbox`, in `Archive`, a project's own note, an invoice or a timesheet) stops it, named in the notice.
 - **In the note,** the line goes at the end of its first checklist, or in a log at the end of its `## Follow-ups` (made when it has none). From then on it's a subtask sent from a task note, like any other.
-- **On the day, its line stays under its task** as a `[>]` line, with its time, finished nested tasks and notes. It gets no ⭕: its project is its task's. When the subtask is done, it stays `[>]`.
+- **On the day, its line stays under its task** as a `[>]` line, with its time, finished nested tasks and notes. It gets no ⭕: its project is its task's. When the subtask is ticked where it's open, it stays `[>]`; *Mark done* or *Cancel it* on this line finishes it here instead (see *Checking off a task*).
 - **Given another project** (*Add project link* on any of its lines), the subtask leaves its task, on every line: its `[>]` line moves out from under its task, on a day or in a plain note, and on a day gets the ⭕; in a project's, area's or task note or a log it goes to the end of the new project's `## To Do`. Its day line loses its ↗ (see *Add project link*).
 - **From a week, a month or a year,** the line comes out, and what doesn't go with it moves into the task's note under its `[>]` line.
 
@@ -537,7 +537,7 @@ The new task note "Homepage build - category pages", in Kestrel Outfitters 2026:
 
 ### Checking off a task
 
-A task sent out of a note has two lines: its source line, `[>]` in the note it was sent from, and its open line on a day, or in a weekly, monthly or yearly note. *CheckOff* keeps the two in step, so a tick on either one checks off the task. Nothing moves: a tick says the task is done, not when, so each line is finished where it is. To finish a task on another day, *Schedule* it there first, then tick it.
+A task sent out of a note has two lines: its source line, `[>]` in the note it was sent from, and its open line on a day, or in a weekly, monthly or yearly note. *CheckOff* keeps the two in step, so a tick on either one checks off the task. Nothing moves: a tick says the task is done, not when, so each line is finished where it is. The one exception is a day's `[>]` line: finishing the task there says it ended that day, so it's finished on that day (see *Finishing on an earlier day*, below).
 
 - **Ticking the open line** checks off the source line too. Ticking *Send final copy to Rafe* on 9/17 makes *Write brochure copy*'s line `- [x] Send final copy to Rafe [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe`: its forward date names the day that shows the task done.
 	- An earlier day's `[>]` line (the task was worked on there, then forwarded) stays `[>]`, so only one day ever shows the task done. So does a nested task's day `[>]` line (see *Schedule a nested task*).
@@ -546,10 +546,10 @@ A task sent out of a note has two lines: its source line, `[>]` in the note it w
 - **Canceling** (`[-]`) either line works the same way.
 - **Unticking puts both back.** Unticking the open line sets the source back to `[>]`. Unticking the source line sets it back to `[>]` and opens the done line again where it is: `[/]` when the task has time logged on any of its lines, `[ ]` when it has none.
 - **No notice:** changing the task's other line says nothing, since it's what you asked for. A notice appears only when a line moves (*Reopen today*, below) or when a write can't be made.
-- **A click on a `[>]` box asks first.** A click turns any mark but a space into `[ ]`, which would leave the task open in two places. So a click on the `[>]` box of a task that's still open on another line asks whether you meant done or canceled, with the box held at `[>]` while it does. ⌘⏎, and Task Status setting *to-do* or *incomplete*, ask the same way. The question says where the task is scheduled, in *Schedule*'s words ("This task is scheduled for Thu 9/17. What would you like to do?", "… for Sep. 2026. …"), and shows the task's name under it. Its buttons, left to right:
+- **A click on a `[>]` box asks first.** A click turns any mark but a space into `[ ]`, which would leave the task open in two places. So a click on the `[>]` box of a task that's still open on another line asks whether you meant done or canceled, with the box held at `[>]` while it does. ⌘⏎, and Task Status setting *to-do* or *incomplete*, ask the same way. The question says where the task is scheduled, in *Schedule*'s words ("This task is scheduled for Thu 9/17. What would you like to do?", "… for Sep. 2026. …"), and shows the task's name under it. On a day's `[>]` line it says what finishing it there does (*Finishing on an earlier day*, below). Its buttons, left to right:
 	- **Do nothing** (or Esc): nothing changes.
 	- **Cancel it:** cancels the task, as canceling the source line does.
-	- **Mark done** (highlighted, so Enter): checks off the task, as ticking the source line does. Clicked on an earlier day's `[>]` line, that line stays `[>]` with its time, and the open line is ticked where it is.
+	- **Mark done** (highlighted, so Enter): checks off the task, as ticking the source line does. Clicked on a day's `[>]` line, the task is finished on that day (below).
 	- Moving a task stays *Schedule*'s: the question has no button for another day.
 - **A finished task:** a click on a `[>]` line of a task that's done or canceled elsewhere asks a smaller question, "This task was completed on Tue 9/15. What would you like to do?" ("… canceled …" for a canceled one), with **Do nothing** (highlighted, since a click there is usually a slip) and **Reopen today**. Reopen today brings the task to today's note, open, as *Schedule* moves a finished task to today: the day it was done keeps a `[>]` line with any time logged there, naming today, and a sent line's forward date follows. A notice says where it went ("Reopened on 11/8"). It never reopens on a past day, which later days may have moved on from. In the demo, reopening *Draft homepage wireframes* from 9/14 leaves 9/14 and 9/15 with `[>]` lines and their time, 9/14's naming 9/15 and 9/15's today, and puts the task on today, `[/]`.
 - **No question when the meaning is clear:** a `[>]` box set to `[x]` or `[-]` (by Task Status, by typing `x` over the `>`, or by ⌘⏎ over several lines that ticks them all) is Mark done, or a cancel, at once.
@@ -560,6 +560,36 @@ A task sent out of a note has two lines: its source line, `[>]` in the note it w
 - **Only your own edits count:** a click, a key, Task Status's menu, typing or ⌘Z, in the editor, and a click or Task Status's menu in a tab's reading view. A change that arrives through Obsidian Sync, from disk, from the system's own scripts, or in a second pane on the same note isn't acted on, so a tick is acted on once, on the device and in the pane where you made it. The one exception: Task Status's menu in reading view writes the note itself, so a change of boxes alone that reaches that note while the menu is open, or in the two seconds after it closes (from Sync, a save from another pane on the same note, or the system's own write), is taken for the menu's, and what you pick then changes only its line. On a device where *CheckOff* doesn't run, a tick is just a tick, and it isn't acted on when it syncs to one where it does: the report lists the task, and a tick there puts it right.
 - **⌘Z** is an edit like any other, in the note you press it in: when it turns a done box open again, the task's other line follows. ⌘Z and ⇧⌘Z on a `[>]` box never ask, so the undo history can't get stuck there. *CheckOff*'s own change in a note is a step of its own there, so ⌘Z right after a tick or Mark done takes that step back first (the source's forward date, or its box), not your tick, and ⌘Z in the other note can undo *CheckOff*'s write there. Either leaves the task's lines disagreeing, and the report lists it. Undoing in both notes at once isn't there yet.
 - **Writes check first:** each line is written only while it's as it was read, and a line that changed while the question was open gets nothing written. Reopen today moves the line as *Schedule* does, writing its new place first and taking it out of its old one last, so a failure part-way leaves a disagreement the report lists, never a lost line.
+
+**Finishing on an earlier day.** *Mark done* or *Cancel it* on a day's `[>]` line says the work ended that day. The task comes back onto that line, as *Schedule* brings a task back to a day, and is finished there. On 9/17 in the demo:
+
+```
+Before, 9/17:
+- [>] Block party poster: pick the typefaces [[2026-09-19#^t4pf9x|9/19]] [[Block Party Poster|⭕]] ^t4pf9x
+	- 8:00pm - 9:00pm
+
+9/19:
+- [/] Block party poster: pick the typefaces [[Block Party Poster|⭕]] ^t4pf9x
+	- [ ] Try a serif for the headline
+
+A click on 9/17's [>] box, Mark done.
+
+After, 9/17:
+- [x] Block party poster: pick the typefaces [[Block Party Poster|⭕]] ^t4pf9x
+	- 8:00pm - 9:00pm
+	- [ ] Try a serif for the headline
+
+9/19: the line is gone.
+```
+
+- **The question** on a day's `[>]` line: "This task is scheduled for Sat 9/19.", the task's name, then "Marking it canceled or done here will also unschedule it from future dates. What would you like to do?"
+- **Time logged on a later day:** the question starts its sentence with "Time is logged on it as late as Mon 9/21.", naming the latest such day, and *Do nothing* is highlighted instead, since that day may be the one to finish it on. Time under a nested line doesn't count.
+- **The line you clicked** takes the later line's wording, 🚩, ⭕ and ⋯, as when *Schedule* brings a task back, and keeps its time. Its forward date comes off.
+- **The later day** loses its line, and what's nested under it comes under the line you clicked. With time logged there, it keeps a `[>]` line naming the day you clicked, with its time, finished nested tasks and notes, as *Schedule* leaves a day you worked on, and only its open nested tasks come. Days in between keep their `[>]` lines and time.
+- **Its line in a note** is finished too, its forward date naming the day you clicked.
+- **A subtask's `[>]` line under its task** is finished there, under its task, with no date, and keeps its ID: `- [x] Pick a hero image for each category ^h3r0im`. It takes the later line's wording, 🚩 and ⋯, but no ⭕ or ↗. Scheduled again from there, it goes back to `[>]`, and a new open line goes as one sent from its task's note.
+- **The same without asking:** Task Status, or typing `x` or `-` over the `>`, on a day's `[>]` box. In reading view a click asks as in the editor.
+- **Only a day's line:** on a `[>]` line in a note, or in a weekly, monthly or yearly note, *Mark done* finishes the task where it's open, as above. No notice either way.
 
 ### Log notes
 
@@ -658,7 +688,7 @@ Obsidian saves folds separately on each device, and forgets a note's folds when 
 
 - Read this section before editing any daily, weekly, monthly or yearly note, and write lines exactly as the scripts would: the tab after an event's time, the symbol aliases, link aliases in the date format (*Settings → Dates*; `M/D/YY` in the demo).
 - A line that links a note ends `[[Project|⭕]] [[Note|⋯]]` (or `[[Area|🗃️]]`), with the ⭕ for the project the note is filed in and any `🚩 M/D` before both: keep the note link last and its project next to it. A line *Schedule* sent from a note also ends `[[Source#^id|↗]]`, after the ⋯: the task's line in that note, by its ID. A subtask's line names the project its task note or log is filed in. Never write 🗒️ or 🔗: nothing reads them. Only the links at the end say where time counts; a link in the text doesn't.
-- Put nothing on a nested task: no ⭕, 🗃️, 🚩, ⋯, ↗, task ID or time. Those go on the line at the top of the nest. The one nested line that carries marks is the `[>]` line *Schedule* leaves for a nested task it sent (*Schedule a nested task*): leave its forward date and ID as they are. No ⭕ or 🗃️ on any line outside a daily, weekly, monthly or yearly note. A ↗ decides nothing: it only says where a line was sent from.
+- Put nothing on a nested task: no ⭕, 🗃️, 🚩, ⋯, ↗, task ID or time. Those go on the line at the top of the nest. The one nested line that carries marks is the `[>]` line *Schedule* leaves for a nested task it sent (*Schedule a nested task*): leave its forward date and ID as they are. Finished there, it's `[x]` or `[-]` with its ID and no date, and stays one of its subtask's lines: leave its ID too. No ⭕ or 🗃️ on any line outside a daily, weekly, monthly or yearly note. A ↗ decides nothing: it only says where a line was sent from.
 - Keep events at the top: `All day` events first, then timed events in time order. Add tasks after the last item of the top list, the checklist the note opens with. In a note with none, start one right under the properties, then a blank line, as Schedule does.
 - Don't check off, forward, move or restyle a `[<]` event, or change its time or title: the calendar sync writes those back. Events are moved in the calendar app, not in Obsidian. The calendar sync is the one exception: it writes each event line's box, time, title and end time from the calendar, moves and forwards event lines, and marks canceled ones `[-]`, as *Calendar sync* describes. Put a note about an event under its line.
 - Leave an event line's ID (` ^e-q7m2xk`, last on the line) as it is: it's how the sync finds the line. Don't copy an event line with its ID to another note, and don't give an event line an ID by hand. Write about an event after its title, never inside it.
@@ -669,7 +699,7 @@ Obsidian saves folds separately on each device, and forgets a note's folds when 
 - **Keep a line's ID at its very end.** A task's ID (`^k3x9m2`) is the last thing on the line, after every link; never put text after it, which makes Obsidian stop reading it as an ID. Don't change or remove one. A block ID you add to a task line is taken as its ID.
 - **A line copied to another note keeps its ID only if it's the same task**; otherwise take the ID off the copy. Two open lines with one ID, or a done and an open one, are listed under Problems.
 - To send a task on, use *Schedule* rather than editing the forward date by hand: it keeps every line of the task and its forward date in step.
-- **To check off a sent task, check off both its lines,** as *Checking off a task* describes: the open line ticked where it is, and the source line done, its forward date naming that line's day. *CheckOff* doesn't act on an edit made from outside Obsidian.
+- **To check off a sent task, check off both its lines,** as *Checking off a task* describes: the open line ticked where it is, and the source line done, its forward date naming that line's day. To finish it on a day it has a `[>]` line on, use *Mark done* on that line rather than editing by hand: it moves the task there. *CheckOff* doesn't act on an edit made from outside Obsidian.
 - **Keep a task's deadline the same everywhere:** one 🚩 on each of its lines, with the same date, and the same day as its task note's `due`. Change it with *Due date*, which writes them all; the report lists a task whose deadlines differ.
 - **Link a day by its daily note's name,** as the vault names them, and give it a label that shows the same day: `[[2026-09-30|🚩 9/30]]` in the demo. A label that shows another day is listed under Problems.
 - When editing daily notes from outside Obsidian while it's open, run `obsidian vault=<vault> eval code="plainday.SnapshotDailyNotes.invoke()"` before and `obsidian vault=<vault> eval code="plainday.RefoldDailyNotes.invoke()"` after, so open notes keep their folds.
