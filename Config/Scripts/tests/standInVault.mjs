@@ -361,7 +361,7 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
     const ask = plainday.TaskChange.ask.bind(plainday.TaskChange);
     plainday.TaskChange.ask = async (weighed, ...rest) => {
         const days = (list) => [...new Set([...list].sort((a, b) => a.file.basename.localeCompare(b.file.basename)).map((l) => plainday.TaskChange.dayName(l.file)))].join(", ");
-        covers = { lines: days(weighed.lines), time: days(weighed.days.map((d) => d.l)), stops: days(weighed.stops.map((d) => d.l)) };
+        covers = { lines: days(weighed.lines), stops: days(weighed.stops.map((d) => d.l)) };
         try { return await ask(weighed, ...rest); } finally { covers = null; }
     };
     // A task note and a log are made by the code itself (AddTaskNote.createTaskNote, OBS-121; EventLog, OBS-122),
