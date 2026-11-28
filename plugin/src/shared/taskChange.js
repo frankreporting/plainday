@@ -863,7 +863,11 @@ export default class TaskChange {
         }
         /** @type {ChangeLine[]} */
         const toDo = [];
+        // A day line of the subtask that couldn't be written keeps its ↗: its line stays in its parent too, so that
+        // running it again finds the parent and finishes, the ↗ taken off
+        const dayFailed = found.lines.some((l) => l.mine && this.placeOf(l.file) === "periodic" && failed.includes(l.file));
         for (const l of weighed.toDo) {
+            if (dayFailed && (l.up || l.sub)) continue;
             try {
                 if (await this.intoToDo(l, home)) { toDo.push(l); l.gone = true; }
                 else if (!failed.includes(l.file)) failed.push(l.file);
@@ -934,7 +938,9 @@ export default class TaskChange {
         return out;
     }
 
-    // `line` with the indent `from` at its start given as `to`: a line indented less, or blank, loses what it has
+    // `line` with the indent `from` at its start given as `to`. With tabs and spaces mixed, it loses whole
+    // characters of indent up to `from`'s width (a tab is 4, as TimeReport.indentWidth counts it), so a line
+    // deeper than the moved one stays deeper. A blank line loses what it has.
     /**
      * @param {string} line
      * @param {string} from
@@ -944,8 +950,12 @@ export default class TaskChange {
     static dedent(line, from, to) {
         if (!line.replace(/\r$/, "").trim()) return line.replace(/^[ \t]+/, "");
         if (line.startsWith(from)) return to + line.slice(from.length);
+        const width = (/** @type {string} */ ch) => (ch === "\t" ? 4 : 1);
         const own = /** @type {RegExpMatchArray} */ (line.match(/^[ \t]*/))[0];
-        return to + line.slice(Math.min(own.length, from.length));
+        const want = [...from].reduce((w, ch) => w + width(ch), 0);
+        let cut = 0;
+        for (let w = 0; cut < own.length && w + width(own[cut]) <= want; cut++) w += width(own[cut]);
+        return to + line.slice(cut);
     }
 
     // Moves a task's line in a project note, with everything nested under it, to the end of `home`'s To Do,

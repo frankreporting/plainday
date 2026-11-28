@@ -156,6 +156,36 @@ scenario("time under a nested line counts in its new project once it's out of it
     assert.match(v.notices.at(-1), /^Nothing changed: this task's time on 9\/11 is on 2001-OLD/);
 });
 
+scenario("a subtask's day line that couldn't be written keeps its line in its parent, so running it again finishes, the ↗ taken off (OBS-256)", async ({ lag }) => {
+    const notes = {
+        ...base,
+        [NOTE]: taskNote("- [x] First draft\n- [>] Send final copy [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n"),
+        [day("2026-09-17")]: "- [ ] Send final copy [[Old|⭕]] [[Write copy#^p7d2qe|↗]] ^p7d2qe\n",
+    };
+    const v = standIn({ notes, open: day("2026-09-17"), at: 0, lag });
+    const rewrite = v.plainday.Schedule.rewrite.bind(v.plainday.Schedule);
+    let fail = true;
+    v.plainday.Schedule.rewrite = async (f, fn) => { if (fail && f.path === day("2026-09-17")) throw new Error("no"); return rewrite(f, fn); };
+    await v.addProjectLink(NEW);
+    assert.match(v.notices.at(-1), /couldn't write 1 note; run it again to finish$/);
+    assert.equal(v.notes()[NOTE], notes[NOTE], "its line stays in its parent");
+    fail = false;
+    v.open(day("2026-09-17"), 0);
+    await v.addProjectLink(NEW);
+    assert.equal(lineOf(v, day("2026-09-17"), "final copy"), "- [ ] Send final copy [[New|⭕]] ^p7d2qe");
+    assert.equal(v.notes()[NOTE], taskNote("- [x] First draft\n"));
+    assert.equal(v.notes()[NEW], `${PROJECT}## To Do\n\n- [>] Send final copy [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n`);
+    assert.deepEqual(v.problems(), []);
+});
+
+scenario("tabs and spaces mixed in a nest: a line deeper than the moved one stays under it (OBS-256)", async ({ lag }) => {
+    const v = standIn({ notes: { ...base, [day("2026-09-11")]: "- [ ] Top [[Old|⭕]]\n  - [ ] Child\n\t- 9:00am - 10:00am\n" }, open: day("2026-09-11"), at: 1, lag });
+    await v.addProjectLink(NEW);
+    assert.equal(v.notes()[day("2026-09-11")], "- [ ] Top [[Old|⭕]]\n- [ ] Child [[New|⭕]]\n\t- 9:00am - 10:00am\n");
+    assert.equal(v.plainday.TaskChange.constructor.dedent("\t\t- deep", "\t", ""), "\t- deep");
+    assert.equal(v.plainday.TaskChange.constructor.dedent("    - four spaces", "\t", ""), "- four spaces", "a tab's width of spaces");
+});
+
 scenario("a subtask's billed day refuses to leave its parent, and changes nothing (OBS-256)", async ({ lag }) => {
     const notes = {
         ...base, [INVOICE]: invoice("paid", [["2026-09-11", "9:30am", "10:30am"]]),
