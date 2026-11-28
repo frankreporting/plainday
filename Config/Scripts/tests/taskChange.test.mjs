@@ -35,7 +35,7 @@ scenario("AddProjectLink on a subtask's day line, picking another project: it as
     await v.addProjectLink(NEW, null);
     // A line moved out of a note you can't see asks first; time never does (Brian, 2026-11-28)
     assert.deepEqual(plain(v.asked).map((q) => [q.title, `${q.label}: ${q.name}`, ...q.words, q.cancel]),
-        [["Move subtask?", "Subtask: Send final copy", "Moving this subtask to ⭕ New will remove it from its parent note: Write copy.", "Cancel"]]);
+        [["Move subtask?", "Subtask of: Write copy", "Moving this subtask to ⭕ New will remove it from its parent note.", "Cancel"]]);
     assert.deepEqual(v.notes(), notes, "Cancel changes nothing");
     assert.equal(v.notices.at(-1), "Nothing changed");
     v = standIn({ notes, open: day("2026-09-17"), at: 0, lag });
@@ -44,7 +44,7 @@ scenario("AddProjectLink on a subtask's day line, picking another project: it as
     assert.equal(v.notes()[NEW], `${PROJECT}## To Do\n\n- [>] Send final copy [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n`);
     assert.equal(lineOf(v, day("2026-09-11"), "first draft"), "- [x] Copy: first draft [[Old|⭕]] [[Write copy|⋯]]");
     assert.equal(lineOf(v, day("2026-09-17"), "final copy"), "- [ ] Send final copy [[New|⭕]] ^p7d2qe");
-    assert.equal(v.notices.at(-1), "Its line in Write copy went to New's To Do");
+    assert.deepEqual(v.notices, [], "the question said it all: no notice after");
     assert.deepEqual(v.problems(), []);
     assert.deepEqual(v.check(), []);
     // Run again: nothing more to do, and nothing asks
@@ -84,8 +84,8 @@ scenario("down, not up: a change from a subtask's day takes its own note, and le
     await v.addProjectLink(NEW);
     const [q] = plain(v.asked);
     assert.equal(q.title, "Move subtask?");
-    assert.deepEqual([q.label, q.name], ["Subtask", "Send final copy"]);
-    assert.deepEqual(q.words, ["Moving this subtask to ⭕ New will remove it from its parent note: Write copy.", "Any subtasks and task notes will also move to ⭕ New."]);
+    assert.deepEqual([q.label, q.name], ["Subtask of", "Write copy"]);
+    assert.deepEqual(q.words, ["Moving this subtask to ⭕ New will remove it from its parent note.", "Any subtasks and task notes will also move to ⭕ New."]);
     assert.ok(v.notes()["Projects/New/Send final copy.md"]);
     for (const p of [NOTE, LOG]) assert.ok(v.notes()[p], p);
     assert.equal(v.notes()[NOTE], taskNote(), "its line left its parent");
@@ -102,7 +102,7 @@ scenario("a nested task sent from a task note: its [>] line leaves its parent fo
         [day("2026-09-17")]: "- [ ] Check the quotes [[Old|⭕]] [[Write copy#^q1w2e3|↗]] ^q1w2e3\n",
     }, open: day("2026-09-17"), at: 0, lag });
     await v.addProjectLink(NEW);
-    assert.deepEqual(plain(v.asked).map((q) => [q.title, ...q.words]), [["Move subtask?", "Moving this subtask to ⭕ New will remove it from its parent note: Write copy."]]);
+    assert.deepEqual(plain(v.asked).map((q) => [q.title, ...q.words]), [["Move subtask?", "Moving this subtask to ⭕ New will remove it from its parent note."]]);
     assert.equal(v.notes()[NOTE], taskNote("- [ ] Draft\n\t- a note on the draft\n"));
     assert.equal(v.notes()[NEW], `${PROJECT}## To Do\n\n- [>] Check the quotes [[2026-09-17#^q1w2e3|9/17]] ^q1w2e3\n`, "at the left edge");
     assert.equal(lineOf(v, day("2026-09-17"), "Check the quotes"), "- [ ] Check the quotes [[New|⭕]] ^q1w2e3");
@@ -130,7 +130,7 @@ scenario("a parent with no project counts as another: a subtask of a task note i
         [day("2026-09-17")]: "- [ ] Send it [[Write copy#^p7d2qe|↗]] ^p7d2qe\n",
     }, open: day("2026-09-17"), at: 0, lag });
     await v.addProjectLink(NEW);
-    assert.deepEqual(plain(v.asked).map((q) => [q.title, ...q.words]), [["Move subtask?", "Moving this subtask to ⭕ New will remove it from its parent note: Write copy."]]);
+    assert.deepEqual(plain(v.asked).map((q) => [q.title, ...q.words]), [["Move subtask?", "Moving this subtask to ⭕ New will remove it from its parent note."]]);
     assert.equal(v.notes()[WAITING], "---\ntags: [task]\n---\n- [ ] Outline\n", "it stays in the Inbox");
     assert.equal(v.notes()[NEW], `${PROJECT}## To Do\n\n- [>] Send it [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n`);
     assert.equal(lineOf(v, day("2026-09-17"), "Send it"), "- [ ] Send it [[New|⭕]] ^p7d2qe");
@@ -174,7 +174,7 @@ scenario("a subtask's day line that couldn't be written keeps its line in its pa
     let fail = true;
     v.plainday.Schedule.rewrite = async (f, fn) => { if (fail && f.path === day("2026-09-17")) throw new Error("no"); return rewrite(f, fn); };
     await v.addProjectLink(NEW);
-    assert.match(v.notices.at(-1), /couldn't write 1 note; run it again to finish$/);
+    assert.equal(v.notices.at(-1), "Couldn't write 1 note; run it again to finish");
     assert.equal(v.notes()[NOTE], notes[NOTE], "its line stays in its parent");
     fail = false;
     v.open(day("2026-09-17"), 0);
@@ -325,13 +325,13 @@ scenario("MoveToProject on a log: the log moves into the new ›logs, its event 
     // A follow-up's day to another project: it leaves the log, which stays (OBS-256)
     v.open(day("2026-09-19"), 0);
     await v.addProjectLink(OLD);
-    assert.deepEqual(plain(v.asked).slice(1).map((q) => [q.title, q.name, ...q.words]), [["Move subtask?", "Confirm the Shot list", "Moving this subtask to ⭕ Old will remove it from its parent note: 2026-09-16 Planning."]]);
+    assert.deepEqual(plain(v.asked).slice(1).map((q) => [q.title, q.name, ...q.words]), [["Move subtask?", "2026-09-16 Planning", "Moving this subtask to ⭕ Old will remove it from its parent note."]]);
     assert.equal(lineOf(v, day("2026-09-19"), "Confirm"), "- [ ] Confirm the [[Shot list]] [[Old|⭕]] ^abc123");
     assert.ok(v.notes()["Projects/New/›logs/2026-09-16 Planning.md"], "the log stays in New's ›logs");
     assert.doesNotMatch(v.notes()["Projects/New/›logs/2026-09-16 Planning.md"], /Confirm/);
     assert.match(v.notes()[OLD], /## To Do\n\n- \[>\] Confirm the \[\[Shot list\]\] \[\[2026-09-19#\^abc123\|9\/19\]\] \^abc123\n/);
     assert.equal(lineOf(v, day("2026-09-16"), "Planning"), "- [<] 10:00am\tPlanning [[New|⭕]] [[2026-09-16 Planning|⋯]]");
-    assert.equal(v.notices.at(-1), "Its line in 2026-09-16 Planning went to Old's To Do");
+    assert.ok(!v.notices.some((n) => n.includes("went to")), "the question said it all");
     assert.deepEqual(v.problems(), []);
 });
 
@@ -738,7 +738,7 @@ scenario("everything under a note moves with it: a log's follow-up keeps its own
     assert.deepEqual(v.problems(), []);
     v = standIn({ notes, open: OWN, at: 0, lag });
     await v.moveToProject(NEW);
-    assert.deepEqual(plain(v.asked).map((q) => [q.title, q.label, q.name, ...q.words]), [["Move subtask?", "Subtask", "Follow up", "Moving this subtask to ⭕ New will remove it from its parent note: 2026-09-16 Planning.", "Any subtasks and task notes will also move to ⭕ New."]]);
+    assert.deepEqual(plain(v.asked).map((q) => [q.title, q.label, q.name, ...q.words]), [["Move subtask?", "Subtask of", "2026-09-16 Planning", "Moving this subtask to ⭕ New will remove it from its parent note.", "Any subtasks and task notes will also move to ⭕ New."]]);
     assert.ok(v.notes()["Projects/New/Follow up.md"]);
     assert.equal(v.notes()[LOG], "---\ntags: [log]\n---\n", "the log stays, without it");
     assert.match(v.notes()[NEW], /## To Do\n\n- \[>\] Follow up \[\[2026-09-15#\^fu0001\|9\/15\]\] \[\[Follow up\|⋯\]\] \^fu0001\n/);

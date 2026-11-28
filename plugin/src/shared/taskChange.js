@@ -643,11 +643,12 @@ export default class TaskChange {
             Note: "Its tasks, along with any task notes,",
             Notes: "Their subtasks and task notes",
         })[kind];
-        // A subtask leaving the note it sits in, its own note moving with it or not (Brian, 2026-11-28)
+        // A subtask leaving the note it sits in, its own note moving with it or not (Brian, 2026-11-28): the note
+        // it leaves is the one thing highlighted
         if (weighed.parents.length) {
-            const words = [`Moving this subtask to ${to} will remove it from its parent note: ${parentsOf(weighed)}.`];
+            const words = [`Moving this subtask to ${to} will remove it from its parent note.`];
             if (step) words.push(`${subject} will also move to ${to}.`);
-            return asking("Move subtask?", "Subtask", name ?? names, [...words, ...stops]);
+            return asking("Move subtask?", "Subtask of", parentsOf(weighed), [...words, ...stops]);
         }
         if (!step) return asking("Change project?", "Task", names, [`It will now link ${to}.`, ...stops]);
         return asking(steps.length > 1 ? `Move ${steps.length} notes?` : `Move ${kind.toLowerCase()}?`, kind, names, [`${subject} will also move to ${to}.`, ...stops]);
@@ -1004,22 +1005,26 @@ export default class TaskChange {
     }
 
     // What a change says when it's done. The lines it gave the project are named when there's more than the one
-    // you ran it on, or, from AddTaskNote (`start`, its line), when one of them is another
+    // you ran it on, or, from AddTaskNote (`start`, its line), when one of them is another. With `quiet`, when the
+    // question already said what happens (a subtask leaving its parent note, Brian, 2026-11-28), only a write that
+    // failed.
     /**
      * @param {Written} result
      * @param {TFile | null} home
-     * @param {{ here?: string | null, start?: ChangeLine | null }} [options]
+     * @param {{ here?: string | null, start?: ChangeLine | null, quiet?: boolean }} [options]
      * @returns {string}
      */
-    said(result, home, { here = null, start = null } = {}) {
+    said(result, home, { here = null, start = null, quiet = false } = {}) {
         const mover = plainday.MoveToProject;
         const { moved, wrote, toDo, failed } = result;
+        const failing = failed.length ? `couldn't write ${failed.length === 1 ? "1 note" : `${failed.length} notes`}; run it again to finish` : "";
+        if (quiet) return failing && failing[0].toUpperCase() + failing.slice(1);
         const parts = moved.map((s) => `Moved ${s.label} to ${s.to.slice(0, s.to.lastIndexOf("/"))}`);
         if (here && home) parts.push(`${here} ${wrote || toDo.length ? "was" : "is"} already in ${home.basename}`);
         const another = start && (result.rehomed ?? []).some((l) => l !== start);
         if (home && (moved.length || here || wrote > 1 || another) && wrote) parts.push(mover.linesNow(wrote, home));
         if (toDo.length) parts.push(`Its line in ${toDo[0].file.basename} went to ${home.basename}'s To Do`);
-        if (failed.length) parts.push(`couldn't write ${failed.length === 1 ? "1 note" : `${failed.length} notes`}; run it again to finish`);
+        if (failing) parts.push(failing);
         return parts.join(". ");
     }
 
@@ -1086,7 +1091,7 @@ export default class TaskChange {
         } finally {
             busy?.hide?.();
         }
-        const text = this.said(result, target, { here, start });
+        const text = this.said(result, target, { here, start, quiet: plan.parents.length > 0 });
         if (text) new Notice(text);
         // Only a line the change wrote: one that disagreed already, left as it was, the report has listed
         for (const warning of this.warned(plan.breaks.filter((b) => result.written.has(b.l)))) new Notice(warning);
