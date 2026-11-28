@@ -1,4 +1,4 @@
-// OBS-225's and OBS-229's QA steps on the demo's own notes, in each test plan's order, on the stand-in vault:
+// OBS-225's, OBS-229's and OBS-256's QA steps on the demo's own notes, in each test plan's order, on the stand-in vault:
 // what each command writes and asks, before anyone opens the app. Run from the vault root:
 //   node --test "Config/Scripts/tests/*.test.mjs"
 import { test } from "node:test";
@@ -38,23 +38,22 @@ for (const lag of [false, true]) {
         const add = (p, text) => { v.open(p, 0); const e = v.app.workspace.activeLeaf.view.editor; const last = e.lineCount() - 1; e.replaceRange(`\n${text}`, { line: last, ch: e.getLine(last).length }); v.open(p, at(p, text)); };
         const questions = () => plain(v.asked).map((q) => q.title);
 
-        // A subtask's day changes its whole task: it asks as the task's own line would, and Cancel changes nothing
+        // A subtask's day, picking its parent's own project: nothing leaves, and nothing changes (OBS-256)
         const untouched = v.notes();
         go(day("2026-09-17"), "Send final copy to Rafe");
-        await v.addProjectLink(KESTREL, null);
-        // The one decision, and which parent moves; the days and lines go without saying (Brian, 2026-11-03)
+        await v.addProjectLink(PINECREST);
+        assert.deepEqual(plain(v.asked), []);
+        assert.deepEqual(v.notes(), untouched);
+        assert.equal(v.notices.at(-1), "Already linked to Pinecrest Library Brochure");
+
+        // A task with a note moves with its note, its days and its subtasks. The one decision; the days and lines
+        // go without saying (Brian, 2026-11-03), and so does its time (Brian, 2026-11-28)
         const shown = (q) => [q.title, `${q.label}: ${q.name}`, ...q.words];
         const KES = "⭕ Kestrel Outfitters 2026";
-        assert.deepEqual(plain(v.asked).map(shown), [["Moving a subtask requires moving its parent", "Parent: Write brochure copy", `Move this task? Any other subtasks and task notes will also move, and time entries will now count toward ${KES}.`]]);
-        assert.deepEqual(plain(v.asked).map((q) => [q.lines, q.time]), [["9/11, 9/15, 9/16, 9/17", "9/11, 9/15"]]);
-        assert.deepEqual(v.notes(), untouched);
-
-        // A task with a note moves with its note, its days and its subtasks
-        v.asked.length = 0;
         go(day("2026-09-11"), "Brochure copy: first draft");
         await v.addProjectLink(KESTREL);
-        assert.deepEqual(plain(v.asked).map(shown), [["Move task?", "Task: Write brochure copy", `Any subtasks and task notes will also move, and time entries will now count toward ${KES}.`]]);
-        assert.deepEqual(plain(v.asked).map((q) => [q.lines, q.time]), [["9/11, 9/15, 9/16, 9/17", "9/11, 9/15"]]);
+        assert.deepEqual(plain(v.asked).map(shown), [["Move task?", "Task: Write brochure copy", `Any subtasks and task notes will also move to ${KES}.`]]);
+        assert.deepEqual(plain(v.asked).map((q) => q.lines), ["9/11, 9/15, 9/16, 9/17"]);
         const moved = "Projects/Freelance/Kestrel Outfitters 2026/Write brochure copy.md";
         assert.ok(v.notes()[moved] && !v.notes()[BROCHURE]);
         assert.match(line(day("2026-09-11"), "first draft"), /\[\[Kestrel Outfitters 2026\|⭕\]\] \[\[Write brochure copy\|⋯\]\]$/);
@@ -73,11 +72,11 @@ for (const lag of [false, true]) {
         go(day("2026-09-11"), "Sitemap and content inventory");
         const sitemap = line(day("2026-09-11"), "Sitemap");
         await v.addProjectLink(PINECREST);
-        assert.deepEqual(plain(v.asked).map(shown), [["Change project?", "Task: Sitemap and content inventory", "Its time entries will now count toward ⭕ Pinecrest Library Brochure."]]);
+        assert.deepEqual(plain(v.asked), [], "moving a task moves its time: nothing asks");
         assert.equal(line(day("2026-09-11"), "Sitemap"), sitemap);
         assert.equal(v.notices.at(-1), "Nothing changed: this task's time on 9/11 is on 1001-KES (paid 9/15).");
 
-        // A log moves its days, and a follow-up's day takes its log with it
+        // A log moves its days, and a follow-up's day to another project leaves its log (OBS-256)
         v.asked.length = 0;
         const follow = "Confirm the product list against";
         go(LOG, follow);
@@ -89,8 +88,8 @@ for (const lag of [false, true]) {
         v.open(LOG, 0);
         await v.moveToProject(GARDEN);
         const [log] = plain(v.asked);
-        assert.deepEqual(shown(log), ["Move log?", "Log: 2026-09-16 Catalog shoot planning", "Its follow-up tasks, along with any task notes, will also move, and its time entries will now count toward ⭕ Garden Club Newsletter."]);
-        assert.deepEqual([log.lines, log.time], ["9/16, 9/19", "9/16"]);
+        assert.deepEqual(shown(log), ["Move log?", "Log: 2026-09-16 Catalog shoot planning", "Its follow-up tasks, along with any task notes, will also move to ⭕ Garden Club Newsletter."]);
+        assert.equal(log.lines, "9/16, 9/19");
         const filed = "Projects/Personal/Garden Club Newsletter/›logs/2026-09-16 Catalog shoot planning.md";
         assert.ok(v.notes()[filed] && !v.notes()[LOG]);
         assert.match(line(day("2026-09-16"), "Catalog shoot planning"), /\[\[Garden Club Newsletter\|⭕\]\]/);
@@ -99,12 +98,12 @@ for (const lag of [false, true]) {
         v.asked.length = 0;
         go(day("2026-09-19"), follow);
         await v.addProjectLink(CATALOG);
-        const [back] = plain(v.asked);
-        assert.deepEqual(shown(back), ["Moving a subtask requires moving its parent", "Parent: 2026-09-16 Catalog shoot planning", "Move this log? Its other follow-up tasks, along with any task notes, will also move, and its time entries will now count toward ⭕ Kestrel Fall Catalog."]);
-        assert.deepEqual([back.lines, back.time], ["9/16, 9/19", "9/16"]);
-        assert.ok(v.notes()[LOG] && !v.notes()[filed], "back in Kestrel Fall Catalog's ›logs");
-        assert.match(line(day("2026-09-16"), "Catalog shoot planning"), /\[\[Kestrel Fall Catalog\|⭕\]\]/);
-        assert.match(line(day("2026-09-19"), follow), /\[\[Kestrel Fall Catalog\|⭕\]\]/);
+        assert.deepEqual(plain(v.asked).map(shown), [["Move subtask?", "Subtask of: 2026-09-16 Catalog shoot planning", "Moving this subtask to ⭕ Kestrel Fall Catalog will remove it from its parent note."]]);
+        assert.ok(v.notes()[filed] && !v.notes()[LOG], "the log stays in Garden Club Newsletter's ›logs");
+        assert.equal(line(filed, follow), undefined, "without the follow-up");
+        assert.match(line(CATALOG, follow), /^- \[>\] Confirm the product list against .*\[\[2026-09-19#\^[a-z0-9]{6}\|9\/19\]\] \^[a-z0-9]{6}$/);
+        assert.match(line(day("2026-09-16"), "Catalog shoot planning"), /\[\[Garden Club Newsletter\|⭕\]\]/);
+        assert.match(line(day("2026-09-19"), follow), /\[\[Kestrel Fall Catalog\|⭕\]\] \^[a-z0-9]{6}$/);
         assert.deepEqual(v.problems(), []);
 
         // A task in a project note gets a note, then changes project from its day
@@ -125,7 +124,7 @@ for (const lag of [false, true]) {
         await v.addProjectLink(PINECREST);
         const [build] = plain(v.asked);
         assert.deepEqual(shown(build), ["Move task?", "Task: Homepage build", "Any subtasks and task notes will also move to ⭕ Pinecrest Library Brochure."]);
-        assert.deepEqual([build.lines, build.time], ["9/19", ""]);
+        assert.equal(build.lines, "9/19");
         assert.ok(v.notes()["Projects/Freelance/Pinecrest Library Brochure/Homepage build.md"]);
         assert.equal(line(KESTREL, "Homepage build"), undefined);
         assert.match(line(PINECREST, "Homepage build"), /^- \[>\] Homepage build \[\[2026-09-19#\^/);
@@ -387,6 +386,179 @@ for (const lag of [false, true]) {
         }
         assert.match(v.notes()["Projects/Freelance/Kestrel Outfitters 2026/Draft homepage wireframes.md"], /^due: 2026-09-26$/m);
         assert.deepEqual(plain(report().rules), []);
+        assert.deepEqual(v.problems(), []);
+    });
+}
+
+for (const lag of [false, true]) {
+    test(`OBS-256's QA steps on the demo, in order${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const at = (p, text) => v.lineOf(p, text);
+        const line = (p, text) => v.notes()[p].split("\n").find((l) => l.includes(text));
+        const go = (p, text, ch = null) => { assert.notEqual(at(p, text), -1, `${p}: ${text}`); v.open(p, at(p, text), ch); };
+        const add = (p, text, after = null) => {
+            v.open(p, 0);
+            const e = v.app.workspace.activeLeaf.view.editor;
+            const last = after === null ? e.lineCount() - 1 : at(p, after);
+            e.replaceRange(`\n${text}`, { line: last, ch: e.getLine(last).length });
+            v.open(p, at(p, text.trim()));
+        };
+        const lines = (p) => v.notes()[p].split("\n");
+        const toDo = (p) => { const ls = lines(p), from = ls.indexOf("## To Do"); return ls.slice(from + 2, ls.findIndex((l, i) => i > from && /^## /.test(l))).filter(Boolean); };
+        const D17 = day("2026-09-17");
+        // What it asked since the last look, as the dialog shows it
+        const asked = () => plain(v.asked.splice(0)).map((q) => [q.title, `${q.label}: ${q.name}`, ...q.words]);
+        const leaves = (to, from) => [["Move subtask?", `Subtask of: ${from}`, `Moving this subtask to ${to} will remove it from its parent note.`]];
+
+        // 1. A nested line to another project: out of its nest, with the ⭕, the cursor on the same words
+        const ch = "\t- [ ] Pick a hero".length;
+        go(D17, "Pick a hero image", ch);
+        await v.addProjectLink(CATALOG);
+        assert.deepEqual(plain(v.asked), []);
+        const homepage = at(D17, "Homepage build: category pages");
+        assert.deepEqual(lines(D17).slice(homepage, homepage + 4), [
+            "- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]]",
+            "\t- [ ] Write the category blurbs",
+            "\t\t- Imogen sent the tone guide",
+            "- [ ] Pick a hero image for each category [[Kestrel Fall Catalog|⭕]]",
+        ]);
+        assert.deepEqual(v.placed(), { line: homepage + 3, ch: ch - 1 });
+        assert.deepEqual(v.problems(), []);
+
+        // 2. A subtask's day to another project: it asks, then leaves its task note for the new To Do
+        const before2 = v.notes();
+        go(D17, "Send final copy to Rafe");
+        await v.addProjectLink(KESTREL, null);
+        assert.deepEqual(asked(), leaves("⭕ Kestrel Outfitters 2026", "Write brochure copy"));
+        assert.deepEqual(v.notes(), before2, "Cancel changes nothing");
+        go(D17, "Send final copy to Rafe");
+        await v.addProjectLink(KESTREL);
+        assert.deepEqual(asked(), leaves("⭕ Kestrel Outfitters 2026", "Write brochure copy"));
+        assert.equal(line(D17, "Send final copy"), "- [ ] Send final copy to Rafe [[Kestrel Outfitters 2026|⭕]] ^p7d2qe");
+        assert.equal(toDo(KESTREL).at(-1), "- [>] Send final copy to Rafe [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe");
+        assert.ok(v.notes()[BROCHURE]);
+        assert.equal(line(BROCHURE, "Send final copy"), undefined);
+        assert.ok(line(BROCHURE, "First draft") && line(BROCHURE, "Revisions from Rafe"));
+        assert.match(line(day("2026-09-11"), "Brochure copy: first draft"), /\[\[Pinecrest Library Brochure\|⭕\]\] \[\[Write brochure copy\|⋯\]\]$/);
+        assert.match(line(day("2026-09-15"), "Brochure copy"), /\[\[Pinecrest Library Brochure\|⭕\]\] \[\[Write brochure copy\|⋯\]\]$/);
+        assert.ok(!v.notices.some((n) => /went to|now link/.test(n)), "the question said it all: no notice after");
+        assert.deepEqual(v.problems(), []);
+
+        // 3. A subtask sent from a day, then to another project: every line of it leaves its parent
+        go(D17, "Find the insurance card");
+        await v.schedule("2026-09-21");
+        const D21 = day("2026-09-21");
+        const id = line(D21, "Find the insurance card").match(/\^([a-z0-9]{6})$/)[1];
+        assert.equal(line(D21, "Find the insurance card"), `- [ ] Find the insurance card [[Household|🗃️]] [[Renew car registration#^${id}|↗]] ^${id}`);
+        assert.equal(line(D17, "Find the insurance card"), `\t- [>] Find the insurance card [[2026-09-21#^${id}|9/21]] ^${id}`);
+        go(D21, "Find the insurance card");
+        await v.addProjectLink(GARDEN);
+        assert.deepEqual(asked(), leaves("⭕ Garden Club Newsletter", "Renew car registration"));
+        assert.equal(line(D21, "Find the insurance card"), `- [ ] Find the insurance card [[Garden Club Newsletter|⭕]] ^${id}`);
+        const car = at(D17, "Renew car registration");
+        assert.deepEqual(lines(D17).slice(car, car + 2), [
+            "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]",
+            `- [>] Find the insurance card [[2026-09-21#^${id}|9/21]] [[Garden Club Newsletter|⭕]] ^${id}`,
+        ]);
+        assert.equal(toDo(GARDEN).at(-1), `- [>] Find the insurance card [[2026-09-21#^${id}|9/21]] ^${id}`);
+        assert.equal(line(CAR, "Find the insurance card"), undefined);
+        assert.ok(v.notes()[CAR], "its parent stays in Household");
+        assert.ok(!v.notices.some((n) => /went to|now link/.test(n)), "the question said it all: no notice after");
+        assert.deepEqual(v.problems(), []);
+
+        // 4. A nested line to its task's own project changes nothing; from a bullet under it, to another, it moves out
+        go(D17, "Imogen sent the tone guide");
+        const before = v.notes()[D17];
+        await v.addProjectLink(KESTREL);
+        assert.equal(v.notes()[D17], before);
+        assert.equal(v.notices.at(-1), "Already in Kestrel Outfitters 2026, with its task");
+        go(D17, "Imogen sent the tone guide");
+        await v.addProjectLink(PINECREST);
+        const top = at(D17, "Homepage build: category pages");
+        assert.deepEqual(lines(D17).slice(top, top + 4), [
+            "- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]]",
+            "- [ ] Write the category blurbs [[Pinecrest Library Brochure|⭕]]",
+            "\t- Imogen sent the tone guide",
+            "- [ ] Pick a hero image for each category [[Kestrel Fall Catalog|⭕]]",
+        ]);
+        assert.deepEqual(v.problems(), []);
+
+        // 5. A nested task sent from a project's To Do: its [>] line leaves its parent for the new To Do
+        go(CATALOG, "Book two store staff");
+        await v.schedule("2026-09-19");
+        const D19 = day("2026-09-19");
+        const staff = line(D19, "Book two store staff").match(/\^([a-z0-9]{6})$/)[1];
+        assert.equal(line(D19, "Book two store staff"), `- [ ] Book two store staff to model the jackets [[Kestrel Fall Catalog#^${staff}|⭕]] ^${staff}`);
+        go(D19, "Book two store staff");
+        await v.addProjectLink(KESTREL);
+        assert.deepEqual(asked(), leaves("⭕ Kestrel Outfitters 2026", "Kestrel Fall Catalog"));
+        assert.equal(toDo(KESTREL).at(-1), `- [>] Book two store staff to model the jackets [[2026-09-19#^${staff}|9/19]] ^${staff}`);
+        assert.equal(line(D19, "Book two store staff"), `- [ ] Book two store staff to model the jackets [[Kestrel Outfitters 2026|⭕]] ^${staff}`);
+        const shoot = at(CATALOG, "Shoot day on the 24th");
+        assert.ok(shoot !== -1 && !/^\s/.test(lines(CATALOG)[shoot + 1] ?? ""), "Shoot day stays, with nothing under it");
+        assert.equal(line(CATALOG, "Book two store staff"), undefined);
+        assert.ok(!v.notices.some((n) => /went to|now link/.test(n)), "the question said it all: no notice after");
+        assert.deepEqual(v.problems(), []);
+
+        // 6. A subtask's day with time on it: its time goes with it, nothing asked about the time
+        const D16 = day("2026-09-16");
+        add(D16, "\t- 3:00pm - 3:30pm", "Revisions from Rafe");
+        go(D16, "Revisions from Rafe");
+        await v.addProjectLink(GARDEN);
+        assert.deepEqual(asked(), leaves("⭕ Garden Club Newsletter", "Write brochure copy"));
+        assert.equal(line(D16, "Revisions from Rafe"), "- [x] Revisions from Rafe [[Garden Club Newsletter|⭕]] ^r3v1sn");
+        assert.equal(toDo(GARDEN).at(-1), "- [x] Revisions from Rafe [[2026-09-16#^r3v1sn|9/16]] ^r3v1sn");
+        assert.equal(line(BROCHURE, "Revisions from Rafe"), undefined);
+        const tc = v.plainday.TaskChange, rev = at(D16, "Revisions from Rafe");
+        const timed = (await tc.entries([{ file: v.file(D16), at: rev }], v.plainday.TimeReport.appIndex())).get(`${D16}:${rev}`);
+        assert.deepEqual(plain(timed.map((e) => [e.project, e.minutes, !!e.disputed])), [[GARDEN, 30, false]], "the time report counts its 30 minutes toward Garden Club Newsletter");
+        assert.deepEqual(v.problems(), []);
+
+        // 7. MoveToProject on a subtask's own note: it asks about the note only, and the subtask leaves its parent
+        add(BROCHURE, "- [ ] Proof the printed panels", "First draft");
+        await v.schedule("2026-09-18");
+        const D18 = day("2026-09-18");
+        go(D18, "Proof the printed panels");
+        await v.addTaskNote();
+        const PROOF = "Projects/Freelance/Pinecrest Library Brochure/Proof the printed panels.md";
+        assert.ok(v.notes()[PROOF]);
+        v.asked.length = 0;
+        // You open the note: by then Obsidian has read it
+        v.tick();
+        const unmoved = v.notes();
+        v.open(PROOF, 0);
+        await v.moveToProject(POSTER, null);
+        assert.deepEqual(asked(), [["Move subtask?", "Subtask of: Write brochure copy", "Moving this subtask to ⭕ Block Party Poster will remove it from its parent note.", "Any subtasks and task notes will also move to ⭕ Block Party Poster."]]);
+        assert.deepEqual(v.notes(), unmoved, "Cancel changes nothing");
+        v.open(PROOF, 0);
+        await v.moveToProject(POSTER);
+        assert.ok(v.notes()["Projects/Personal/Block Party Poster/Proof the printed panels.md"] && !v.notes()[PROOF]);
+        const proof = line(D18, "Proof the printed panels").match(/\^([a-z0-9]{6})$/)[1];
+        assert.equal(toDo(POSTER).at(-1), `- [>] Proof the printed panels [[2026-09-18#^${proof}|9/18]] [[Proof the printed panels|⋯]] ^${proof}`);
+        assert.equal(line(D18, "Proof the printed panels"), `- [ ] Proof the printed panels [[Block Party Poster|⭕]] [[Proof the printed panels|⋯]] ^${proof}`);
+        assert.equal(line(BROCHURE, "Proof the printed panels"), undefined);
+        assert.ok(v.notes()[BROCHURE], "its parent stays in Pinecrest Library Brochure");
+        assert.deepEqual(v.problems(), []);
+
+        // 8. Add note's Leave it on a subtask: it leaves its parent for the note's project
+        add(BROCHURE, "- [ ] Order the paper samples", "First draft");
+        await v.schedule("2026-09-18");
+        const PAPER = "Projects/Freelance/Kestrel Outfitters 2026/Order the paper samples.md";
+        await v.app.vault.create(PAPER, "---\ntags:\n- task\nparent: \"[[Kestrel Outfitters 2026|⭕.Freelance.Kestrel Outfitters 2026]]\"\n---\n");
+        v.asked.length = 0;
+        // You make the note, then go back to 9/18: by then Obsidian has read it
+        v.tick();
+        go(D18, "Order the paper samples");
+        await v.addTaskNote("leave");
+        assert.deepEqual(asked(), [["A note with this name already exists", "Task note: Order the paper samples, in ⭕ Kestrel Outfitters 2026",
+            "This task will link to that note. Move the note to ⭕ Pinecrest Library Brochure with this task, or leave it where it is and give this task ⭕ Kestrel Outfitters 2026?",
+            "Leave it takes this subtask out of its parent note: Write brochure copy.",
+            "For a separate note, press Esc and give this task a different name."]]);
+        const paper = line(D18, "Order the paper samples").match(/\^([a-z0-9]{6})$/)[1];
+        assert.equal(line(D18, "Order the paper samples"), `- [ ] Order the paper samples [[Kestrel Outfitters 2026|⭕]] [[Order the paper samples|⋯]] ^${paper}`);
+        assert.equal(toDo(KESTREL).at(-1), `- [>] Order the paper samples [[2026-09-18#^${paper}|9/18]] [[Order the paper samples|⋯]] ^${paper}`);
+        assert.equal(line(BROCHURE, "Order the paper samples"), undefined);
+        assert.ok(v.notes()[PAPER] && v.notes()[BROCHURE], "both notes stay where they were");
         assert.deepEqual(v.problems(), []);
     });
 }

@@ -1,5 +1,6 @@
-// Task commands on a sub-task act on the top of its nest, in every note (OBS-193, rule 5): DueDate,
-// AddProjectLink and AddTaskNote, run on a stand-in vault. Schedule's cases are in taskIdentity.test.mjs, the
+// Task commands on a sub-task act on the top of its nest, in every note (OBS-193, rule 5): DueDate and
+// AddTaskNote, run on a stand-in vault. AddProjectLink acts on the sub-task itself, which leaves its task when
+// it takes another project (OBS-256). Schedule's cases are in taskIdentity.test.mjs, the
 // timer's in timeReport.test.mjs. Run from the vault root:
 //   node --test "Config/Scripts/tests/*.test.mjs"
 import { test } from "node:test";
@@ -62,13 +63,19 @@ const projectLink = async (path, at, pick) => {
     return { v, lines: v.notes()[path].split("\n") };
 };
 
-test("AddProjectLink on a sub-task links the top of its nest; under an event, the event (OBS-193, rule 5)", async () => {
-    let { lines } = await projectLink(day("2026-09-16"), 1, HOUSE);
-    assert.deepEqual(lines.slice(0, 3), ["- [ ] Test the timer [[Household|🗃️]]", "\t- [ ] A sub-step", "\t\t- a note"]);
+test("AddProjectLink on a sub-task, or a bullet under it, gives that sub-task the project: it moves out of its nest, with what's under it; under an event, the same; on a bullet under the top, the top (OBS-256)", async () => {
+    let { v, lines } = await projectLink(day("2026-09-16"), 1, HOUSE);
+    assert.deepEqual(lines.slice(0, 3), ["- [ ] Test the timer", "- [ ] A sub-step [[Household|🗃️]]", "\t- a note"], "a top with no project counts as another");
+    assert.deepEqual(v.asked, []);
     ({ lines } = await projectLink(day("2026-09-16"), 2, HOUSE));
-    assert.equal(lines[0], "- [ ] Test the timer [[Household|🗃️]]");
+    assert.deepEqual(lines.slice(0, 3), ["- [ ] Test the timer", "- [ ] A sub-step [[Household|🗃️]]", "\t- a note"], "from a bullet under it");
     ({ lines } = await projectLink(day("2026-09-17"), 2, HOUSE));
-    assert.deepEqual(lines.slice(0, 3), ["- [<] 9:00am\tKestrel standup [[Household|🗃️]]", "\t- 9:20am", "\t- [ ] Bring the sitemap"]);
+    assert.deepEqual(lines.slice(0, 3), ["- [<] 9:00am\tKestrel standup [[Kestrel|⭕]]", "\t- 9:20am", "- [ ] Bring the sitemap [[Household|🗃️]]"]);
+    ({ lines } = await projectLink(day("2026-09-17"), 1, HOUSE));
+    assert.deepEqual(lines.slice(0, 3), ["- [<] 9:00am\tKestrel standup [[Household|🗃️]]", "\t- 9:20am", "\t- [ ] Bring the sitemap"], "a bullet under the event: the event");
+    ({ v, lines } = await projectLink(day("2026-09-17"), 2, KES));
+    assert.deepEqual(lines, NOTES[day("2026-09-17")].split("\n"), "the event's own project: nothing changes");
+    assert.deepEqual(v.notices, ["Already in Kestrel, with its task"]);
 });
 
 test("AddTaskNote on a sub-task links the top's note, named from its text, cursor and selection aside; under an event, the event's log (OBS-193, rule 5)", async () => {
@@ -84,13 +91,18 @@ test("AddTaskNote on a sub-task links the top's note, named from its text, curso
 test("AddProjectLink on a meeting line in the form used before August 2025, or a line under one, links the meeting; its title's log is its note (OBS-193, rules 1 and 5)", async () => {
     const MEET = day("2025-03-04");
     const notes = { ...NOTES, [MEET]: "## Meetings\n\n11:00am [[2025-03-04 Team meeting|Team meeting]]\n\t- 11:00am - 11:45am\n\t- [ ] Action item\n" };
-    for (const at of [2, 4]) {
+    for (const at of [2, 3]) {
         const v = standIn({ notes, open: MEET, at });
         v.plainday.AddTaskNote.pickHome = async () => v.app.vault.getFileByPath(HOUSE);
         await v.plainday.AddProjectLink.invoke();
         assert.equal(v.notes()[MEET].split("\n")[2], "11:00am [[2025-03-04 Team meeting|Team meeting]] [[Household|🗃️]]", `line ${at}`);
         assert.deepEqual(v.notices, [], `line ${at}`);
     }
+    // A task under it is a task of its own once it has a project of its own (OBS-256)
+    const v = standIn({ notes, open: MEET, at: 4 });
+    v.plainday.AddTaskNote.pickHome = async () => v.app.vault.getFileByPath(HOUSE);
+    await v.plainday.AddProjectLink.invoke();
+    assert.deepEqual(v.notes()[MEET].split("\n").slice(2), ["11:00am [[2025-03-04 Team meeting|Team meeting]]", "\t- 11:00am - 11:45am", "- [ ] Action item [[Household|🗃️]]", ""]);
     const cmd = standIn({ notes }).plainday.AddProjectLink;
     assert.equal(cmd.label("11:00am [[2025-03-04 Team meeting|Team meeting]]"), "Team meeting");
 });
@@ -166,7 +178,12 @@ test("on a sub-task, DueDate, AddProjectLink and AddTaskNote leave the cursor wh
     v = standIn({ notes: NOTES, open: D, at: 1 });
     v.plainday.AddTaskNote.pickHome = async () => v.app.vault.getFileByPath(HOUSE);
     await v.plainday.AddProjectLink.invoke();
-    assert.deepEqual(v.placed(), { line: 1, ch: end }, "AddProjectLink");
+    assert.deepEqual(v.placed(), { line: 1, ch: end - 1 }, "AddProjectLink: out of its nest, on the same words (OBS-256)");
+    v = standIn({ notes: NOTES, open: D, at: 2 });
+    v.open(D, 2, 4);
+    v.plainday.AddTaskNote.pickHome = async () => v.app.vault.getFileByPath(HOUSE);
+    await v.plainday.AddProjectLink.invoke();
+    assert.deepEqual(v.placed(), { line: 2, ch: 3 }, "AddProjectLink from a bullet under it: the bullet, moved out with it");
     v = standIn({ notes: { ...NOTES, "Projects/Household/Test the timer.md": "---\ntags: [task]\n---\n" }, open: D, at: 1 });
     await v.plainday.AddTaskNote.invoke();
     assert.deepEqual(v.placed(), { line: 1, ch: end }, "AddTaskNote");

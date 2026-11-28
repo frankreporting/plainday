@@ -8,8 +8,10 @@ export default class AddProjectLink {
     // On a task or event line in a daily, weekly, monthly or yearly note: pick a project or area from the
     // menu, and the task follows (rules 8 and 9, TaskChange): the line's ⭕ or 🗃️, in the forms the time report
     // and the calendar sync read, on every line of the task, its note into that project, and its line in a
-    // project note into that project's To Do. Esc cancels and nothing changes. The cursor stays where it was.
-    // Anywhere else nothing changes, before the menu, and the notice says what to do instead.
+    // project note into that project's To Do. A subtask given another project than its parent's leaves its
+    // parent first (OBS-256): a nested line moves out of its nest. Esc cancels and nothing changes. The cursor
+    // stays where it was, on the same words. Anywhere else nothing changes, before the menu, and the notice says
+    // what to do instead.
     async invoke() {
         const helper = plainday.AddTaskNote, tasks = plainday.TaskIds, change = plainday.TaskChange;
         const editor = /** @type {(WorkspaceLeaf & { view: SomeView }) | null} */ (app.workspace.activeLeaf)?.view?.editor;
@@ -17,11 +19,13 @@ export default class AddProjectLink {
         if (!helper || !editor || !source) return;
         if (!tasks.works(source)) return;
 
-        // On a sub-task, or any line under a task or event, the project is the task's or event's: the line at
-        // the top of the nest (rule 5, OBS-193)
+        // On a plain bullet or a time entry, the task line above it (Brian, 2026-11-09, OBS-256): a nested task
+        // is a task of its own once it takes another project than its parent's
+        const tr = plainday.TimeReport, lineAt = (/** @type {number} */ n) => editor.getLine(n);
         const cursor = editor.getCursor("from");
-        const line = plainday.TimeReport.topOf((n) => editor.getLine(n), cursor.line).at;
+        const line = tr.taskAt(lineAt, cursor.line);
         const lineText = editor.getLine(line);
+        const nested = tr.nestTop(lineAt, line) !== line;
         // A meeting line in the form used before August 2025 is an event too (rule 1)
         if ((!helper.constructor.CHECKBOX.test(lineText) && plainday.TimeReport.eventKind(lineText) !== "meeting") || helper.hiddenAt(editor, line)) {
             new Notice("Not on a checklist item");
@@ -47,8 +51,13 @@ export default class AddProjectLink {
         const found = await change.find({ file: source, at: line });
         const done = await change.run(found, home, { name: this.label(lineText), stale: () => editor.getLine(line) !== lineText });
         if (!done.done) return;
-        if (!done.wrote && !done.moved.length && !done.toDo.length && !done.failed.length) new Notice(`Already linked to ${home.basename}`);
-        helper.keepCursor(editor, cursor, line, lineText);
+        const out = done.outdented.find((o) => o.l.file === source && cursor.line >= o.was && cursor.line <= o.end);
+        if (!done.wrote && !done.moved.length && !done.toDo.length && !done.failed.length && !out) {
+            new Notice(nested ? `Already in ${home.basename}, with its task` : `Already linked to ${home.basename}`);
+        }
+        // The line moved out of its nest: the cursor goes with it, as far in as it was
+        if (out) helper.keepCursor(editor, { line: cursor.line - out.was + out.l.at, ch: Math.max(0, cursor.ch - out.cut) }, out.l.at, lineText.slice(out.cut));
+        else helper.keepCursor(editor, cursor, line, lineText);
     }
 
     // The line with `link` as its one ⭕ or 🗃️, before the note link that ends it, or at the end with no

@@ -14,8 +14,10 @@ import { app, plainday } from "../host.js";
  *
  * A line a change covers (find): its note and line, as written and as seen, whether it's one of the
  * start's task's lines, the notes its links name (null for a link to no note), `gone` once a
- * write has moved it to a project's To Do, and `sub` for a day's [>] line (TaskIds.isDayLine, OBS-254).
- * @typedef {{ file: TFile, at: number, raw: string, seen: string, task: boolean, targets: (TFile | null)[], gone?: boolean, sub?: boolean }} ChangeLine
+ * write has moved it to a project's To Do, and `sub` for a nested line (a day's [>] line, TaskIds.isDayLine,
+ * OBS-254). `mine`: one of the task the change starts from, from a line or from a note (OBS-256); `up`: the task
+ * note or log such a line sits in, its parent, which the change doesn't take along.
+ * @typedef {{ file: TFile, at: number, raw: string, seen: string, task: boolean, targets: (TFile | null)[], gone?: boolean, sub?: boolean, mine?: boolean, up?: TFile }} ChangeLine
  *
  * What a change covers (find): the notes that move with it, own notes it doesn't move, its lines, and
  * the notes the start's task's lines link (null from a note).
@@ -25,8 +27,13 @@ import { app, plainday } from "../host.js";
  * @typedef {{ file?: TFile, at?: number, note?: TFile }} ChangeStart
  *
  * What a change wrote (write): the notes it moved, how many lines it gave the project, the lines that
- * went to a To Do, the notes it couldn't write, the lines whose text it changed, and those it gave the project.
- * @typedef {{ moved: MoveStep[], wrote: number, toDo: ChangeLine[], failed: TFile[], written: Set<ChangeLine>, rehomed: ChangeLine[] }} Written
+ * went to a To Do, the notes it couldn't write, the lines whose text it changed, those it gave the project,
+ * and the nested lines it moved out of their nest (Outdented).
+ * @typedef {{ moved: MoveStep[], wrote: number, toDo: ChangeLine[], failed: TFile[], written: Set<ChangeLine>, rehomed: ChangeLine[], outdented: Outdented[] }} Written
+ *
+ * A nested line moved out of its nest (outdent): the line, where it was and where its block ended, and how
+ * many characters of indent each of its lines lost.
+ * @typedef {{ l: ChangeLine, was: number, end: number, cut: number }} Outdented
  *
  * How a change ended (run): cancelled, refused, or done, with the project it went to and what it wrote.
  * @typedef {{ cancelled?: boolean, refused?: boolean, done?: boolean, target?: TFile | null } & Partial<Written>} ChangeResult
@@ -44,8 +51,8 @@ import { app, plainday } from "../host.js";
  * What a change would do, read before anything is written (weigh).
  * @typedef {{
  *   link: string | null, moves: MoveStep[], leaving: MoveStep[], clash: MoveStep | null, lines: ChangeLine[],
- *   days: { l: ChangeLine, from: string }[], stops: { l: ChangeLine, from: string }[], checked: Entry[],
- *   stopped: Entry[], toDo: ChangeLine[], breaks: Break[],
+ *   stops: { l: ChangeLine, from: string }[], checked: Entry[], stopped: Entry[], toDo: ChangeLine[],
+ *   out: ChangeLine[], left: TFile[], parents: TFile[], breaks: Break[],
  * }} Weighed
  *
  * The time the one refusal names, and the invoice that billed it (billed).
@@ -57,7 +64,7 @@ export default class TaskChange {
     // here, so the one question and the one refusal can't be skipped:
     //   find    what a change covers, from a line or from a note;
     //   weigh   what it would do, read before anything is written;
-    //   ask     the one question, when a note leaves a project or counted time moves;
+    //   ask     the one question, when a note leaves a project (moving a task moves its time: nothing to ask);
     //   billed  the one refusal: time on a sent or paid invoice leaving the project that billed it;
     //   write   the note first, then each line, read again, so a failure leaves a disagreement the report
     //           lists, and running again finishes.
@@ -71,9 +78,9 @@ export default class TaskChange {
         return false;
     }
 
-    // Where a line of a change sits: as placeOf says for its note, or "sub" for a day's [>] line (OBS-254), which
-    // DueDate and AddTaskNote write as one of its subtask's lines and a project change passes by: its project is
-    // its parent's, and it carries no ⭕ or 🗃️
+    // Where a line of a change sits: as placeOf says for its note, or "sub" for a nested line, such as a day's [>]
+    // line (OBS-254), which DueDate and AddTaskNote write as one of its subtask's lines and a project change passes
+    // by: its project is its parent's, and it carries no ⭕ or 🗃️, until it leaves its parent (weigh's `out`)
     /**
      * @param {ChangeLine} l
      * @returns {"periodic" | "home" | "other" | "sub"}
@@ -233,6 +240,11 @@ export default class TaskChange {
     //   Then everything tied to it, until nothing new turns up: the note a line's ⋯ (or wrapped title) links,
     //   in the system, with every line that links it; the task note or log a line sits in, its parent, with
     //   every line that links it; and each task in a note that moves, with its lines by ID.
+    //   The start's task ties nothing above it (Brian, 2026-11-09, OBS-256): the task note or log one of its lines
+    //   sits in is its parent, and stays where it is, marked `up` on the line, so weigh can take the subtask out
+    //   of it when it goes to another project. Those lines are `mine`: from a line, the start's task's; from a
+    //   note, the lines that link it and their lines by ID. A change started from the parent still takes
+    //   everything under it.
     //   Nothing else ties: a ↗ alone, a link in a line's text, a nested line, or a plain, project or periodic
     //   note as a parent. A note in Archive or outside the system, or an invoice or timesheet, never moves.
     //   With `family: false`, it stops at the start's task: its lines, `own` and `stays` are all DueDate reads,
@@ -266,8 +278,9 @@ export default class TaskChange {
         /**
          * @param {LineAt[]} seeds
          * @param {boolean} task
+         * @param {boolean} [mine] the start's task's lines, which tie no parent (OBS-256)
          */
-        const walk = async (seeds, task) => {
+        const walk = async (seeds, task, mine = false) => {
             const todo = [...seeds];
             while (todo.length) {
                 const { file, at } = /** @type {LineAt} */ (todo.pop());
@@ -276,7 +289,9 @@ export default class TaskChange {
                 const { raw, visible, hidden } = await this.shown(file, memo);
                 if (hidden[at] || visible[at] === undefined) continue;
                 const sub = !T.isTop(visible, at);
-                found.lines.push({ file, at, raw: raw[at], seen: visible[at], task, targets: this.targetsOf(raw[at], file.path), ...(sub ? { sub } : {}) });
+                /** @type {ChangeLine} */
+                const line = { file, at, raw: raw[at], seen: visible[at], task, targets: this.targetsOf(raw[at], file.path), ...(sub ? { sub } : {}), ...(mine ? { mine } : {}) };
+                found.lines.push(line);
                 const id = T.idOf(visible[at])?.toLowerCase();
                 if (id && !idsDone.has(id)) {
                     idsDone.add(id);
@@ -299,26 +314,29 @@ export default class TaskChange {
                     if (task && !found.own.includes(own)) found.own.push(own);
                     addNote(own);
                 }
-                if (await this.holds(file, memo)) addNote(file);
+                if (await this.holds(file, memo)) {
+                    if (mine) line.up = file;
+                    else addNote(file);
+                }
             }
         };
         if (start.note) addNote(start.note);
         else {
-            await walk([{ file: start.file, at: start.at }], true);
+            await walk([{ file: start.file, at: start.at }], true, family);
             if (note && this.ours(note) && !queued.has(note)) {
-                await walk(await this.linking(note, memo), true);
+                await walk(await this.linking(note, memo), true, family);
                 addNote(note);
             }
             if (note && !found.own.includes(note)) found.own.push(note);
         }
         if (!family) return found;
         while (queue.length) {
-            const n = queue.shift();
-            // A note that moves takes its tasks along, a plain note's too; only a task note or log is a parent
-            const seeds = await this.linking(n, memo);
+            const n = /** @type {TFile} */ (queue.shift());
+            // A note that moves takes its tasks along, a plain note's too; only a task note or log is a parent.
+            // From a note, the lines that link it are its task's, which tie nothing above it.
+            await walk(await this.linking(n, memo), false, n === start.note);
             const { visible, hidden } = await this.shown(n, memo);
-            for (const at of this.subtasks(visible, hidden)) seeds.push({ file: n, at });
-            await walk(seeds, false);
+            await walk(this.subtasks(visible, hidden).map((at) => ({ file: n, at })), false);
         }
         return found;
     }
@@ -411,7 +429,8 @@ export default class TaskChange {
 
     // The entries under each line of `days` ([{ file, at }] in daily notes): Map from `${path}:${at}` to the
     // entries the report reads there, an ended event's span included, each `disputed` when its line's time
-    // counts nowhere. Time under a nested task is no line's.
+    // counts nowhere. Time under a nested task, which counts nowhere, is that nested line's, for a change that
+    // takes it out of its nest (OBS-256).
     /**
      * @param {LineAt[]} days
      * @param {ReportIndex} index
@@ -425,8 +444,7 @@ export default class TaskChange {
             .map(async (f) => ({ path: f.path, date: tr.dailyDate(f.path), text: await plainday.TaskIds.readNow(f) })));
         const model = tr.build(notes, index, { now: { date: clock.format("YYYY-MM-DD"), minutes: clock.hours() * 60 + clock.minutes() } });
         for (const e of [...model.entries, ...model.disputed]) {
-            if (e.subTask) continue;
-            const key = `${e.path}:${e.top ?? e.context[0].line - 1}`;
+            const key = `${e.path}:${e.subTask ? e.context[0].line - 1 : e.top ?? e.context[0].line - 1}`;
             if (!out.has(key)) out.set(key, []);
             out.get(key).push(e);
         }
@@ -435,11 +453,18 @@ export default class TaskChange {
 
     // What `found` would do with `home` as its project, read before anything is written: { moves: steps
     // (MoveToProject.plan's) for the notes that move, leaving: those that leave a project, clash: a note of
-    // that name at the destination, or null, lines: the lines in a periodic note whose ⭕ changes, days: the
-    // daily notes' lines whose counted time would count elsewhere, stops: those whose counted time would
-    // stop counting (breaking's), checked and stopped: the entries the billed-time check reads for each,
-    // toDo: the lines in a project note that go to `home`'s To Do }. With no `home`, nothing changes project:
-    // only AddTaskNote's ⋯ is written.
+    // that name at the destination, or null, lines: the lines in a periodic note whose ⭕ changes, stops: the
+    // daily notes' lines whose counted time would stop counting (breaking's), checked and stopped: the entries
+    // the billed-time check reads for each, toDo: the lines in a project note that go to `home`'s To Do, out:
+    // the nested lines that move out of their nest where they are, left: the parents the start's task leaves,
+    // parents: the notes its lines are taken out of, for the question }.
+    // With no `home`, nothing changes project: only AddTaskNote's ⋯ is written.
+    //   A subtask shares its parent's project (Brian, 2026-11-09, OBS-256): when the change gives one of the
+    //   start's task's lines (`mine`) another project than its parent's, the subtask leaves its parent first
+    //   (leaves). Its line at the left edge of a task note or log that stays, and its nested [>] line in a
+    //   project's, area's or task note or a log, go to `home`'s To Do; a nested line in a periodic or plain note
+    //   moves out of its nest, where it is, and in a periodic note takes the ⭕. A parent with no project counts
+    //   as another.
     /**
      * @param {Found} found
      * @param {TFile | null} home
@@ -451,7 +476,7 @@ export default class TaskChange {
         const index = tr.appIndex();
         const link = home ? helper.homeLink(home, helper.linktextFor(home, app.vault.getMarkdownFiles().map((f) => f.path))) : null;
         /** @type {Weighed} */
-        const weighed = { link, moves: [], leaving: [], clash: null, lines: [], days: [], stops: [], checked: [], stopped: [], toDo: [], breaks: [] };
+        const weighed = { link, moves: [], leaving: [], clash: null, lines: [], stops: [], checked: [], stopped: [], toDo: [], out: [], left: [], parents: [], breaks: [] };
         for (const step of home ? mover.plan(found.notes.map((n) => mover.itemFor(n)), home.parent.path, (p) => mover.exists(p), helper.logsFolder(home)) : []) {
             if (step.skip === "clash") weighed.clash ??= step;
             else if (!step.skip) {
@@ -465,8 +490,29 @@ export default class TaskChange {
         /** @type {Map<string, Shown>} */
         const memo = new Map();
         const places = found.lines.map((l) => ({ l, place: this.placeAt(l) }));
-        const onDays = places.filter(({ l, place }) => place === "periodic" && schedule.isDailyNote(l.file)).map(({ l }) => l);
+        // The start's task's lines that leave their parent: a nested line, out of its nest; a line in a parent
+        // that stays, into the new To Do
+        for (const { l } of places) {
+            if (!home || !(await this.leaves(l, found, home, memo, index))) continue;
+            // A plain note isn't a parent: its nested line moves out of its nest and stays in the note
+            const held = l.sub && this.placeOf(l.file) === "other" && await this.holds(l.file, memo);
+            if (l.sub && this.placeOf(l.file) !== "home" && !held) weighed.out.push(l);
+            else {
+                weighed.toDo.push(l);
+                const from = l.up ?? l.file;
+                if (!weighed.parents.includes(from)) weighed.parents.push(from);
+            }
+            // The parent its day lines' ↗ points to
+            const parent = l.up ?? (held ? l.file : null);
+            if (parent && !weighed.left.includes(parent)) weighed.left.push(parent);
+        }
+        const outOnDays = weighed.out.filter((l) => this.placeOf(l.file) === "periodic");
+        const onDays = [...places.filter(({ place }) => place === "periodic").map(({ l }) => l), ...outOnDays].filter((l) => schedule.isDailyNote(l.file));
         const timed = await this.entries(onDays, index);
+        for (const l of outOnDays) {
+            weighed.lines.push(l);
+            weighed.checked.push(...timed.get(`${l.file.path}:${l.at}`) ?? []);
+        }
         for (const { l, place } of places) {
             if (home && place === "home" && l.file !== home) weighed.toDo.push(l);
             if (place !== "periodic") continue;
@@ -480,10 +526,41 @@ export default class TaskChange {
             if (counted && breaking.has(l)) {
                 weighed.stops.push({ l, from: where.project });
                 weighed.stopped.push(...list);
-            } else if (home && counted && where.project !== home.path) weighed.days.push({ l, from: where.project });
+            }
             if (home && !breaking.has(l) && (where.conflict || where.project !== home.path)) weighed.checked.push(...list);
         }
         return weighed;
+    }
+
+    // Whether `l`, one of the start's task's lines (`mine`), leaves its parent when its task goes to `home`
+    // (Brian, 2026-11-09, OBS-256): it sits under a parent, and that parent's project isn't `home`, none counting
+    // as another. Its parent: the task note or log it sits in (`up`), when that doesn't move with the change; or,
+    // for a nested line, the task at the top of its nest, whose project is its note's (the project's own note
+    // itself), or on a day, the top line's ⭕ or 🗃️.
+    /**
+     * @param {ChangeLine} l
+     * @param {Found} found
+     * @param {TFile} home
+     * @param {Map<string, Shown>} memo
+     * @param {ReportIndex} index
+     * @returns {Promise<boolean>}
+     */
+    async leaves(l, found, home, memo, index) {
+        if (!l.mine) return false;
+        const tr = plainday.TimeReport;
+        /** @type {string | null} */
+        let parent;
+        if (l.sub) {
+            const place = this.placeOf(l.file);
+            if (place === "periodic") {
+                const { visible } = await this.shown(l.file, memo);
+                parent = tr.resolve((n) => visible[n], l.at, l.file.path, index).project;
+            } else parent = place === "home" ? l.file.path : tr.projectOfNote(l.file.path, index);
+            // A nested line in a note that moves goes with it, under its parent
+            if (place !== "periodic" && found.notes.includes(l.file)) return false;
+        } else if (l.up && !found.notes.includes(l.up)) parent = tr.projectOfNote(l.up.path, index);
+        else return false;
+        return parent !== home.path;
     }
 
     // `raw`, a line in a periodic note, with `link` as its one ⭕ or 🗃️. A comment with nothing shown after it
@@ -512,19 +589,22 @@ export default class TaskChange {
     }
 
     // The one question (rule 10): at most one per change, before anything is written. It asks when a note
-    // filed in a project would leave it, or counted time would count toward another project, and always when
-    // `leave` offers keeping the note where it is. It says the one thing to decide, highlighted, and what follows
-    // from it, and lists no days or lines: the system takes care of those (Brian, 2026-11-03). `parent`: the note
-    // that moves is the task note or log the start sits under; `matched`: AddTaskNote linked a note of the task's
-    // name, filed in that project. Resolves to "move", "leave" or null (Cancel).
+    // filed in a project would leave it, when a subtask's line would be taken out of the note it sits in (Brian,
+    // 2026-11-28: a change you can't see that changes a task's structure; a day's lines change without asking),
+    // and always when `leave` offers keeping the note where it is. Moving a task moves its time, so time never
+    // asks (Brian, 2026-11-28). It says the one thing to decide, highlighted, and what follows from it, and lists
+    // no days or lines: the system takes care of those (Brian, 2026-11-03). `matched`: AddTaskNote linked a note
+    // of the task's name, filed in that project; `alt`: weigh's for `leave`. Resolves to "move", "leave" or null
+    // (Cancel).
     /**
      * @param {Weighed} weighed
      * @param {TFile} home
-     * @param {{ leave?: TFile | null, name?: string | null, matched?: TFile | null, parent?: boolean }} [options]
+     * @param {{ leave?: TFile | null, name?: string | null, matched?: TFile | null, alt?: Weighed | null }} [options]
      * @returns {Promise<"move" | "leave" | null>}
      */
-    async ask(weighed, home, { leave = null, name = null, matched = null, parent = false } = {}) {
-        if (!weighed.leaving.length && !weighed.days.length && !leave) return "move";
+    async ask(weighed, home, { leave = null, name = null, matched = null, alt = null } = {}) {
+        if (!weighed.leaving.length && !weighed.parents.length && !leave) return "move";
+        const parentsOf = (/** @type {Weighed | null} */ w) => (w?.parents ?? []).map((n) => n.basename).join(", ");
         const helper = plainday.AddTaskNote;
         const steps = weighed.moves, step = steps[0] ?? null;
         const mark = (/** @type {TFile | null} */ f) => helper.markOf(f), to = mark(home);
@@ -543,28 +623,35 @@ export default class TaskChange {
         const named = matched && (steps.find((s) => s.from === matched)?.note ?? step?.note);
         if (named) {
             const what = /** @type {Record<string, string>} */ ({ Task: "Task note", Log: "Log" })[kindOf(named)] ?? "Note";
+            // A subtask that either answer takes out of the note it sits in says so, as Move subtask? does
+            const onMove = parentsOf(weighed), onLeave = leave ? parentsOf(alt) : "";
+            const out = onMove && onLeave ? [`Either way, this subtask leaves its parent note: ${onMove}.`]
+                : onLeave ? [`Leave it takes this subtask out of its parent note: ${onLeave}.`]
+                : onMove ? [`Moving it takes this subtask out of its parent note: ${onMove}.`] : [];
             const words = leave
-                ? [`This task will link to that note. Move the note to ${to} with this task, or leave it where it is and give this task ${mark(leave)}?`, "For a separate note, press Esc and give this task a different name."]
-                : [`This task will link to that note, and the note moves to ${to} with it.`, "For a separate note, press Cancel and give this task a different name."];
+                ? [`This task will link to that note. Move the note to ${to} with this task, or leave it where it is and give this task ${mark(leave)}?`, ...out, "For a separate note, press Esc and give this task a different name."]
+                : [`This task will link to that note, and the note moves to ${to} with it.`, ...out, "For a separate note, press Cancel and give this task a different name."];
             return asking("A note with this name already exists", what, `${named.basename}, in ${mark(matched)}`, words, leave ? "Leave it" : "Cancel");
         }
         const kind = !step ? "Task" : steps.length > 1 ? "Notes" : kindOf(step.note);
         const names = steps.length ? steps.map((s) => s.note.basename).join(", ") : name ?? "";
-        const timed = weighed.days.length > 0;
         // A line left disagreeing with its own note counts nowhere: its time stops counting, it doesn't move
         const stops = weighed.stops.length ? ["Some of its time will stop counting, because its lines disagree with the task note."] : [];
-        if (!step) return asking("Change project?", "Task", names, [timed ? `Its time entries will now count toward ${to}.` : `It will now link ${to}.`, ...stops]);
-        const up = parent && ["Task", "Log"].includes(kind);
         const subject = /** @type {Record<string, string>} */ ({
-            Task: up ? "Any other subtasks and task notes" : "Any subtasks and task notes",
-            Log: up ? "Its other follow-up tasks, along with any task notes," : "Its follow-up tasks, along with any task notes,",
+            Task: "Any subtasks and task notes",
+            Log: "Its follow-up tasks, along with any task notes,",
             Note: "Its tasks, along with any task notes,",
             Notes: "Their subtasks and task notes",
         })[kind];
-        const whose = /** @type {Record<string, string>} */ ({ Log: "its ", Note: "their " })[kind] ?? "";
-        const follows = timed ? `${subject} will also move, and ${whose}time entries will now count toward ${to}.` : `${subject} will also move to ${to}.`;
-        if (up) return asking("Moving a subtask requires moving its parent", "Parent", names, [`Move this ${kind.toLowerCase()}? ${follows}`, ...stops]);
-        return asking(steps.length > 1 ? `Move ${steps.length} notes?` : `Move ${kind.toLowerCase()}?`, kind, names, [follows, ...stops]);
+        // A subtask leaving the note it sits in, its own note moving with it or not (Brian, 2026-11-28): the note
+        // it leaves is the one thing highlighted
+        if (weighed.parents.length) {
+            const words = [`Moving this subtask to ${to} will remove it from its parent note.`];
+            if (step) words.push(`${subject} will also move to ${to}.`);
+            return asking("Move subtask?", "Subtask of", parentsOf(weighed), [...words, ...stops]);
+        }
+        if (!step) return asking("Change project?", "Task", names, [`It will now link ${to}.`, ...stops]);
+        return asking(steps.length > 1 ? `Move ${steps.length} notes?` : `Move ${kind.toLowerCase()}?`, kind, names, [`${subject} will also move to ${to}.`, ...stops]);
     }
 
     // The one refusal (rule 11): the first of the entries `weighed` checks that a sent or paid invoice billed
@@ -715,12 +802,13 @@ export default class TaskChange {
         return { missed: list.filter((l) => !wrote.some((w) => w.l === l)), changed: wrote.filter((w) => w.changed).map((w) => w.l) };
     }
 
-    // The change, in rule 19's order: the note first, waiting for SyncArea; then each line, read again; a
-    // line in a project note goes into the new To Do before it's taken out of the old note, so a failed write
-    // can't lose it. `each(text, l)`, when given, changes a line further, such as AddTaskNote's ⋯. With no
-    // `home`, only `each` is written. Resolves to { moved: notes, wrote: lines in periodic notes, toDo: lines
-    // moved, failed: notes not written, written: the lines whose text it changed, rehomed: the lines in periodic
-    // notes it gave `home`'s ⭕ }.
+    // The change, in rule 19's order: the note first, waiting for SyncArea; then a nested line that leaves its
+    // parent moves out of its nest (outdent); then each line, read again, the start's task's day lines losing a
+    // ↗ to a parent it left; a line in a project note goes into the new To Do before it's taken out of the old
+    // note, so a failed write can't lose it. `each(text, l)`, when given, changes a line further, such as
+    // AddTaskNote's ⋯. With no `home`, only `each` is written. Resolves to { moved: notes, wrote: lines in
+    // periodic notes, toDo: lines moved, failed: notes not written, written: the lines whose text it changed,
+    // rehomed: the lines in periodic notes it gave `home`'s ⭕, outdented: the nested lines moved out }.
     /**
      * @param {Found} found
      * @param {Weighed} weighed
@@ -739,7 +827,7 @@ export default class TaskChange {
                 // The note goes first, so nothing has moved away from it yet
                 console.error(`TaskChange: couldn't move ${step.path}`, e);
                 failed.push(step.note);
-                return { moved, wrote: 0, toDo: [], failed, written: new Set(), rehomed: [] };
+                return { moved, wrote: 0, toDo: [], failed, written: new Set(), rehomed: [], outdented: [] };
             }
             moved.push(step);
             try {
@@ -748,6 +836,24 @@ export default class TaskChange {
                 console.error(`TaskChange: couldn't set the parent of ${step.note.path}`, e);
             }
         }
+        /** @type {Outdented[]} */
+        const outdented = [];
+        for (const l of weighed.out) {
+            try {
+                const out = await this.outdent(l);
+                if (!out) {
+                    if (!failed.includes(l.file)) failed.push(l.file);
+                    continue;
+                }
+                if (out.end >= out.was) outdented.push(out);
+                // Out of its nest, it's a line of its task like any other, and takes the ⭕ on a day
+                delete l.sub;
+            } catch (e) {
+                console.error(`TaskChange: couldn't move a line out of its nest in ${l.file.path}`, e);
+                if (!failed.includes(l.file)) failed.push(l.file);
+            }
+        }
+        const left = new Set(weighed.left.map((n) => n.path));
         const /** @type {Map<string, ChangeLine[]>} */ byFile = new Map(), /** @type {Set<ChangeLine>} */ written = new Set();
         for (const l of found.lines) {
             if ((!home || this.placeAt(l) !== "periodic") && !(each && l.task)) continue;
@@ -761,7 +867,8 @@ export default class TaskChange {
             const periodic = this.placeOf(file) === "periodic";
             try {
                 const { missed, changed } = await this.rewrite(file, list, (text, l) => {
-                    const homed = periodic && home && !l.sub ? this.withProject(text, weighed.link) : text;
+                    const freed = periodic && l.mine && left.size ? this.withoutFrom(text, l, left) : text;
+                    const homed = periodic && home && !l.sub ? this.withProject(freed, weighed.link) : freed;
                     return each && l.task ? each(homed, l) : homed;
                 });
                 if (missed.length) failed.push(file);
@@ -776,7 +883,11 @@ export default class TaskChange {
         }
         /** @type {ChangeLine[]} */
         const toDo = [];
+        // A day line of the subtask that couldn't be written keeps its ↗: its line stays in its parent too, so that
+        // running it again finds the parent and finishes, the ↗ taken off
+        const dayFailed = found.lines.some((l) => l.mine && this.placeOf(l.file) === "periodic" && failed.includes(l.file));
         for (const l of weighed.toDo) {
+            if (dayFailed && (l.up || l.sub)) continue;
             try {
                 if (await this.intoToDo(l, home)) { toDo.push(l); l.gone = true; }
                 else if (!failed.includes(l.file)) failed.push(l.file);
@@ -785,11 +896,90 @@ export default class TaskChange {
                 if (!failed.includes(l.file)) failed.push(l.file);
             }
         }
-        return { moved, wrote, toDo, failed, written, rehomed };
+        return { moved, wrote, toDo, failed, written, rehomed, outdented };
     }
 
-    // Moves a task's line in a project note, with everything nested under it, to the end of `home`'s To Do.
-    // True once it's out of the old note.
+    // `text`, line `l` in a periodic note, without a ↗ that links one of `left` (paths), the parents its task
+    // left: it's no subtask of theirs now (OBS-256)
+    /**
+     * @param {string} text
+     * @param {ChangeLine} l
+     * @param {Set<string>} left
+     * @returns {string}
+     */
+    withoutFrom(text, l, left) {
+        const helper = plainday.AddTaskNote, H = helper.constructor;
+        let bare = text.replace(/\s+$/, "");
+        bare = bare.slice(0, bare.length - (bare.match(H.BLOCK_ID)?.[0].length ?? 0));
+        /** @type {string[]} */
+        const drop = [];
+        let at = bare.length;
+        for (let /** @type {RegExpMatchArray | null} */ item; (item = H.runItem(bare.slice(0, at)));) {
+            at = /** @type {number} */ (item.index);
+            if (!H.FROM_LINK.test(item[0])) continue;
+            const target = item[0].trim().match(/^\[\[([^\]|#^]*)/)?.[1].trim();
+            const note = target ? app.metadataCache.getFirstLinkpathDest(target, l.file.path) : null;
+            if (note && left.has(note.path)) drop.push(item[0].trim());
+        }
+        return drop.length ? helper.withHome(text, null, drop, { inRun: true }) : text;
+    }
+
+    // Moves line `l`, a nested line, out of its nest with everything under it, to just after the nest at the
+    // indent of the task at its top (Brian, 2026-11-09, OBS-256): out from under its parent first, then the
+    // project. A line already out stays. Resolves to where it was (Outdented), `end` below `was` when it was
+    // already out, or null when it can't be found; `l` holds where it is now.
+    /**
+     * @param {ChangeLine} l
+     * @returns {Promise<Outdented | null>}
+     */
+    async outdent(l) {
+        const tr = plainday.TimeReport;
+        /** @type {Outdented | null} */
+        let out = null;
+        await plainday.Schedule.rewrite(l.file, (text) => {
+            out = null;
+            const ls = text.split("\n"), bare = ls.map((x) => x.replace(/\r$/, ""));
+            const at = this.locate(ls, l);
+            if (at === -1) return text;
+            const top = tr.nestTop((n) => bare[n], at);
+            if (top === at) {
+                out = { l, was: at, end: at - 1, cut: 0 };
+                return text;
+            }
+            const end = tr.subtreeEnd(bare, at);
+            const from = /** @type {RegExpMatchArray} */ (bare[at].match(/^\s*/))[0], to = /** @type {RegExpMatchArray} */ (bare[top].match(/^\s*/))[0];
+            const block = ls.splice(at, end - at + 1).map((x) => TaskChange.dedent(x, from, to));
+            const after = tr.subtreeEnd(ls.map((x) => x.replace(/\r$/, "")), top) + 1;
+            ls.splice(after, 0, ...block);
+            out = { l, was: at, end, cut: from.length - to.length };
+            Object.assign(l, { at: after, raw: block[0].replace(/\r$/, "") });
+            return ls.join("\n");
+        });
+        return out;
+    }
+
+    // `line` with the indent `from` at its start given as `to`. With tabs and spaces mixed, it loses whole
+    // characters of indent up to `from`'s width (a tab is 4, as TimeReport.indentWidth counts it), so a line
+    // deeper than the moved one stays deeper. A blank line loses what it has.
+    /**
+     * @param {string} line
+     * @param {string} from
+     * @param {string} to
+     * @returns {string}
+     */
+    static dedent(line, from, to) {
+        if (!line.replace(/\r$/, "").trim()) return line.replace(/^[ \t]+/, "");
+        if (line.startsWith(from)) return to + line.slice(from.length);
+        const width = (/** @type {string} */ ch) => (ch === "\t" ? 4 : 1);
+        const own = /** @type {RegExpMatchArray} */ (line.match(/^[ \t]*/))[0];
+        const want = [...from].reduce((w, ch) => w + width(ch), 0);
+        let cut = 0;
+        for (let w = 0; cut < own.length && w + width(own[cut]) <= want; cut++) w += width(own[cut]);
+        return to + line.slice(cut);
+    }
+
+    // Moves a task's line in a project note, with everything nested under it, to the end of `home`'s To Do,
+    // at the left edge: a nested line leaves its nest. True once it's out of the old note.
     /**
      * @param {ChangeLine} l
      * @param {TFile} home
@@ -800,7 +990,8 @@ export default class TaskChange {
         const lines = (await tasks.readNow(l.file)).split("\n").map((t) => t.replace(/\r$/, ""));
         const at = this.locate(lines, l);
         if (at === -1) return false;
-        const block = lines.slice(at, tr.subtreeEnd(lines, at) + 1);
+        const indent = /** @type {RegExpMatchArray} */ (lines[at].match(/^\s*/))[0];
+        const block = lines.slice(at, tr.subtreeEnd(lines, at) + 1).map((x) => TaskChange.dedent(x, indent, ""));
         await plainday.Schedule.rewrite(home, (t) => TaskChange.placeInToDo(t, block));
         await plainday.Schedule.rewrite(l.file, (t) => {
             const ls = t.split("\n");
@@ -814,22 +1005,26 @@ export default class TaskChange {
     }
 
     // What a change says when it's done. The lines it gave the project are named when there's more than the one
-    // you ran it on, or, from AddTaskNote (`start`, its line), when one of them is another
+    // you ran it on, or, from AddTaskNote (`start`, its line), when one of them is another. With `quiet`, when the
+    // question already said what happens (a subtask leaving its parent note, Brian, 2026-11-28), only a write that
+    // failed.
     /**
      * @param {Written} result
      * @param {TFile | null} home
-     * @param {{ here?: string | null, start?: ChangeLine | null }} [options]
+     * @param {{ here?: string | null, start?: ChangeLine | null, quiet?: boolean }} [options]
      * @returns {string}
      */
-    said(result, home, { here = null, start = null } = {}) {
+    said(result, home, { here = null, start = null, quiet = false } = {}) {
         const mover = plainday.MoveToProject;
         const { moved, wrote, toDo, failed } = result;
+        const failing = failed.length ? `couldn't write ${failed.length === 1 ? "1 note" : `${failed.length} notes`}; run it again to finish` : "";
+        if (quiet) return failing && failing[0].toUpperCase() + failing.slice(1);
         const parts = moved.map((s) => `Moved ${s.label} to ${s.to.slice(0, s.to.lastIndexOf("/"))}`);
         if (here && home) parts.push(`${here} ${wrote || toDo.length ? "was" : "is"} already in ${home.basename}`);
         const another = start && (result.rehomed ?? []).some((l) => l !== start);
         if (home && (moved.length || here || wrote > 1 || another) && wrote) parts.push(mover.linesNow(wrote, home));
         if (toDo.length) parts.push(`Its line in ${toDo[0].file.basename} went to ${home.basename}'s To Do`);
-        if (failed.length) parts.push(`couldn't write ${failed.length === 1 ? "1 note" : `${failed.length} notes`}; run it again to finish`);
+        if (failing) parts.push(failing);
         return parts.join(". ");
     }
 
@@ -865,10 +1060,8 @@ export default class TaskChange {
             return { refused: true };
         }
         const alt = leave ? await this.weigh(found, leave, { adds }) : null;
-        // The note that moves isn't one the start's lines link: it's the parent the start sits under
-        const parent = !!found.own && weighed.moves.length === 1 && !found.own.includes(weighed.moves[0].note);
         // Leave it isn't offered when it couldn't be done: a note of that name where it would go
-        const answer = await this.ask(weighed, home, { leave: alt?.clash ? null : leave, name, matched: leave, parent });
+        const answer = await this.ask(weighed, home, { leave: alt?.clash ? null : leave, name, matched: leave, alt });
         if (!answer) {
             new Notice("Nothing changed");
             return { cancelled: true };
@@ -898,7 +1091,7 @@ export default class TaskChange {
         } finally {
             busy?.hide?.();
         }
-        const text = this.said(result, target, { here, start });
+        const text = this.said(result, target, { here, start, quiet: plan.parents.length > 0 });
         if (text) new Notice(text);
         // Only a line the change wrote: one that disagreed already, left as it was, the report has listed
         for (const warning of this.warned(plan.breaks.filter((b) => result.written.has(b.l)))) new Notice(warning);
