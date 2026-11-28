@@ -52,7 +52,7 @@ import { app, plainday } from "../host.js";
  * @typedef {{
  *   link: string | null, moves: MoveStep[], leaving: MoveStep[], clash: MoveStep | null, lines: ChangeLine[],
  *   stops: { l: ChangeLine, from: string }[], checked: Entry[], stopped: Entry[], toDo: ChangeLine[],
- *   out: ChangeLine[], left: TFile[], breaks: Break[],
+ *   out: ChangeLine[], left: TFile[], parents: TFile[], breaks: Break[],
  * }} Weighed
  *
  * The time the one refusal names, and the invoice that billed it (billed).
@@ -456,7 +456,8 @@ export default class TaskChange {
     // that name at the destination, or null, lines: the lines in a periodic note whose ⭕ changes, stops: the
     // daily notes' lines whose counted time would stop counting (breaking's), checked and stopped: the entries
     // the billed-time check reads for each, toDo: the lines in a project note that go to `home`'s To Do, out:
-    // the nested lines that move out of their nest where they are, left: the parents the start's task leaves }.
+    // the nested lines that move out of their nest where they are, left: the parents the start's task leaves,
+    // parents: the notes its lines are taken out of, for the question }.
     // With no `home`, nothing changes project: only AddTaskNote's ⋯ is written.
     //   A subtask shares its parent's project (Brian, 2026-11-09, OBS-256): when the change gives one of the
     //   start's task's lines (`mine`) another project than its parent's, the subtask leaves its parent first
@@ -475,7 +476,7 @@ export default class TaskChange {
         const index = tr.appIndex();
         const link = home ? helper.homeLink(home, helper.linktextFor(home, app.vault.getMarkdownFiles().map((f) => f.path))) : null;
         /** @type {Weighed} */
-        const weighed = { link, moves: [], leaving: [], clash: null, lines: [], stops: [], checked: [], stopped: [], toDo: [], out: [], left: [], breaks: [] };
+        const weighed = { link, moves: [], leaving: [], clash: null, lines: [], stops: [], checked: [], stopped: [], toDo: [], out: [], left: [], parents: [], breaks: [] };
         for (const step of home ? mover.plan(found.notes.map((n) => mover.itemFor(n)), home.parent.path, (p) => mover.exists(p), helper.logsFolder(home)) : []) {
             if (step.skip === "clash") weighed.clash ??= step;
             else if (!step.skip) {
@@ -496,7 +497,11 @@ export default class TaskChange {
             // A plain note isn't a parent: its nested line moves out of its nest and stays in the note
             const held = l.sub && this.placeOf(l.file) === "other" && await this.holds(l.file, memo);
             if (l.sub && this.placeOf(l.file) !== "home" && !held) weighed.out.push(l);
-            else weighed.toDo.push(l);
+            else {
+                weighed.toDo.push(l);
+                const from = l.up ?? l.file;
+                if (!weighed.parents.includes(from)) weighed.parents.push(from);
+            }
             // The parent its day lines' ↗ points to
             const parent = l.up ?? (held ? l.file : null);
             if (parent && !weighed.left.includes(parent)) weighed.left.push(parent);
@@ -584,19 +589,22 @@ export default class TaskChange {
     }
 
     // The one question (rule 10): at most one per change, before anything is written. It asks when a note
-    // filed in a project would leave it, and always when `leave` offers keeping the note where it is. Moving a
-    // task moves its time, so time never asks (Brian, 2026-11-28). It says the one thing to decide, highlighted,
-    // and what follows from it, and lists no days or lines: the system takes care of those (Brian, 2026-11-03).
-    // `matched`: AddTaskNote linked a note of the task's name, filed in that project. Resolves to "move",
-    // "leave" or null (Cancel).
+    // filed in a project would leave it, when a subtask's line would be taken out of the note it sits in (Brian,
+    // 2026-11-28: a change you can't see that changes a task's structure; a day's lines change without asking),
+    // and always when `leave` offers keeping the note where it is. Moving a task moves its time, so time never
+    // asks (Brian, 2026-11-28). It says the one thing to decide, highlighted, and what follows from it, and lists
+    // no days or lines: the system takes care of those (Brian, 2026-11-03). `matched`: AddTaskNote linked a note
+    // of the task's name, filed in that project; `alt`: weigh's for `leave`. Resolves to "move", "leave" or null
+    // (Cancel).
     /**
      * @param {Weighed} weighed
      * @param {TFile} home
-     * @param {{ leave?: TFile | null, name?: string | null, matched?: TFile | null }} [options]
+     * @param {{ leave?: TFile | null, name?: string | null, matched?: TFile | null, alt?: Weighed | null }} [options]
      * @returns {Promise<"move" | "leave" | null>}
      */
-    async ask(weighed, home, { leave = null, name = null, matched = null } = {}) {
-        if (!weighed.leaving.length && !leave) return "move";
+    async ask(weighed, home, { leave = null, name = null, matched = null, alt = null } = {}) {
+        if (!weighed.leaving.length && !weighed.parents.length && !leave) return "move";
+        const parentsOf = (/** @type {Weighed | null} */ w) => (w?.parents ?? []).map((n) => n.basename).join(", ");
         const helper = plainday.AddTaskNote;
         const steps = weighed.moves, step = steps[0] ?? null;
         const mark = (/** @type {TFile | null} */ f) => helper.markOf(f), to = mark(home);
@@ -615,22 +623,33 @@ export default class TaskChange {
         const named = matched && (steps.find((s) => s.from === matched)?.note ?? step?.note);
         if (named) {
             const what = /** @type {Record<string, string>} */ ({ Task: "Task note", Log: "Log" })[kindOf(named)] ?? "Note";
+            // A subtask that either answer takes out of the note it sits in says so, as Move subtask? does
+            const onMove = parentsOf(weighed), onLeave = leave ? parentsOf(alt) : "";
+            const out = onMove && onLeave ? [`Either way, this subtask leaves its parent note: ${onMove}.`]
+                : onLeave ? [`Leave it takes this subtask out of its parent note: ${onLeave}.`]
+                : onMove ? [`Moving it takes this subtask out of its parent note: ${onMove}.`] : [];
             const words = leave
-                ? [`This task will link to that note. Move the note to ${to} with this task, or leave it where it is and give this task ${mark(leave)}?`, "For a separate note, press Esc and give this task a different name."]
-                : [`This task will link to that note, and the note moves to ${to} with it.`, "For a separate note, press Cancel and give this task a different name."];
+                ? [`This task will link to that note. Move the note to ${to} with this task, or leave it where it is and give this task ${mark(leave)}?`, ...out, "For a separate note, press Esc and give this task a different name."]
+                : [`This task will link to that note, and the note moves to ${to} with it.`, ...out, "For a separate note, press Cancel and give this task a different name."];
             return asking("A note with this name already exists", what, `${named.basename}, in ${mark(matched)}`, words, leave ? "Leave it" : "Cancel");
         }
         const kind = !step ? "Task" : steps.length > 1 ? "Notes" : kindOf(step.note);
         const names = steps.length ? steps.map((s) => s.note.basename).join(", ") : name ?? "";
         // A line left disagreeing with its own note counts nowhere: its time stops counting, it doesn't move
         const stops = weighed.stops.length ? ["Some of its time will stop counting, because its lines disagree with the task note."] : [];
-        if (!step) return asking("Change project?", "Task", names, [`It will now link ${to}.`, ...stops]);
         const subject = /** @type {Record<string, string>} */ ({
             Task: "Any subtasks and task notes",
             Log: "Its follow-up tasks, along with any task notes,",
             Note: "Its tasks, along with any task notes,",
             Notes: "Their subtasks and task notes",
         })[kind];
+        // A subtask leaving the note it sits in, its own note moving with it or not (Brian, 2026-11-28)
+        if (weighed.parents.length) {
+            const words = [`Moving this subtask to ${to} will remove it from its parent note: ${parentsOf(weighed)}.`];
+            if (step) words.push(`${subject} will also move to ${to}.`);
+            return asking("Move subtask?", "Subtask", name ?? names, [...words, ...stops]);
+        }
+        if (!step) return asking("Change project?", "Task", names, [`It will now link ${to}.`, ...stops]);
         return asking(steps.length > 1 ? `Move ${steps.length} notes?` : `Move ${kind.toLowerCase()}?`, kind, names, [`${subject} will also move to ${to}.`, ...stops]);
     }
 
@@ -1037,7 +1056,7 @@ export default class TaskChange {
         }
         const alt = leave ? await this.weigh(found, leave, { adds }) : null;
         // Leave it isn't offered when it couldn't be done: a note of that name where it would go
-        const answer = await this.ask(weighed, home, { leave: alt?.clash ? null : leave, name, matched: leave });
+        const answer = await this.ask(weighed, home, { leave: alt?.clash ? null : leave, name, matched: leave, alt });
         if (!answer) {
             new Notice("Nothing changed");
             return { cancelled: true };

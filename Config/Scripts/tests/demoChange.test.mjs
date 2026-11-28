@@ -98,7 +98,7 @@ for (const lag of [false, true]) {
         v.asked.length = 0;
         go(day("2026-09-19"), follow);
         await v.addProjectLink(CATALOG);
-        assert.deepEqual(plain(v.asked), []);
+        assert.deepEqual(plain(v.asked).map(shown), [["Move subtask?", "Subtask: Confirm the product list against the Shot list for catalog", "Moving this subtask to ⭕ Kestrel Fall Catalog will remove it from its parent note: 2026-09-16 Catalog shoot planning."]]);
         assert.ok(v.notes()[filed] && !v.notes()[LOG], "the log stays in Garden Club Newsletter's ›logs");
         assert.equal(line(filed, follow), undefined, "without the follow-up");
         assert.match(line(CATALOG, follow), /^- \[>\] Confirm the product list against .*\[\[2026-09-19#\^[a-z0-9]{6}\|9\/19\]\] \^[a-z0-9]{6}$/);
@@ -406,6 +406,9 @@ for (const lag of [false, true]) {
         const lines = (p) => v.notes()[p].split("\n");
         const toDo = (p) => { const ls = lines(p), from = ls.indexOf("## To Do"); return ls.slice(from + 2, ls.findIndex((l, i) => i > from && /^## /.test(l))).filter(Boolean); };
         const D17 = day("2026-09-17");
+        // What it asked since the last look, as the dialog shows it
+        const asked = () => plain(v.asked.splice(0)).map((q) => [q.title, `${q.label}: ${q.name}`, ...q.words]);
+        const leaves = (name, to, from) => [["Move subtask?", `Subtask: ${name}`, `Moving this subtask to ${to} will remove it from its parent note: ${from}.`]];
 
         // 1. A nested line to another project: out of its nest, with the ⭕, the cursor on the same words
         const ch = "\t- [ ] Pick a hero".length;
@@ -422,10 +425,15 @@ for (const lag of [false, true]) {
         assert.deepEqual(v.placed(), { line: homepage + 3, ch: ch - 1 });
         assert.deepEqual(v.problems(), []);
 
-        // 2. A subtask's day to another project: it leaves its task note for the new To Do
+        // 2. A subtask's day to another project: it asks, then leaves its task note for the new To Do
+        const before2 = v.notes();
+        go(D17, "Send final copy to Rafe");
+        await v.addProjectLink(KESTREL, null);
+        assert.deepEqual(asked(), leaves("Send final copy to Rafe", "⭕ Kestrel Outfitters 2026", "Write brochure copy"));
+        assert.deepEqual(v.notes(), before2, "Cancel changes nothing");
         go(D17, "Send final copy to Rafe");
         await v.addProjectLink(KESTREL);
-        assert.deepEqual(plain(v.asked), []);
+        assert.deepEqual(asked(), leaves("Send final copy to Rafe", "⭕ Kestrel Outfitters 2026", "Write brochure copy"));
         assert.equal(line(D17, "Send final copy"), "- [ ] Send final copy to Rafe [[Kestrel Outfitters 2026|⭕]] ^p7d2qe");
         assert.equal(toDo(KESTREL).at(-1), "- [>] Send final copy to Rafe [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe");
         assert.ok(v.notes()[BROCHURE]);
@@ -445,7 +453,7 @@ for (const lag of [false, true]) {
         assert.equal(line(D17, "Find the insurance card"), `\t- [>] Find the insurance card [[2026-09-21#^${id}|9/21]] ^${id}`);
         go(D21, "Find the insurance card");
         await v.addProjectLink(GARDEN);
-        assert.deepEqual(plain(v.asked), []);
+        assert.deepEqual(asked(), leaves("Find the insurance card", "⭕ Garden Club Newsletter", "Renew car registration"));
         assert.equal(line(D21, "Find the insurance card"), `- [ ] Find the insurance card [[Garden Club Newsletter|⭕]] ^${id}`);
         const car = at(D17, "Renew car registration");
         assert.deepEqual(lines(D17).slice(car, car + 2), [
@@ -483,7 +491,7 @@ for (const lag of [false, true]) {
         assert.equal(line(D19, "Book two store staff"), `- [ ] Book two store staff to model the jackets [[Kestrel Fall Catalog#^${staff}|⭕]] ^${staff}`);
         go(D19, "Book two store staff");
         await v.addProjectLink(KESTREL);
-        assert.deepEqual(plain(v.asked), []);
+        assert.deepEqual(asked(), leaves("Book two store staff to model the jackets", "⭕ Kestrel Outfitters 2026", "Kestrel Fall Catalog"));
         assert.equal(toDo(KESTREL).at(-1), `- [>] Book two store staff to model the jackets [[2026-09-19#^${staff}|9/19]] ^${staff}`);
         assert.equal(line(D19, "Book two store staff"), `- [ ] Book two store staff to model the jackets [[Kestrel Outfitters 2026|⭕]] ^${staff}`);
         const shoot = at(CATALOG, "Shoot day on the 24th");
@@ -492,12 +500,12 @@ for (const lag of [false, true]) {
         assert.equal(v.notices.at(-1), "Its line in Kestrel Fall Catalog went to Kestrel Outfitters 2026's To Do");
         assert.deepEqual(v.problems(), []);
 
-        // 6. A subtask's day with time on it: its time goes with it, nothing asked
+        // 6. A subtask's day with time on it: its time goes with it, nothing asked about the time
         const D16 = day("2026-09-16");
         add(D16, "\t- 3:00pm - 3:30pm", "Revisions from Rafe");
         go(D16, "Revisions from Rafe");
         await v.addProjectLink(GARDEN);
-        assert.deepEqual(plain(v.asked), []);
+        assert.deepEqual(asked(), leaves("Revisions from Rafe", "⭕ Garden Club Newsletter", "Write brochure copy"));
         assert.equal(line(D16, "Revisions from Rafe"), "- [x] Revisions from Rafe [[Garden Club Newsletter|⭕]] ^r3v1sn");
         assert.equal(toDo(GARDEN).at(-1), "- [x] Revisions from Rafe [[2026-09-16#^r3v1sn|9/16]] ^r3v1sn");
         assert.equal(line(BROCHURE, "Revisions from Rafe"), undefined);
@@ -520,7 +528,7 @@ for (const lag of [false, true]) {
         const unmoved = v.notes();
         v.open(PROOF, 0);
         await v.moveToProject(POSTER, null);
-        assert.deepEqual(plain(v.asked).map((q) => [q.title, `${q.label}: ${q.name}`, ...q.words]), [["Move task?", "Task: Proof the printed panels", "Any subtasks and task notes will also move to ⭕ Block Party Poster."]]);
+        assert.deepEqual(asked(), [["Move subtask?", "Subtask: Proof the printed panels", "Moving this subtask to ⭕ Block Party Poster will remove it from its parent note: Write brochure copy.", "Any subtasks and task notes will also move to ⭕ Block Party Poster."]]);
         assert.deepEqual(v.notes(), unmoved, "Cancel changes nothing");
         v.open(PROOF, 0);
         await v.moveToProject(POSTER);
@@ -538,9 +546,14 @@ for (const lag of [false, true]) {
         const PAPER = "Projects/Freelance/Kestrel Outfitters 2026/Order the paper samples.md";
         await v.app.vault.create(PAPER, "---\ntags:\n- task\nparent: \"[[Kestrel Outfitters 2026|⭕.Freelance.Kestrel Outfitters 2026]]\"\n---\n");
         v.asked.length = 0;
+        // You make the note, then go back to 9/18: by then Obsidian has read it
+        v.tick();
         go(D18, "Order the paper samples");
         await v.addTaskNote("leave");
-        assert.deepEqual(plain(v.asked).map((q) => q.title), ["A note with this name already exists"]);
+        assert.deepEqual(asked(), [["A note with this name already exists", "Task note: Order the paper samples, in ⭕ Kestrel Outfitters 2026",
+            "This task will link to that note. Move the note to ⭕ Pinecrest Library Brochure with this task, or leave it where it is and give this task ⭕ Kestrel Outfitters 2026?",
+            "Leave it takes this subtask out of its parent note: Write brochure copy.",
+            "For a separate note, press Esc and give this task a different name."]]);
         const paper = line(D18, "Order the paper samples").match(/\^([a-z0-9]{6})$/)[1];
         assert.equal(line(D18, "Order the paper samples"), `- [ ] Order the paper samples [[Kestrel Outfitters 2026|⭕]] [[Order the paper samples|⋯]] ^${paper}`);
         assert.equal(toDo(KESTREL).at(-1), `- [>] Order the paper samples [[2026-09-18#^${paper}|9/18]] [[Order the paper samples|⋯]] ^${paper}`);
