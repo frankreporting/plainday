@@ -15,6 +15,7 @@ const HOMEPAGE = "Projects/Freelance/Kestrel Outfitters 2026/Homepage build - ca
 const HOUSE = "Projects/Household/Household.md";
 const RENEW = "Projects/Household/Renew car registration.md";
 const RAFE = "Reference/People/Rafe Oakes.md";
+const FREELANCE = "Projects/Freelance/Freelance.md";
 const D17 = [
     "- [<] 1:00pm\tCall with Rafe Oakes [[Pinecrest Library Brochure|⭕]] ^e-ygtclj",
     "\t- 1:30pm: 🆓 quick check-in, not billing it",
@@ -34,6 +35,7 @@ const NOTES = {
     [HOUSE]: "---\ntags: [area]\n---\n",
     [RENEW]: "---\ntags: [task]\nparent: \"[[Household]]\"\ndue: 2026-09-30\n---\nRegistration runs out at the end of the month.\n",
     [RAFE]: "Prints with the library.\n",
+    [FREELANCE]: "---\ntags: [area]\n---\n",
     [day("2026-09-17")]: D17,
 };
 const lines = (v, path) => (v.notes()[path] ?? "").split("\n");
@@ -80,11 +82,12 @@ test("test plan step 1: the task's lines, as the commands already on main write 
     assert.deepEqual(v.check(), []);
 });
 
-test("on the open line: its project, due date and parent, then the links in its text and the days it was worked on (test plan 2)", async () => {
+test("on the open line: upward from the task, its parent, project and the project's area, then its due date, the links in its text and the days it was worked on (test plan 2)", async () => {
     const { v, at } = await spread();
     assert.deepEqual(await menu(v, day("2026-09-21"), at.d21), [
-        "⭕ Pinecrest Library Brochure (project)",
         `↗ 2026-09-18 Printer call (parent) @${LOG}:${at.log}`,
+        "⭕ Pinecrest Library Brochure (project)",
+        "🗃️ Freelance (area)",
         "🚩 Fri 9/25 (due)",
         "Rafe Oakes (link)",
         `Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`,
@@ -95,8 +98,9 @@ test("on a day it was worked on, and on a time entry under it: where it's schedu
     const { v, at } = await spread();
     const want = [
         `Mon 9/21 (scheduled) @${day("2026-09-21")}:${at.d21}`,
-        "⭕ Pinecrest Library Brochure (project)",
         `↗ 2026-09-18 Printer call (parent) @${LOG}:${at.log}`,
+        "⭕ Pinecrest Library Brochure (project)",
+        "🗃️ Freelance (area)",
         "🚩 Fri 9/25 (due)",
         "Rafe Oakes (link)",
     ];
@@ -109,6 +113,7 @@ test("on the line it was sent from: where it's scheduled first, the log left out
     assert.deepEqual(await menu(v, LOG, at.log), [
         `Mon 9/21 (scheduled) @${day("2026-09-21")}:${at.d21}`,
         "⭕ Pinecrest Library Brochure (project)",
+        "🗃️ Freelance (area)",
         "🚩 Fri 9/25 (due)",
         "Rafe Oakes (link)",
         `Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`,
@@ -139,11 +144,12 @@ test("with no open or done line left, the sent line's forward date says where it
 
 test("lines with no ID list their own links: a task with its note, its nested task, an event, and a line with nothing (test plan 7)", async () => {
     const v = standIn({ notes: { ...NOTES, [day("2026-09-18")]: "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]\n" } });
-    const renew = ["🗃️ Household (area)", "⋯ Renew car registration (its note)", "🚩 Wed 9/30 (due)"];
+    const renew = ["⋯ Renew car registration (its note)", "🗃️ Household (area)", "🚩 Wed 9/30 (due)"];
     assert.deepEqual(await menu(v, day("2026-09-17"), 7), renew, "9/18's line shares the ⋯ but no ID, so it isn't listed");
     assert.deepEqual(await menu(v, day("2026-09-17"), 8), renew, "the nested task has nothing of its own: its task's");
-    assert.deepEqual(await menu(v, day("2026-09-17"), 0), ["⭕ Pinecrest Library Brochure (project)"], "an event: its own links");
-    assert.deepEqual(await menu(v, day("2026-09-17"), 2), ["⭕ Pinecrest Library Brochure (project)"], "a task nested under an event: its event's");
+    const pin = ["⭕ Pinecrest Library Brochure (project)", "🗃️ Freelance (area)"];
+    assert.deepEqual(await menu(v, day("2026-09-17"), 0), pin, "an event: its own links, and its project's area");
+    assert.deepEqual(await menu(v, day("2026-09-17"), 2), pin, "a task nested under an event: its event's");
     assert.deepEqual(await menu(v, LOG, v.lineOf(LOG, "The printer wants")), []);
 });
 
@@ -163,6 +169,7 @@ test("a nested line's own links come first, then those of the lines it's under, 
         "Rafe Oakes (link)",
         "⋯ Renew car registration (its note)",
         "⭕ Kestrel Outfitters 2026 (project)",
+        "🗃️ Freelance (area)",
     ]);
 });
 
@@ -173,24 +180,27 @@ test("a nested task sent on its own (OBS-254): its forward date first on its day
     assert.equal(d17[4], `\t- [>] Pick a hero image for each category [[2026-09-19#^${id}|9/19]] ^${id}`);
     assert.deepEqual(await menu(v, day("2026-09-17"), 4), [
         "Sat 9/19 (scheduled)",
-        "⭕ Kestrel Outfitters 2026 (project)",
         "⋯ Homepage build - category pages (its note)",
+        "⭕ Kestrel Outfitters 2026 (project)",
+        "🗃️ Freelance (area)",
     ]);
     const at19 = v.lineOf(day("2026-09-19"), "Pick a hero image");
     assert.deepEqual(await menu(v, day("2026-09-19"), at19), [
-        "⭕ Kestrel Outfitters 2026 (project)",
         `↗ Homepage build - category pages (parent) @${HOMEPAGE}:${v.lineOf(HOMEPAGE, "Pick a hero image")}`,
+        "⭕ Kestrel Outfitters 2026 (project)",
+        "🗃️ Freelance (area)",
         `Thu 9/17 (worked) @${day("2026-09-17")}:4`,
     ]);
 });
 
-test("one entry per note: a project note holding the task's sent line shows once, as the project, and opens at that line", async () => {
+test("one entry per note: a project note holding the task's sent line, its parent, shows once, as the project, and opens at that line", async () => {
     const v = standIn({ notes: NOTES, open: PIN });
     v.open(PIN, v.lineOf(PIN, "Proof the cover"));
     await v.schedule("2026-09-20");
     const at = v.lineOf(day("2026-09-20"), "Proof the cover");
     assert.deepEqual(await menu(v, day("2026-09-20"), at), [
         `⭕ Pinecrest Library Brochure (project) @${PIN}:${v.lineOf(PIN, "Proof the cover")}`,
+        "🗃️ Freelance (area)",
         "Rafe Oakes (link)",
     ]);
 });
@@ -218,7 +228,7 @@ test("the command: a notice on a line with nothing to jump to, else the list, wh
     v.open(day("2026-09-17"), 7);
     await m.invoke();
     assert.equal(shown.placeholder, "Open a link...");
-    assert.deepEqual(opened, { label: "🗃️ Household", split: true, from: day("2026-09-17") });
+    assert.deepEqual(opened, { label: "⋯ Renew car registration", split: true, from: day("2026-09-17") });
 
     const { v: w, at } = await spread();
     const n = menuOf(w);

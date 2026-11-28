@@ -8,10 +8,10 @@ import { app, plainday } from "../host.js";
  * A link on a line (linksOf): what kind it is, the link as written (with any heading or block after its
  * name), its name alone, and its mark (⭕ or 🗃️ for a project or area).
  *   ahead: its forward date, where it's scheduled
- *   home:  its project or area (⭕ or 🗃️)
- *   due:   its due date's day (🚩)
- *   from:  the note it was sent from, its parent (↗)
  *   note:  its own note (⋯), or for an event its log (⋯, or the link an older event's title is wrapped in)
+ *   from:  the note it was sent from, its parent (↗)
+ *   home:  its project or area (⭕ or 🗃️); a project's area follows it
+ *   due:   its due date's day (🚩)
  *   text:  a link in its text
  * @typedef {{ type: "note" | "home" | "due" | "ahead" | "text" | "from", link: string, name: string, mark: string }} LineLinkOf
  *
@@ -26,8 +26,9 @@ export default class TaskMenu {
     // connects to, in this order (Brian, 11/28):
     //   1. where it's scheduled: the day, week, month or year holding its open line, else the one it was done
     //      or canceled on, else where its sent line's forward date points;
-    //   2. its project or area (⭕ or 🗃️), its parent (the note it was sent from, and any ↗), its own note (⋯)
-    //      and then its due date's day (🚩), read from every line of the task;
+    //   2. upward from the task: its own note (⋯), its parent (the note it was sent from, and any ↗), its
+    //      project or area (⭕ or 🗃️) and a project's area, then its due date's day (🚩), read from every line
+    //      of the task;
     //   3. the links in its text;
     //   4. the days it was worked on, its [>] lines in the periodic notes, newest first, always last (Brian, 11/28).
     // A task's lines are the ones ending in its ID (TaskIds.gather), and only when they're a task's
@@ -136,15 +137,16 @@ export default class TaskMenu {
             }
         }
 
-        // 2. Its project or area, its parent, its own note and its due date, then the links in its text, from every line
+        // 2. Upward from the task, its note, its parent, its project or area and a project's area, then its due date
+        // and the links in its text, from every line
         const links = ordered.map((l) => ({ l, links: this.linksOf(l.text) }));
         const ofType = (/** @type {LineLinkOf["type"]} */ type) => {
             for (const { l, links: ls } of links) out.push(...this.stopsOf(ls.filter((x) => x.type === type), l.file));
         };
-        ofType("home");
+        ofType("note");
         for (const l of lines.filter((x) => !periodic(x))) out.push({ ...lineStop(l, "parent"), label: `↗ ${this.nameOf(l.file)}` });
         ofType("from");
-        ofType("note");
+        ofType("home");
         ofType("due");
         ofType("text");
 
@@ -173,7 +175,7 @@ export default class TaskMenu {
 
     // The links on a line, by kind, as the time report reads the run of links that ends it (lineLinks), with
     // its forward date (TaskIds.forwardOf) and the links in its text, in the menu's order: its forward date,
-    // its project or area, its ↗, its note, its due date, then the links in its text. Pure but for the reader
+    // its note, its ↗, its project or area, its due date, then the links in its text. Pure but for the reader
     // of periodic note names.
     /**
      * @param {string} text
@@ -189,10 +191,10 @@ export default class TaskMenu {
         const of = (/** @type {LineLinkOf["type"]} */ type, /** @type {{ target: string, alias: string }} */ l) => ({ type, link: l.target, name: l.target, mark: l.alias.replace(/[\s️]/gu, "") });
         const fwd = T.forwardOf(text, read);
         if (fwd) out.push({ type: "ahead", link: `${fwd.linkpath}${fwd.id ? `#^${fwd.id}` : ""}`, name: fwd.linkpath, mark: "" });
-        out.push(...run.marks.map((l) => of("home", l)), ...run.from.map((l) => of("from", l)), ...run.notes.map((l) => of("note", l)));
+        out.push(...run.notes.map((l) => of("note", l)));
         // An older event's title wrapped in its log's link is its log too, and isn't listed again as a link
         if (run.title) out.push(of("note", run.title));
-        out.push(...run.due.map((l) => of("due", l)));
+        out.push(...run.from.map((l) => of("from", l)), ...run.marks.map((l) => of("home", l)), ...run.due.map((l) => of("due", l)));
         // The links in the text: before the run that ends the line, an event's wrapped title aside
         const body = T.splitRun(text, read).text;
         for (const m of body.matchAll(/\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g)) {
@@ -221,7 +223,13 @@ export default class TaskMenu {
             const name = file ? this.nameOf(file) : this.dayName(/** @type {string} */ (period?.date));
             const stop = (/** @type {string} */ label, /** @type {string} */ kind) => ({ label, kind, file, line: null, link: file ? l.link : null, day: file ? null : period?.date ?? null });
             if (l.type === "note") out.push(stop(`⋯ ${name}`, l.mark === "log" ? "its log" : "its note"));
-            else if (l.type === "home") out.push(l.mark === "🗃" ? stop(`🗃️ ${name}`, "area") : stop(`⭕ ${name}`, "project"));
+            else if (l.type === "home" && l.mark === "🗃") out.push(stop(`🗃️ ${name}`, "area"));
+            else if (l.type === "home") {
+                out.push(stop(`⭕ ${name}`, "project"));
+                // Its area, the next note up (Brian, 11/28)
+                const area = file ? this.areaOf(file) : null;
+                if (area) out.push({ label: `🗃️ ${area.basename}`, kind: "area", file: area, line: null, link: null, day: null });
+            }
             else if (l.type === "due") out.push(stop(`🚩 ${name}`, "due"));
             else if (l.type === "ahead") out.push(stop(name, "scheduled"));
             else if (l.type === "from") out.push(stop(`↗ ${name}`, "parent"));
@@ -230,8 +238,17 @@ export default class TaskMenu {
         return out;
     }
 
+    // A project's area: the nearest area's folder note above it, as the time report files a project (rule 3),
+    // or null
+    /** @param {TFile} project @returns {TFile | null} */
+    areaOf(project) {
+        const report = plainday.TimeReport, index = report.appIndex();
+        const path = report.nearestProjectFolder(report.dirname(project.path), project.path, index, (p) => index.isArea(p));
+        return path ? app.vault.getFileByPath(path) : null;
+    }
+
     // One entry per note, the first, with the cursor on the task's line in it when it holds one; the note
-    // you're in left out
+    // you're in left out. A parent that's also the task's project or area shows as that (the plan, 11/28).
     /**
      * @param {Stop[]} stops
      * @param {TFile} here
@@ -239,13 +256,22 @@ export default class TaskMenu {
      * @returns {Stop[]}
      */
     tidy(stops, here, lines) {
-        const seen = new Set(), out = [];
+        /** @type {Map<string, Stop>} */
+        const seen = new Map();
+        /** @type {Stop[]} */
+        const out = [];
         for (const s of stops) {
             const key = s.file ? s.file.path : `day:${s.day}`;
-            if (s.file?.path === here.path || seen.has(key)) continue;
-            seen.add(key);
+            if (s.file?.path === here.path) continue;
+            const was = seen.get(key);
+            if (was) {
+                if (was.kind === "parent" && (s.kind === "project" || s.kind === "area")) Object.assign(was, { label: s.label, kind: s.kind });
+                continue;
+            }
             const line = s.line ?? lines.find((l) => l.file.path === s.file?.path && !l.sub)?.line ?? lines.find((l) => l.file.path === s.file?.path)?.line ?? null;
-            out.push({ ...s, line });
+            const kept = { ...s, line };
+            seen.set(key, kept);
+            out.push(kept);
         }
         return out;
     }
