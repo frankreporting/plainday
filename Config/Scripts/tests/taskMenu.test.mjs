@@ -84,8 +84,8 @@ test("on the open line: its project, due date and parent, then the links in its 
     const { v, at } = await spread();
     assert.deepEqual(await menu(v, day("2026-09-21"), at.d21), [
         "⭕ Pinecrest Library Brochure (project)",
-        "🚩 Fri 9/25 (due)",
         `↗ 2026-09-18 Printer call (parent) @${LOG}:${at.log}`,
+        "🚩 Fri 9/25 (due)",
         "Rafe Oakes (link)",
         `Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`,
     ]);
@@ -96,8 +96,8 @@ test("on a day it was worked on, and on a time entry under it: where it's schedu
     const want = [
         `Mon 9/21 (scheduled) @${day("2026-09-21")}:${at.d21}`,
         "⭕ Pinecrest Library Brochure (project)",
-        "🚩 Fri 9/25 (due)",
         `↗ 2026-09-18 Printer call (parent) @${LOG}:${at.log}`,
+        "🚩 Fri 9/25 (due)",
         "Rafe Oakes (link)",
     ];
     assert.deepEqual(await menu(v, day("2026-09-19"), at.d19), want);
@@ -139,7 +139,7 @@ test("with no open or done line left, the sent line's forward date says where it
 
 test("lines with no ID list their own links: a task with its note, its nested task, an event, and a line with nothing (test plan 7)", async () => {
     const v = standIn({ notes: { ...NOTES, [day("2026-09-18")]: "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]\n" } });
-    const renew = ["🗃️ Household (area)", "🚩 Wed 9/30 (due)", "⋯ Renew car registration (its note)"];
+    const renew = ["🗃️ Household (area)", "⋯ Renew car registration (its note)", "🚩 Wed 9/30 (due)"];
     assert.deepEqual(await menu(v, day("2026-09-17"), 7), renew, "9/18's line shares the ⋯ but no ID, so it isn't listed");
     assert.deepEqual(await menu(v, day("2026-09-17"), 8), renew, "the nested task has nothing of its own: its task's");
     assert.deepEqual(await menu(v, day("2026-09-17"), 0), ["⭕ Pinecrest Library Brochure (project)"], "an event: its own links");

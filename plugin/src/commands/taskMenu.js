@@ -26,8 +26,8 @@ export default class TaskMenu {
     // connects to, in this order (Brian, 11/28):
     //   1. where it's scheduled: the day, week, month or year holding its open line, else the one it was done
     //      or canceled on, else where its sent line's forward date points;
-    //   2. its project or area (⭕ or 🗃️), its due date's day (🚩), its parent (the note it was sent from, and
-    //      any ↗) and its own note (⋯), read from every line of the task;
+    //   2. its project or area (⭕ or 🗃️), its parent (the note it was sent from, and any ↗), its own note (⋯)
+    //      and then its due date's day (🚩), read from every line of the task;
     //   3. the links in its text;
     //   4. the days it was worked on, its [>] lines in the periodic notes, newest first, always last (Brian, 11/28).
     // A task's lines are the ones ending in its ID (TaskIds.gather), and only when they're a task's
@@ -136,16 +136,16 @@ export default class TaskMenu {
             }
         }
 
-        // 2. Its project or area, its due date, its parent and its own note, then the links in its text, from every line
+        // 2. Its project or area, its parent, its own note and its due date, then the links in its text, from every line
         const links = ordered.map((l) => ({ l, links: this.linksOf(l.text) }));
         const ofType = (/** @type {LineLinkOf["type"]} */ type) => {
             for (const { l, links: ls } of links) out.push(...this.stopsOf(ls.filter((x) => x.type === type), l.file));
         };
         ofType("home");
-        ofType("due");
         for (const l of lines.filter((x) => !periodic(x))) out.push({ ...lineStop(l, "parent"), label: `↗ ${this.nameOf(l.file)}` });
         ofType("from");
         ofType("note");
+        ofType("due");
         ofType("text");
 
         // 4. The days it was worked on, newest first
@@ -173,7 +173,7 @@ export default class TaskMenu {
 
     // The links on a line, by kind, as the time report reads the run of links that ends it (lineLinks), with
     // its forward date (TaskIds.forwardOf) and the links in its text, in the menu's order: its forward date,
-    // its project or area, its due date, its ↗, its note, then the links in its text. Pure but for the reader
+    // its project or area, its ↗, its note, its due date, then the links in its text. Pure but for the reader
     // of periodic note names.
     /**
      * @param {string} text
@@ -189,10 +189,10 @@ export default class TaskMenu {
         const of = (/** @type {LineLinkOf["type"]} */ type, /** @type {{ target: string, alias: string }} */ l) => ({ type, link: l.target, name: l.target, mark: l.alias.replace(/[\s️]/gu, "") });
         const fwd = T.forwardOf(text, read);
         if (fwd) out.push({ type: "ahead", link: `${fwd.linkpath}${fwd.id ? `#^${fwd.id}` : ""}`, name: fwd.linkpath, mark: "" });
-        out.push(...run.marks.map((l) => of("home", l)), ...run.due.map((l) => of("due", l)), ...run.from.map((l) => of("from", l)));
-        out.push(...run.notes.map((l) => of("note", l)));
+        out.push(...run.marks.map((l) => of("home", l)), ...run.from.map((l) => of("from", l)), ...run.notes.map((l) => of("note", l)));
         // An older event's title wrapped in its log's link is its log too, and isn't listed again as a link
         if (run.title) out.push(of("note", run.title));
+        out.push(...run.due.map((l) => of("due", l)));
         // The links in the text: before the run that ends the line, an event's wrapped title aside
         const body = T.splitRun(text, read).text;
         for (const m of body.matchAll(/\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g)) {
