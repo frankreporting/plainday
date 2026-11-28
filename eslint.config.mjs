@@ -54,6 +54,7 @@ export const TYPED = [
     "plugin/src/commands/plan.js",
     "plugin/src/commands/schedule.js",
     "plugin/src/commands/setDueDate.js",
+    "plugin/src/commands/taskMenu.js",
     "plugin/src/commands/timeReport.js",
     "plugin/src/commands/toggleTimeEntry.js",
     "plugin/src/commands/viewErrorLogs.js",
