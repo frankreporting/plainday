@@ -581,7 +581,7 @@ who:
 - **Previous and next daily note:** Daily notes' commands, or Notebook Navigator's calendar.
 - ***Plan*** ("Plainday: Plan"): opens the next 2–5 days side by side (as tabs on a phone), starting from the day you're on, or from today.
 - ***Jump to date*** ("Plainday: Jump to date"): type a date in words and open its daily note, or its weekly or monthly note for `next week` or `last month`.
-- ***Task menu*** ("Plainday: Task menu"): from any line of a task, a list of its note, project, deadline, and the days and notes it's been on; pick one to open it at the task's line (see *Task menu*).
+- ***Task menu*** ("Plainday: Task menu"): from any line of a task, a list of its project, due date, parent, note and links, and the days it was worked on; pick one to open it at the task's line (see *Task menu*).
 - **On a list line:** in Live Preview the cursor rests after the bullet, number or checkbox, never in front of them, so a checkbox stays drawn. ⌘←, Home and a click land at the start of the text, and ← from there goes to the very end of the line above, folded or not. → from the very end of a folded line goes straight to the line below it. Shift-arrows can still select the bullet or checkbox, and Source mode stays raw. End and ⌘→ stop at the end of the text first (see *Links at the end of a line*). The *ListCursor* startup script does this (*Settings → Plainday → Editor* turns it off); the idea comes from the *Stick the cursor to the content* setting in [Outliner](https://github.com/vslinko/obsidian-outliner).
 
 ### Calendar sync
@@ -931,20 +931,20 @@ Asks for a date (see *Typing a date*) and opens its note in the pane you're in; 
 
 Lists everything the task on the cursor's line connects to, and opens the one you pick: Enter in the pane you're in, `⌘↵` in a split to the right. Typing narrows the list, by name or by kind. It has no hotkey until you give it one in *Settings → Hotkeys*.
 
-On the open line of a task sent from a log to 9/19, given a deadline, worked on there and sent on to 9/21:
+On the open line of a task sent from a log to 9/19, given a due date, worked on there and sent on to 9/21:
 
 ```
 ⭕ Pinecrest Library Brochure     project
-🚩 Fri 9/25                       deadline
-Rafe Oakes                       in the text
-↗ 2026-09-18 Printer call        sent from
+🚩 Fri 9/25                       due
+↗ 2026-09-18 Printer call        parent
+Rafe Oakes                       link
 Sat 9/19                         worked on
 ```
 
-- **The order:** where the task is now (the day, week, month or year with its open line; once it's done, the day it was done), then its note (⋯), its project or area, its deadline's day and the notes linked in its text, then the note it was sent from, then the days it was worked on, newest first. These are read from every line of the task, so the line it was sent from, which has no ⭕, still lists the project. On 9/19's `[>]` line, *Mon 9/21* (now) comes first; on the log's line too, with *Sat 9/19* still last.
+- **The order:** where the task is scheduled (the day, week, month or year with its open line; once it's done, the day it was done), then its project or area, its due date's day, its parent (the note it was sent from) and its note (⋯), then the links in its text, then the days it was worked on, newest first. These are read from every line of the task, so the line it was sent from, which has no ⭕, still lists the project. On 9/19's `[>]` line, *Mon 9/21* (scheduled) comes first; on the log's line too, with *Sat 9/19* still last.
 - **A task's lines** are those ending in its ID (see *Links at the end of a line*). A line with no ID lists its own links, so older lines that share only a ⋯ don't list each other.
-- **Under a task** (a nested task, a plain bullet, a time entry), the line's own links come first, then those of the tasks it's nested under, then the list of the task at the top. A nested task *Schedule* sent on its own lists the day it went to first. An event lists its own links: its log, its ⭕ and the links in its text.
-- **Left out:** the note you're in, and a link to a note that doesn't exist, except a deadline's day: that one is made after asking, as *Jump to date* makes a day. With nothing left, it says *Nothing to jump to from this line*.
+- **Under a task** (a nested task, a plain bullet, a time entry), the line's own links come first, then those of the tasks it's nested under, then the list of the task at the top. A nested task *Schedule* sent on its own lists the day it's scheduled for first. An event lists its own links: its log, its ⭕ and the links in its text.
+- **Left out:** the note you're in, and a link to a note that doesn't exist, except a due date's day: that one is made after asking, as *Jump to date* makes a day. With nothing left, it says *Nothing to jump to from this line*.
 - **Opening:** a note holding one of the task's lines opens with the cursor on that line, unfolded if a fold hid it. Any other note opens as a click on its link would.
 - It writes nothing. Reading view has no cursor, so it asks for editing view.
 

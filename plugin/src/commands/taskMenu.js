@@ -7,15 +7,15 @@ import { app, plainday } from "../host.js";
 /**
  * A link on a line (linksOf): what kind it is, the link as written (with any heading or block after its
  * name), its name alone, and its mark (⭕ or 🗃️ for a project or area).
- *   note:  its own note (⋯), or for an event its log (⋯, or the link an older event's title is wrapped in)
+ *   ahead: its forward date, where it's scheduled
  *   home:  its project or area (⭕ or 🗃️)
- *   due:   its deadline's day (🚩)
- *   ahead: its forward date, the note it was sent to
+ *   due:   its due date's day (🚩)
+ *   from:  the note it was sent from, its parent (↗)
+ *   note:  its own note (⋯), or for an event its log (⋯, or the link an older event's title is wrapped in)
  *   text:  a link in its text
- *   from:  the note it was sent from (↗)
  * @typedef {{ type: "note" | "home" | "due" | "ahead" | "text" | "from", link: string, name: string, mark: string }} LineLinkOf
  *
- * One entry of the menu: the words it shows, its kind beside them, the note (null for a deadline's day with
+ * One entry of the menu: the words it shows, its kind beside them, the note (null for a due date's day with
  * no note yet, `day` then its date), the task's line in that note to put the cursor on (null for none), and
  * the link to open it by, as a click on it would (null to open the note itself).
  * @typedef {{ label: string, kind: string, file: TFile | null, line: number | null, link: string | null, day: string | null }} Stop
@@ -23,12 +23,12 @@ import { app, plainday } from "../host.js";
 
 export default class TaskMenu {
     // The "Task menu" command (OBS-187): a type-to-filter list of everything the task on the cursor's line
-    // connects to, in this order:
-    //   1. where the task is now: the day, week, month or year holding its open line, else the one it was
-    //      done or canceled on, else where its sent line's forward date points;
-    //   2. its own note (⋯), its project or area (⭕ or 🗃️), its deadline's day (🚩) and the notes linked in
-    //      its text, read from every line of the task;
-    //   3. where it was sent from: the note holding its sent line, and any ↗;
+    // connects to, in this order (Brian, 11/28):
+    //   1. where it's scheduled: the day, week, month or year holding its open line, else the one it was done
+    //      or canceled on, else where its sent line's forward date points;
+    //   2. its project or area (⭕ or 🗃️), its due date's day (🚩), its parent (the note it was sent from, and
+    //      any ↗) and its own note (⋯), read from every line of the task;
+    //   3. the links in its text;
     //   4. the days it was worked on, its [>] lines in the periodic notes, newest first.
     // A task's lines are the ones ending in its ID (TaskIds.gather), and only when they're a task's
     // (TaskIds.isTask): a line with no ID, or a block ID of your own, lists its own links. On a line nested
@@ -36,10 +36,11 @@ export default class TaskMenu {
     // those of the checklist lines it's nested under, nearest first, then the list of the line at the top
     // of its nest. An event lists its own links: its log, its ⭕ and the links in its text.
     // One entry per note, the first; the note you're in is left out, and so is a link to a note that
-    // doesn't exist, except a deadline's day. Enter opens the entry in this tab, ⌘ Enter in a split to the
+    // doesn't exist, except a due date's day. Enter opens the entry in this tab, ⌘ Enter in a split to the
     // right; a note holding one of the task's lines opens with the cursor on it, unfolded, and any other
-    // as a click on its link would. A deadline's day with no note yet is made after asking, as Jump to
+    // as a click on its link would. A due date's day with no note yet is made after asking, as Jump to
     // date makes one. It writes nothing, and reads once, when the key is pressed.
+    static PLACEHOLDER = "Open a link...";
     async invoke() {
         const view = app.workspace.getActiveViewOfType(MarkdownView);
         // In reading view the cursor is hidden, so there's no line to start from
@@ -47,9 +48,9 @@ export default class TaskMenu {
         if (!view?.file || !editor) { new Notice("Put the cursor on a line of a note in editing view first"); return; }
         if (!plainday.TaskChange.ready()) return;
         const file = view.file;
-        const { stops, task } = await this.stops(file, (n) => (n >= 0 && n < editor.lineCount() ? editor.getLine(n) : undefined), editor.getCursor().line);
+        const { stops } = await this.stops(file, (n) => (n >= 0 && n < editor.lineCount() ? editor.getLine(n) : undefined), editor.getCursor().line);
         if (!stops.length) { new Notice("Nothing to jump to from this line"); return; }
-        const choice = await this.pick(stops, task ? "Open a note this task connects to" : "Open a note this line links to");
+        const choice = await this.pick(stops, TaskMenu.PLACEHOLDER);
         if (!choice) return;
         try {
             await this.open(choice.item, choice.split, file);
@@ -59,13 +60,13 @@ export default class TaskMenu {
         }
     }
 
-    // The menu for line `i` of `file` (`lineAt(n)` gives line n, undefined past the end): { stops, task },
-    // the entries in order and whether a task's lines were found
+    // The menu for line `i` of `file` (`lineAt(n)` gives line n, undefined past the end): { stops }, the
+    // entries in order
     /**
      * @param {TFile} file
      * @param {(n: number) => string | undefined} lineAt
      * @param {number} i
-     * @returns {Promise<{ stops: Stop[], task: boolean }>}
+     * @returns {Promise<{ stops: Stop[] }>}
      */
     async stops(file, lineAt, i) {
         const report = plainday.TimeReport;
@@ -85,7 +86,7 @@ export default class TaskMenu {
         const lines = await this.taskLines(file, lineAt(top) ?? "");
         if (lines) stops.push(...this.taskStops(lines, file, top));
         else stops.push(...this.own(lineAt(top) ?? "", file));
-        return { stops: this.tidy(stops, file, lines ?? []), task: !!lines };
+        return { stops: this.tidy(stops, file, lines ?? []) };
     }
 
     // The task's lines when `text`, a line of `file`, is a task's line (its ID is a task's), else null.
@@ -104,7 +105,7 @@ export default class TaskMenu {
         return lines.length && T.isTask(lines) ? lines : null;
     }
 
-    // The entries for a task's lines, in the four groups' order (invoke), before tidy. `file` and `at` are
+    // The entries for a task's lines, in the menu's order (invoke), before tidy. `file` and `at` are
     // where the cursor's line is, whose links are read first.
     /**
      * @param {TaskLine[]} lines
@@ -123,27 +124,29 @@ export default class TaskMenu {
         const out = [];
         const lineStop = (/** @type {TaskLine} */ l, /** @type {string} */ kind) => ({ label: this.nameOf(l.file), kind, file: l.file, line: l.line, link: null, day: null });
 
-        // 1. Where it is now
+        // 1. Where it's scheduled
         const open = lines.filter((l) => periodic(l) && !l.sub && this.isOpen(l));
         const done = lines.filter((l) => periodic(l) && !l.sub && (l.task === "x" || l.task === "-"));
-        if (open.length) out.push(...open.map((l) => lineStop(l, "now")));
+        if (open.length) out.push(...open.map((l) => lineStop(l, "scheduled")));
         else if (done.length) out.push(...done.map((l) => lineStop(l, l.task === "x" ? "done" : "canceled")));
         else {
             for (const l of lines.filter((x) => !periodic(x))) {
                 const fwd = T.forwardOf(l.text, read);
-                if (fwd) out.push(...this.stopsOf([{ type: "ahead", link: `${fwd.linkpath}${fwd.id ? `#^${fwd.id}` : ""}`, name: fwd.linkpath, mark: "" }], l.file, { now: true }));
+                if (fwd) out.push(...this.stopsOf([{ type: "ahead", link: `${fwd.linkpath}${fwd.id ? `#^${fwd.id}` : ""}`, name: fwd.linkpath, mark: "" }], l.file));
             }
         }
 
-        // 2. Its note, its project or area, its deadline and the notes in its text, from every line
+        // 2. Its project or area, its due date, its parent and its own note, then the links in its text, from every line
         const links = ordered.map((l) => ({ l, links: this.linksOf(l.text) }));
-        for (const type of /** @type {LineLinkOf["type"][]} */ (["note", "home", "due", "text"])) {
+        const ofType = (/** @type {LineLinkOf["type"]} */ type) => {
             for (const { l, links: ls } of links) out.push(...this.stopsOf(ls.filter((x) => x.type === type), l.file));
-        }
-
-        // 3. Where it was sent from
-        for (const l of lines.filter((x) => !periodic(x))) out.push({ ...lineStop(l, "sent from"), label: `↗ ${this.nameOf(l.file)}` });
-        for (const { l, links: ls } of links) out.push(...this.stopsOf(ls.filter((x) => x.type === "from"), l.file));
+        };
+        ofType("home");
+        ofType("due");
+        for (const l of lines.filter((x) => !periodic(x))) out.push({ ...lineStop(l, "parent"), label: `↗ ${this.nameOf(l.file)}` });
+        ofType("from");
+        ofType("note");
+        ofType("text");
 
         // 4. The days it was worked on, newest first
         const dateOf = (/** @type {TaskLine} */ l) => read(l.file.basename)?.date ?? "";
@@ -169,9 +172,9 @@ export default class TaskMenu {
     }
 
     // The links on a line, by kind, as the time report reads the run of links that ends it (lineLinks), with
-    // its forward date (TaskIds.forwardOf) and the links in its text, in this order: its note, its project or
-    // area, its deadline, its forward date, the links in its text, and its ↗. Pure but for the reader of
-    // periodic note names.
+    // its forward date (TaskIds.forwardOf) and the links in its text, in the menu's order: its forward date,
+    // its project or area, its due date, its ↗, its note, then the links in its text. Pure but for the reader
+    // of periodic note names.
     /**
      * @param {string} text
      * @returns {LineLinkOf[]}
@@ -184,12 +187,12 @@ export default class TaskMenu {
         /** @type {LineLinkOf[]} */
         const out = [];
         const of = (/** @type {LineLinkOf["type"]} */ type, /** @type {{ target: string, alias: string }} */ l) => ({ type, link: l.target, name: l.target, mark: l.alias.replace(/[\s️]/gu, "") });
-        out.push(...run.notes.map((l) => of("note", l)));
-        // An older event's title wrapped in its log's link is its log too, and isn't listed again as text
-        if (run.title) out.push(of("note", run.title));
-        out.push(...run.marks.map((l) => of("home", l)), ...run.due.map((l) => of("due", l)));
         const fwd = T.forwardOf(text, read);
         if (fwd) out.push({ type: "ahead", link: `${fwd.linkpath}${fwd.id ? `#^${fwd.id}` : ""}`, name: fwd.linkpath, mark: "" });
+        out.push(...run.marks.map((l) => of("home", l)), ...run.due.map((l) => of("due", l)), ...run.from.map((l) => of("from", l)));
+        out.push(...run.notes.map((l) => of("note", l)));
+        // An older event's title wrapped in its log's link is its log too, and isn't listed again as a link
+        if (run.title) out.push(of("note", run.title));
         // The links in the text: before the run that ends the line, an event's wrapped title aside
         const body = T.splitRun(text, read).text;
         for (const m of body.matchAll(/\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g)) {
@@ -197,20 +200,18 @@ export default class TaskMenu {
             if (!name || (run.title && name === run.title.target)) continue;
             out.push({ type: "text", link, name, mark: "" });
         }
-        out.push(...run.from.map((l) => of("from", l)));
         if (event) for (const l of out) if (l.type === "note") l.mark = "log";
         return out;
     }
 
-    // Links as entries: each resolved from `from`'s path. One to no note is dropped, but a deadline's day,
-    // which keeps its date to be made. With `now`, a forward date is where the task is now.
+    // Links as entries: each resolved from `from`'s path. One to no note is dropped, but a due date's day,
+    // which keeps its date to be made.
     /**
      * @param {LineLinkOf[]} links
      * @param {TFile} from
-     * @param {{ now?: boolean }} [options]
      * @returns {Stop[]}
      */
-    stopsOf(links, from, { now = false } = {}) {
+    stopsOf(links, from) {
         /** @type {Stop[]} */
         const out = [];
         for (const l of links) {
@@ -221,10 +222,10 @@ export default class TaskMenu {
             const stop = (/** @type {string} */ label, /** @type {string} */ kind) => ({ label, kind, file, line: null, link: file ? l.link : null, day: file ? null : period?.date ?? null });
             if (l.type === "note") out.push(stop(`⋯ ${name}`, l.mark === "log" ? "its log" : "its note"));
             else if (l.type === "home") out.push(l.mark === "🗃" ? stop(`🗃️ ${name}`, "area") : stop(`⭕ ${name}`, "project"));
-            else if (l.type === "due") out.push(stop(`🚩 ${name}`, "deadline"));
-            else if (l.type === "ahead") out.push(stop(name, now ? "now" : "sent to"));
-            else if (l.type === "from") out.push(stop(`↗ ${name}`, "sent from"));
-            else out.push(stop(name, "in the text"));
+            else if (l.type === "due") out.push(stop(`🚩 ${name}`, "due"));
+            else if (l.type === "ahead") out.push(stop(name, "scheduled"));
+            else if (l.type === "from") out.push(stop(`↗ ${name}`, "parent"));
+            else out.push(stop(name, "link"));
         }
         return out;
     }
@@ -304,7 +305,7 @@ export default class TaskMenu {
     }
 
     // Opens an entry, in this tab or (`split`) a split to the right: at the task's line, unfolded, when the
-    // note holds one; else as a click on its link would; a deadline's day with no note yet after asking, as
+    // note holds one; else as a click on its link would; a due date's day with no note yet after asking, as
     // Jump to date makes one. `from` is the note the menu ran in.
     /**
      * @param {Stop} stop
