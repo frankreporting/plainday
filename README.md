@@ -79,7 +79,7 @@ In the tree, 🗃️ marks an area and ⭕ a project; the folders' names are pla
 5. Run *Schedule* to move the task to another day: type `friday`.
 6. Run *Time report*: the project's note gets its totals, and the day's week, month and year theirs.
 
-Plainday sets no hotkeys. These are suggested (*Settings → Hotkeys*, search "Plainday"): *Toggle time entry* `⌘T` (in place of Obsidian's New tab), *Schedule* `⌘S`, *Due date* `⇧⌘D`, *Jump to date* `⌘J`, *Add project link* `⌥⌘P` and *Move to project* `⌥⌘M`.
+Plainday sets no hotkeys. These are suggested (*Settings → Hotkeys*, search "Plainday"): *Toggle time entry* `⌘T` (in place of Obsidian's New tab), *Schedule* `⌘S`, *Due date* `⇧⌘D`, *Jump to date* `⌘J`, *Task menu* `⌘Y`, *Add project link* `⌥⌘P` and *Move to project* `⌥⌘M`.
 
 ## Commands
 

@@ -927,9 +927,9 @@ Asks for a date (see *Typing a date*) and opens its note in the pane you're in; 
 - **A note that doesn't exist yet** is made after asking (`Create 9/20/26?`, a day in your date format, a week, month or year by its note's name), as every periodic note is (see *The periodic notes*): in the folder *Settings → Plainday → Folders → Periodic notes* gives it, with its alias, then that kind of note's template if it has anything in it. With the Daily notes plugin and Plainday, that's the Daily notes plugin's template for a day and Plainday's own weekly, monthly or yearly template (else *Weekly Note*, *Monthly Note* or *Yearly Note* in `Templates`); with Notebook Navigator, its own template for that calendar. With Templater on, a template runs through it, and its properties are combined with the alias; without Templater, its `{{title}}`, `{{date}}` and `{{time}}` are filled in, and one holding Templater code isn't used, with a notice. Tick **Don't ask again on this device** to skip the question from then on; while it's skipped, the prompt says so and offers **Ask again**. If a template moves the note somewhere other than its folder, a notice says so: make the two agree, or Plainday won't find the note next time.
 - It replaces the *Natural Language Date* command of the Jump-to-Date plugin, and needs no date plugin. If `⌘J` runs that command, move the hotkey to *Plainday: Jump to date*.
 
-### Task menu
+### Task menu (`⌘Y`)
 
-Lists everything the task on the cursor's line connects to, and opens the one you pick: Enter in the pane you're in, `⌘↵` in a split to the right. Typing narrows the list, by name or by kind. It has no hotkey until you give it one in *Settings → Hotkeys*.
+Lists everything the task on the cursor's line connects to, and opens the one you pick: Enter in the pane you're in, `⌘↵` in a split to the right. Typing narrows the list, by name or by kind. Plainday sets no hotkeys: give it `⌘Y` in *Settings → Hotkeys*, and *Open today's daily note* another key, such as `⇧⌘Y`, if it had that one.
 
 On the open line of a task sent from a log to 9/19, given a due date, worked on there and sent on to 9/21:
 
