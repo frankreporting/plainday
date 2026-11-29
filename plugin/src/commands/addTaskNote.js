@@ -718,9 +718,12 @@ export default class AddTaskNote {
             const pick = (/** @type {"move" | "leave" | null} */ c) => { choice = c; modal.close(); };
             const kind = note ? this.kindOf(note) : "Task";
             modal.titleEl.setText(title ?? `Move ${kind.toLowerCase()}?`);
-            const mark = modal.contentEl.createEl("p").createEl("mark", { cls: "plainday-task-name" });
-            mark.createEl("strong", { text: `${label ?? kind}:` });
-            mark.appendText(` ${name ?? note?.basename ?? ""}`);
+            // An empty label: the question names nothing
+            if (label !== "") {
+                const mark = modal.contentEl.createEl("p").createEl("mark", { cls: "plainday-task-name" });
+                mark.createEl("strong", { text: `${label ?? kind}:` });
+                mark.appendText(` ${name ?? note?.basename ?? ""}`);
+            }
             const said = words ?? (kind === "Area" ? "Its time, and its projects', stays their own."
                 : kind === "Project" ? "Its time stays its own. Inside another project, it counts toward that project's totals and takes its rate if it has none of its own."
                 : "Time entries will be reallocated accordingly.");

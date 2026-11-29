@@ -682,10 +682,10 @@ export default class TaskChange {
     /**
      * @param {Weighed} weighed
      * @param {TFile} home
-     * @param {{ leave?: TFile | null, name?: string | null, matched?: TFile | null, alt?: Weighed | null }} [options]
+     * @param {{ leave?: TFile | null, name?: string | null, matched?: TFile | null, alt?: Weighed | null, below?: boolean }} [options]
      * @returns {Promise<"move" | "leave" | null>}
      */
-    async ask(weighed, home, { leave = null, name = null, matched = null, alt = null } = {}) {
+    async ask(weighed, home, { leave = null, name = null, matched = null, alt = null, below = false } = {}) {
         if (!weighed.leaving.length && !weighed.parents.length && !leave) return "move";
         const parentsOf = (/** @type {Weighed | null} */ w) => (w?.parents ?? []).map((n) => n.basename).join(", ");
         const helper = plainday.AddTaskNote;
@@ -734,6 +734,9 @@ export default class TaskChange {
             return asking("Move subtask?", "Subtask of", parentsOf(weighed), [...words, ...stops]);
         }
         if (!step) return asking("Change project?", "Task", names, [`It will now link ${to}.`, ...stops]);
+        // Only a nested task's note moves, with the task above it: naming it would read as the task you're on
+        // (Brian, 2026-11-29), so the question names nothing
+        if (below) return asking("Move task?", "", "", [`Any subtasks and task notes will also move to ${to}.`, ...stops]);
         return asking(steps.length > 1 ? `Move ${steps.length} notes?` : `Move ${kind.toLowerCase()}?`, kind, names, [`${subject} will also move to ${to}.`, ...stops]);
     }
 
@@ -1144,7 +1147,9 @@ export default class TaskChange {
         }
         const alt = leave ? await this.weigh(found, leave, { adds }) : null;
         // Leave it isn't offered when it couldn't be done: a note of that name where it would go
-        const answer = await this.ask(weighed, home, { leave: alt?.clash ? null : leave, name, matched: leave, alt });
+        // No note that moves is the start's task's own: each is a nested task's, under one of its lines (OBS-194)
+        const below = !!found.own && weighed.moves.length > 0 && !weighed.moves.some((s) => /** @type {TFile[]} */ (found.own).includes(s.note));
+        const answer = await this.ask(weighed, home, { leave: alt?.clash ? null : leave, name, matched: leave, alt, below });
         if (!answer) {
             new Notice("Nothing changed");
             return { cancelled: true };

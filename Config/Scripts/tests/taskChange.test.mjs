@@ -1488,7 +1488,7 @@ scenario("a project change on a task takes its nested tasks' notes along, two de
     const text = "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[Pick a hero image|⋯]]\n\t\t- [ ] Crop it [[Crop it|⋯]]\n\t- [ ] Write the blurbs\n";
     const v = standIn({ notes: { ...base, [HERO]: taskNote(), [DEEP]: taskNote(), [D]: text }, open: D, at: 0, lag });
     await v.addProjectLink(NEW);
-    assert.deepEqual(asked(v), [["Move 2 notes?", "Notes: Pick a hero image, Crop it", "Their subtasks and task notes will also move to ⭕ New."]]);
+    assert.deepEqual(asked(v), [["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ New."]]);
     assert.equal(v.notes()[D], text.replace("[[Old|⭕]]", "[[New|⭕]]"));
     assert.ok(v.notes()["Projects/New/Pick a hero image.md"] && v.notes()["Projects/New/Crop it.md"] && !v.notes()[HERO] && !v.notes()[DEEP]);
     assert.deepEqual(v.problems(), []);
@@ -1582,7 +1582,7 @@ scenario("a nested line that links a note ties nothing above it: a task note it 
     const other = taskNote("- [ ] Unrelated\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n- [ ] Keep me\n");
     const v = standIn({ notes: { ...base, [HERO]: taskNote(), [OTHER]: other, [D]: "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n" }, open: D, at: 0, lag });
     await v.addProjectLink(NEW);
-    assert.deepEqual(asked(v), [["Move task?", "Task: Pick a hero image", "Any subtasks and task notes will also move to ⭕ New."]]);
+    assert.deepEqual(asked(v), [["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ New."]]);
     assert.equal(v.notes()[OTHER], other, "the other task note stays, as it is");
     assert.ok(v.notes()["Projects/New/Pick a hero image.md"]);
 });

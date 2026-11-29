@@ -611,7 +611,7 @@ for (const lag of [false, true]) {
         v.tick();
         go(D17, "Homepage build: category pages");
         await v.addProjectLink(CATALOG);
-        assert.deepEqual(asked(), [["Move task?", `Task: ${HERO}`, "Any subtasks and task notes will also move to ⭕ Kestrel Fall Catalog."]]);
+        assert.deepEqual(asked(), [["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ Kestrel Fall Catalog."]]);
         assert.equal(line(D17, "Homepage build: category pages"), "- [ ] Homepage build: category pages [[Kestrel Fall Catalog|⭕]]");
         const HERO_CAT = `Projects/Freelance/Kestrel Outfitters 2026/Kestrel Fall Catalog/${HERO}.md`;
         assert.ok(v.notes()[HERO_CAT] && !v.notes()[HERO_NOTE]);
