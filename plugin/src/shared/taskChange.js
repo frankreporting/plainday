@@ -734,9 +734,9 @@ export default class TaskChange {
             return asking("Move subtask?", "Subtask of", parentsOf(weighed), [...words, ...stops]);
         }
         if (!step) return asking("Change project?", "Task", names, [`It will now link ${to}.`, ...stops]);
-        // Only a nested task's note moves, with the task above it: naming it would read as the task you're on
-        // (Brian, 2026-11-29), so the question names nothing
-        if (below) return asking("Move task?", "", "", [`Any subtasks and task notes will also move to ${to}.`, ...stops]);
+        // Move task? names nothing (Brian, 2026-11-29): it says only what moves. That's one task note moving, or
+        // only the notes of tasks nested under the task the command ran on.
+        if (below || (steps.length === 1 && kind === "Task")) return asking("Move task?", "", "", [`Any subtasks and task notes will also move to ${to}.`, ...stops]);
         return asking(steps.length > 1 ? `Move ${steps.length} notes?` : `Move ${kind.toLowerCase()}?`, kind, names, [`${subject} will also move to ${to}.`, ...stops]);
     }
 

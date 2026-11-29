@@ -231,7 +231,7 @@ scenario("AddProjectLink on a task with a note: it asks once, then the note, eve
     const [q] = plain(v.asked);
     assert.equal(q.title, "Move task?");
     assert.deepEqual([q.note, q.from, q.to], ["Write copy", "Old", "New"]);
-    assert.deepEqual([q.label, q.name], ["Task", "Write copy"]);
+    assert.deepEqual([q.label, q.name], ["", ""], "Move task? names no note");
     assert.deepEqual(q.words, ["Any subtasks and task notes will also move to ⭕ New."]);
     assert.equal(q.lines, "9/11, 9/15, 9/17");
     const moved = "Projects/New/Write copy.md";
@@ -1520,7 +1520,7 @@ scenario("MoveToProject on a nested task's own note, into another project than i
     const D = day("2026-09-17");
     let v = standIn({ notes: { ...base, [HERO]: taskNote(), [D]: "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n\t\t- from the shoot\n\t- [ ] Write the blurbs\n" }, open: HERO, at: 0, lag });
     await v.moveToProject(NEW);
-    assert.deepEqual(asked(v), [["Move task?", "Task: Pick a hero image", "Any subtasks and task notes will also move to ⭕ New."]]);
+    assert.deepEqual(asked(v), [["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ New."]]);
     assert.equal(v.notes()[D], "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Write the blurbs\n- [ ] Pick a hero image [[New|⭕]] [[Pick a hero image|⋯]]\n\t- from the shoot\n");
     assert.ok(v.notes()["Projects/New/Pick a hero image.md"]);
     assert.deepEqual(v.problems(), []);

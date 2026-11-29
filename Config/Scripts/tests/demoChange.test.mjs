@@ -52,7 +52,7 @@ for (const lag of [false, true]) {
         const KES = "⭕ Kestrel Outfitters 2026";
         go(day("2026-09-11"), "Brochure copy: first draft");
         await v.addProjectLink(KESTREL);
-        assert.deepEqual(plain(v.asked).map(shown), [["Move task?", "Task: Write brochure copy", `Any subtasks and task notes will also move to ${KES}.`]]);
+        assert.deepEqual(plain(v.asked).map(shown), [["Move task?", ": ", `Any subtasks and task notes will also move to ${KES}.`]]);
         assert.deepEqual(plain(v.asked).map((q) => q.lines), ["9/11, 9/15, 9/16, 9/17"]);
         const moved = "Projects/Freelance/Kestrel Outfitters 2026/Write brochure copy.md";
         assert.ok(v.notes()[moved] && !v.notes()[BROCHURE]);
@@ -123,7 +123,7 @@ for (const lag of [false, true]) {
         go(day("2026-09-19"), "Homepage build");
         await v.addProjectLink(PINECREST);
         const [build] = plain(v.asked);
-        assert.deepEqual(shown(build), ["Move task?", "Task: Homepage build", "Any subtasks and task notes will also move to ⭕ Pinecrest Library Brochure."]);
+        assert.deepEqual(shown(build), ["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ Pinecrest Library Brochure."]);
         assert.equal(build.lines, "9/19");
         assert.ok(v.notes()["Projects/Freelance/Pinecrest Library Brochure/Homepage build.md"]);
         assert.equal(line(KESTREL, "Homepage build"), undefined);
@@ -638,7 +638,7 @@ for (const lag of [false, true]) {
         // 5. A change from the nested task's note, to another project than its task's: it's a task of its own
         v.open(HERO_CAT, 0);
         await v.moveToProject(KESTREL);
-        assert.deepEqual(asked(), [["Move task?", `Task: ${HERO}`, "Any subtasks and task notes will also move to ⭕ Kestrel Outfitters 2026."]]);
+        assert.deepEqual(asked(), [["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ Kestrel Outfitters 2026."]]);
         const top = at(D17, "Homepage build: category pages");
         assert.deepEqual(lines(D17).slice(top, top + 4), [
             "- [ ] Homepage build: category pages [[Kestrel Fall Catalog|⭕]]",
@@ -673,7 +673,7 @@ for (const lag of [false, true]) {
         assert.deepEqual(reported().filter((m) => !before.includes(m)), [said, said], "on both projects");
         v.open(BOOK_PINE, 0);
         await v.moveToProject(CATALOG);
-        assert.deepEqual(asked(), [["Move task?", `Task: ${BOOK}`, "Any subtasks and task notes will also move to ⭕ Kestrel Fall Catalog."]]);
+        assert.deepEqual(asked(), [["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ Kestrel Fall Catalog."]]);
         assert.ok(v.notes()[BOOK_NOTE] && !v.notes()[BOOK_PINE]);
         assert.deepEqual(lines(CATALOG).slice(shoot, shoot + 2), ["- [ ] Shoot day on the 24th", `\t- [ ] ${BOOK} [[2026-09-23|🚩 9/23]] [[${BOOK}|⋯]]`], "still nested");
         assert.deepEqual(reported(), before);
