@@ -401,8 +401,10 @@ const checked = (notes, ownNote = (text, from) => tr.ownNote(tr.lineLinks(tr.cla
     projectOf: () => null, resolve: (linkpath, from) => index.linkDest(linkpath.split("#")[0], from), ownNote,
 }));
 
-test("TaskIds.check reads top-level lines only: a nested line's ID isn't a task's, and a line under nothing but plain bullets isn't defined", () => {
-    assert.deepEqual(checked([{ path: DAY, kind: "day", text: "- [ ] Task\n\t- [ ] Sub ^abc123\n- [>] Other ^abc123\n\t- [ ] Sub ^abc123" }]), [], "twice in a note only counts for lines of the task");
+test("TaskIds.check reads top-level lines, and on a day a nested line ending in a task's ID (OBS-364); a line under nothing but plain bullets isn't defined", () => {
+    assert.deepEqual(checked([{ path: DAY, kind: "day", text: "- [ ] Task\n\t- [ ] Sub ^abc123\n- [>] Other ^abc123\n\t- [ ] Sub ^abc123" }]).map((v) => v.rule), ["open", "twice", "twice"], "on a day, a nested line ending in a task's ID is that task's line there");
+    assert.deepEqual(checked([{ path: KES, kind: "other", text: "- [ ] Task\n\t- [ ] Sub ^abc123\n- [>] Other ^abc123\n\t- [ ] Sub ^abc123" }]).filter((v) => v.rule !== "forward"), [], "in a note, only a nested line that was sent is");
+    assert.deepEqual(checked([{ path: DAY, kind: "day", text: "- [ ] Task\n\t- [ ] Sub ^abc123\n- [ ] Other\n\t- [ ] Sub ^abc123" }]), [], "a block ID of your own that was never sent is no task's");
     assert.deepEqual(checked([{ path: DAY, kind: "day", text: "- Plain\n\t- [ ] Task ^abc123\n\t- [>] Task ^abc123" }]), []);
 });
 

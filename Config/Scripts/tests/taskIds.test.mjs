@@ -168,10 +168,11 @@ test("gather: lines as they are now: open editors, and a note the caller names t
     assert.deepEqual(at(await t.gather("k3x9m2", [v.app.vault.getFileByPath(W)])), [`${KES}:5:>`, `${D8}:1:/`, `${W}:0: `]);
 });
 
-test("gather: top-level lines only; a nested line ending in the ID is a sub-task of the line it's under (OBS-193, rule 5)", async () => {
+test("gather: top-level lines, and on a day a nested line ending in the ID, marked `sub` (OBS-364)", async () => {
     const D9 = `${PLANNER}/days/2026-10-09.md`;
     const v = standIn({ notes: { ...LOOK, [D9]: "- [ ] Errands\n\t- [ ] Book the photographer ^k3x9m2\n- Plain\n\t- [ ] Under a plain bullet ^k3x9m2\n" } });
-    assert.deepEqual(at(await v.plainday.TaskIds.gather("k3x9m2")), [`${KES}:5:>`, `${D8}:0: `, `${D9}:3: `], "a checklist line under nothing but plain bullets is top-level");
+    assert.deepEqual(at(await v.plainday.TaskIds.gather("k3x9m2")), [`${KES}:5:>`, `${D8}:0: `, `${D9}:1: `, `${D9}:3: `], "a checklist line under nothing but plain bullets is top-level");
+    assert.deepEqual(Array.from(await v.plainday.TaskIds.gather("k3x9m2"), (l) => !!l.sub), [false, false, true, false]);
 });
 
 test("readNow: the open note's editor text, ahead of disk under lag", async () => {

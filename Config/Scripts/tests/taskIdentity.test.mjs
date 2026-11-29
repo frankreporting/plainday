@@ -161,18 +161,17 @@ scenario("Schedule on a task in a note sends it with its open sub-task (OBS-193,
     assert.equal(v.notes()[day("2026-09-18")].trim(), `- [ ] Mobile layout [[Kestrel|⭕]] [[Draft wireframes#^${id}|↗]] ^${id}\n\t- [ ] Nav first`);
 });
 
-scenario("a task's open line nested by hand under another task is that task's sub-task: Schedule on the task's [>] line writes a fresh copy, and the ID on the sub-task counts for nothing (OBS-193, OBS-196, rule 5)", async ({ lag }) => {
+scenario("a task's open line nested under another task on a day is its line there: Schedule on the task's [>] line sends a copy on, and the nested line stays under its task as [>], naming that day (OBS-364)", async ({ lag }) => {
     for (const time of ["", "\n\t\t- 10:00am - 10:30am"]) {
         const v = standIn({ notes: {
             [KES]: "---\ntags: [project]\n---\n",
             [day("2026-09-16")]: "- [>] Call the printer [[Kestrel|⭕]] ^abc123\n\t- 9:00am - 9:30am\n",
             [day("2026-09-18")]: `- [ ] Kestrel errands [[Kestrel|⭕]]\n\t- [ ] Call the printer ^abc123${time}\n`,
         }, open: day("2026-09-16"), at: 0, lag });
-        const before = v.notes()[day("2026-09-18")];
-        assert.equal(await v.schedule("2026-09-21"), "Schedule for", "no open line of the task: the nested one is Kestrel errands' sub-task");
-        assert.equal(v.notes()[day("2026-09-18")], before, "left as it is");
-        assert.equal(v.notes()[day("2026-09-21")].trim(), "- [ ] Call the printer [[Kestrel|⭕]] ^abc123", "a fresh copy is open, as before");
-        assert.deepEqual(v.check(), [], "the sub-task's ID isn't the task's: the report lists it as a mark on a sub-task");
+        assert.equal(await v.schedule("2026-09-21"), "Scheduled for Fri 9/18. Move it to", "it's open under Kestrel errands");
+        assert.equal(v.notes()[day("2026-09-18")], `- [ ] Kestrel errands [[Kestrel|⭕]]\n\t- [>] Call the printer [[2026-09-21#^abc123|9/21]] ^abc123${time}\n`, "it never leaves its task, and what's under it stays");
+        assert.equal(v.notes()[day("2026-09-21")].trim(), "- [ ] Call the printer [[Kestrel|⭕]] ^abc123", "a copy is open, made from the line Schedule ran on");
+        assert.deepEqual(v.check(), []);
     }
 });
 
@@ -279,7 +278,7 @@ scenario("back onto a day where it was worked on, with a line nested under it: t
     assert.deepEqual(v.check().map((x) => x.rule), ["forward"]);
 });
 
-scenario("a sub-task with an ID of its own goes with its task, even onto a day that has a line with that ID: its ID travels as text and counts for nothing (OBS-193, OBS-196, rule 5)", async ({ lag }) => {
+scenario("a task's line open under another task goes with that task when it's scheduled on, even onto a day that has a line with that ID; its own note's date isn't followed, and the checks list it (OBS-193, OBS-364)", async ({ lag }) => {
     const notes = {
         [KES]: "---\ntags: [project]\n---\n## To Do\n\n- [>] Book the photographer [[2026-09-18#^abc123|9/18]] ^abc123\n",
         [LOG]: "---\ntags: [log]\n---\n- [>] Send the notes [[2026-09-18#^def456|9/18]] ^def456\n",
@@ -289,14 +288,14 @@ scenario("a sub-task with an ID of its own goes with its task, even onto a day t
     // Moved from its day, and rescheduled from the project note (from the sub-task's line, OBS-254 sends it on its own)
     for (const [open, at] of [[day("2026-09-18"), 0], [KES, 5]]) {
         const v = standIn({ notes, open, at, lag });
-        // The checks read top-level lines: the sub-task isn't the task's line, so its forward date points where the task isn't
-        assert.deepEqual(v.check().map((x) => x.rule), ["forward"]);
+        // Open under another task on 9/18, it's there, as its log says (OBS-364)
+        assert.deepEqual(v.check().map((x) => x.rule), []);
         await v.schedule("2026-09-16");
         assert.equal(v.notes()[day("2026-09-18")].trim(), "", `${open} ${at}`);
         assert.equal(v.notes()[day("2026-09-16")], "- [>] Send the notes [[Kestrel|⭕]] [[2026-09-14 Review|⋯]] ^def456\n\t- 9:00am - 9:30am\n- [ ] Book the photographer [[Kestrel|⭕]] ^abc123\n\t- [ ] Send the notes [[Kestrel|⭕]] [[2026-09-14 Review|⋯]] ^def456\n", `${open} ${at}`);
         assert.equal(v.notes()[KES].split("\n")[5], "- [>] Book the photographer [[2026-09-16#^abc123|9/16]] ^abc123", `${open} ${at}`);
         assert.equal(v.notes()[LOG].split("\n")[3], "- [>] Send the notes [[2026-09-18#^def456|9/18]] ^def456", "the sub-task's own forward date isn't followed");
-        assert.deepEqual(v.check().map((x) => x.rule), ["forward"], `${open} ${at}`);
+        assert.deepEqual(v.check().map((x) => x.rule), ["forward", "twice"], `${open} ${at}`);
     }
 });
 
@@ -553,7 +552,7 @@ scenario("a sent line clicked back to [ ] and scheduled back onto a worked-on da
             [LOG]: "---\ntags: [log]\n---\n- [>] Send the notes [[2026-09-18#^def456|9/18]] ^def456\n",
             [day("2026-09-16")]: "- [>] Send the notes [[Kestrel|⭕]] [[2026-09-14 Review|⋯]] ^def456\n\t- 9:00am - 9:30am\n",
             [day("2026-09-18")]: "- [ ] Book the photographer [[Kestrel|⭕]] ^abc123\n\t- [ ] Send the notes [[Kestrel|⭕]] [[2026-09-14 Review|⋯]] ^def456\n",
-        }, "- [>] Send the notes [[Kestrel|⭕]] [[2026-09-14 Review|⋯]] ^def456\n\t- 9:00am - 9:30am\n- [ ] Book the photographer [[Kestrel|⭕]] ^abc123\n\t- [ ] Send the notes [[Kestrel|⭕]] [[2026-09-14 Review|⋯]] ^def456\n", ["forward"]],
+        }, "- [>] Send the notes [[Kestrel|⭕]] [[2026-09-14 Review|⋯]] ^def456\n\t- 9:00am - 9:30am\n- [ ] Book the photographer [[Kestrel|⭕]] ^abc123\n\t- [ ] Send the notes [[Kestrel|⭕]] [[2026-09-14 Review|⋯]] ^def456\n", ["forward", "twice"]],
     ];
     for (const [said, extra, after, rules] of cases) {
         const v = standIn({ notes: { [KES]: `---\ntags: [project]\n---\n## To Do\n\n${sent}\n`, [day("2026-09-18")]: "- [ ] Book the photographer [[Kestrel|⭕]] ^abc123\n", ...extra }, open: KES, at: 5, lag });
@@ -930,7 +929,7 @@ scenario("an event can't be scheduled, from its line or from under it: a [<] lin
     }
 });
 
-scenario("a line nested by hand on the destination day with the task's ID is a sub-task there: the task's line goes in as usual, and the ID on the sub-task counts for nothing (OBS-193, OBS-196, rule 5)", async ({ lag }) => {
+scenario("a line nested by hand on the destination day with the task's ID, while the task is open elsewhere: the task's line goes in as usual, and the checks list the two open lines (OBS-193, OBS-364)", async ({ lag }) => {
     const v = standIn({ notes: {
         [KES]: "---\ntags: [project]\n---\n## To Do\n\n- [>] Book the photographer [[2026-09-16#^abc123|9/16]] ^abc123\n",
         [day("2026-09-16")]: "- [ ] Book the photographer [[Kestrel|⭕]] ^abc123\n",
@@ -941,7 +940,7 @@ scenario("a line nested by hand on the destination day with the task's ID is a s
     assert.equal(v.notes()[day("2026-09-18")], "- [ ] Errands\n\t- [ ] Book the photographer [[Kestrel|⭕]] ^abc123\n- [ ] Book the photographer [[Kestrel|⭕]] ^abc123\n");
     assert.equal(v.notes()[KES].split("\n")[5], "- [>] Book the photographer [[2026-09-18#^abc123|9/18]] ^abc123");
     assert.equal(v.notices.at(-1), "Moved to 9/18");
-    assert.deepEqual(v.check(), []);
+    assert.deepEqual(v.check().map((x) => x.rule), ["open", "twice"]);
 });
 
 scenario("the time report reads the notes as they are now: run right after a reschedule from the open project note, it finds no Problem", async ({ lag }) => {
