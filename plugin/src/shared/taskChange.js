@@ -346,13 +346,16 @@ export default class TaskChange {
             const taskId = on.size === 1 ? taskIds.get(/** @type {string} */ ([...on][0])) : null;
             /** @type {Set<ChangeLine>} */
             const joins = new Set();
+            // A note holds one line of a task: never a second, beside one with the ID or another line that would take it
+            const held = new Set(mine.filter((l) => T.idOf(l.seen)?.toLowerCase() === taskId?.toLowerCase()).map((l) => l.file.path));
             for (const l of taskId ? mine : []) {
-                if (T.idOf(l.seen) || plainday.TimeReport.eventKind(l.seen) !== null) continue;
+                if (T.idOf(l.seen) || held.has(l.file.path) || plainday.TimeReport.eventKind(l.seen) !== null) continue;
+                // One ⋯, to a task note
                 const notes = this.linked(l.seen, l.file.path);
-                let tasky = notes.length > 0;
-                for (const n of notes) tasky &&= await this.isTaskNote(n, memo);
-                if (tasky) joins.add(l);
+                if (notes.length === 1 && await this.isTaskNote(notes[0], memo)) joins.add(l);
             }
+            const all = [...joins];
+            for (const l of all) if (all.some((o) => o !== l && o.file.path === l.file.path)) joins.delete(l);
             return Object.assign(found, { taskId, joins });
         };
         if (!family) return settle();

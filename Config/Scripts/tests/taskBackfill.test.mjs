@@ -318,6 +318,33 @@ for (const [kind, other] of [["a log", "Projects/Work/Acme/›logs/2026-09-10 Ki
     });
 }
 
+test("going forward, a note holds one line of the task: a second line there, or two that would take the ID, get none", async () => {
+    const notes = {
+        [ACME]: project(), [BRIEF]: taskNote("Acme"),
+        [day("2026-09-11")]: "- [>] Draft the brief [[2026-09-12#^db0r1f|9/12]] [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f\n",
+        [day("2026-09-12")]: "- [ ] Draft the brief [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f\n- [ ] Draft the brief: call the printer [[Acme|⭕]] [[Draft the brief|⋯]]\n",
+        [day("2026-09-14")]: "- [x] Draft the brief: outline [[Acme|⭕]] [[Draft the brief|⋯]]\n- [x] Draft the brief: notes [[Acme|⭕]] [[Draft the brief|⋯]]\n",
+    };
+    const v = standIn({ today: "2026-09-20", notes });
+    v.open(day("2026-09-12"), 0);
+    await v.dueDate("2026-09-19");
+    for (const [d, text] of [["2026-09-12", "call the printer"], ["2026-09-14", "outline"], ["2026-09-14", "notes"]]) assert.ok(!idOf(lineOf(v, day(d), text)), `${d}: ${text}`);
+    assert.deepEqual(v.check(), []);
+});
+
+test("lines that link two different task notes with ⋯ are left alone and listed: they may be two tasks", async () => {
+    const v = standIn({ today: "2026-09-20", notes: {
+        [ACME]: project(), [note("Alpha")]: taskNote("Acme", ""), [note("Beta")]: taskNote("Acme", ""),
+        [day("2026-09-10")]: "- [x] Alpha [[Acme|⭕]] [[Alpha|⋯]]\n",
+        [day("2026-09-11")]: "- [x] Beta [[Acme|⭕]] [[Beta|⋯]]\n",
+        [day("2026-09-12")]: "- [x] Alpha and Beta call [[Acme|⭕]] [[Alpha|⋯]] [[Beta|⋯]]\n",
+        [day("2026-09-14")]: "- [ ] Beta [[Acme|⭕]] [[Beta|⋯]]\n",
+    } });
+    const dry = await run(v);
+    assert.deepEqual(plain(dry.left.map((x) => x.reason)), ["its lines link two different notes with ⋯"]);
+    assert.deepEqual(plain({ tasks: dry.tasks, removed: dry.removed }), { tasks: [], removed: [] });
+});
+
 test("with no task ID among its lines, a command adds none", async () => {
     const v = standIn({ today: "2026-09-20", notes: {
         [ACME]: project(), [BRIEF]: taskNote("Acme"),

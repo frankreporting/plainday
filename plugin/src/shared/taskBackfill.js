@@ -1,4 +1,4 @@
-import { moment } from "obsidian";
+import { moment, Notice } from "obsidian";
 import { app, plainday } from "../host.js";
 
 /** @import { TFile } from "obsidian" */
@@ -59,10 +59,16 @@ export default class TaskBackfill {
      * @returns {Promise<Backfill>}
      */
     async run({ write = false } = {}) {
-        const found = await this.find();
-        if (!write) return { ...found, ...(await this.reading(found)) };
-        const { failed, missed } = await this.write(found);
-        return { ...found, failed, missed, again: await this.find() };
+        // It reads every note, which takes a while in a large vault: say so meanwhile
+        const busy = new Notice(write ? "Backfilling task IDs…" : "Reading the vault for the task ID backfill…", 0);
+        try {
+            const found = await this.find();
+            if (!write) return { ...found, ...(await this.reading(found)) };
+            const { failed, missed } = await this.write(found);
+            return { ...found, failed, missed, again: await this.find() };
+        } finally {
+            busy?.hide?.();
+        }
     }
 
     // What a run would change, read without writing anything (Backfill, without the report's reading)
@@ -152,6 +158,8 @@ export default class TaskBackfill {
             if (byId && T.idOf(l.seen)) continue;
             for (const n of this.dotted(l)) if (!(await plainday.TaskChange.isTaskNote(n, memo))) return leave("lines joined by a ⋯ to a note that isn't a task note");
         }
+        // One task note at most: lines that link two notes with ⋯ may be two tasks
+        if (new Set(lines.flatMap((l) => this.dotted(l).map((n) => n.path))).size > 1) return leave("its lines link two different notes with ⋯");
         const id = ids[0] ?? this.newId(taken);
         taken.add(id.toLowerCase());
         /** @type {Map<ChangeLine, { box: string, forward: string | null }>} */
