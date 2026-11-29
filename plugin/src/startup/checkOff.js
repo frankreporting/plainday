@@ -73,15 +73,19 @@ export default class CheckOff {
     // Startup script (OBS-232): a task sent out of a note has two lines, the source line left as [>] in the note
     // it was sent from and its open line on a day (or a week, month or year). A tick on either line checks off
     // both, where they are, and a click on a [>] box asks what you meant, since a click alone would leave the task
-    // open twice. Nothing moves: marking a task done says nothing about when it was done (Brian, 11/8).
+    // open twice. Nothing moves, since marking a task done says nothing about when it was done (Brian, 11/8), with
+    // one exception: finishing a day's [>] line says it ended that day (OBS-353, Brian, 11/28).
     //   - Ticking the open line: the source line is finished too. An earlier day's [>] line stays [>], so only
     //     one day shows the task done. Unticking puts the source back to [>]. Canceling ([-]) works the same way.
-    //   - Ticking the source line, or setting a day's [>] line done: the open line is finished where it is.
-    //     Unticking the source puts it back to [>] and opens the done line again where it is.
+    //   - Ticking the source line, or setting a week's, month's or year's [>] line done: the open line is finished
+    //     where it is. Unticking the source puts it back to [>] and opens the done line again where it is.
+    //   - Setting a day's [>] line done or canceled: the task comes back onto that line, as Schedule brings it back,
+    //     and is finished there; its later days lose their line, or keep a [>] line with their time (finishHere).
     //   - A [>] box about to become [ ] or [/] (a click, ⌘⏎, Task Status's picker, typing over the mark) asks
-    //     first, with the box held at [>]: Do nothing, Cancel it or Mark done. On a [>] line of a task that's
-    //     finished, Do nothing or Reopen today. Scheduling stays Schedule's (OBS-249). The rest of the same edit
-    //     (other lines ⌘⏎ or the picker changed) goes ahead, and each [>] line held is asked about in turn.
+    //     first, with the box held at [>]: Do nothing, Cancel it or Mark done, on a day saying that it comes off
+    //     the later days. On a [>] line of a task that's finished, Do nothing or Reopen today. Scheduling stays
+    //     Schedule's (OBS-249). The rest of the same edit (other lines ⌘⏎ or the picker changed) goes ahead, and
+    //     each [>] line held is asked about in turn.
     //   - A [>] box becoming [x] or [-] is Mark done (or a cancel) at once.
     // Changing the other line says nothing: only a move (Reopen today) or a write it couldn't make has a notice.
     // Only your own edits in the editor count: a change from outside it (Sync, a script writing through the
@@ -343,14 +347,34 @@ export default class CheckOff {
     }
 
     // Where `text` is among `ls` (a note's lines): at `line` still, or found by its ID when lines above it came or
-    // went; -1 once it's changed
+    // went, a nested line (a subtask's day [>] line, OBS-353) by its whole text; -1 once it's changed
     /** @param {string[]} ls @param {number} line @param {string} text @returns {number} */
     static lineIn(ls, line, text) {
         const same = (/** @type {number} */ i) => ls[i]?.replace(/\r$/, "") === text;
         if (same(line)) return line;
         const id = plainday.TaskIds.constructor.idOf(text);
-        const at = id ? plainday.Schedule.constructor.taskLine(ls, id) : -1;
-        return at !== -1 && same(at) ? at : -1;
+        if (!id) return -1;
+        const at = plainday.Schedule.constructor.taskLine(ls, id);
+        return at !== -1 && same(at) ? at : ls.findIndex((_, i) => same(i));
+    }
+
+    // `line`, a task's line, with 🆓 as a word of its own or without, as `free` says (TimeReport.freeLine): a task
+    // finished on an earlier day keeps that day's time billing as it did (OBS-353)
+    /** @param {string} line @param {boolean} free @returns {string} */
+    static withFree(line, free) {
+        const tr = plainday.TimeReport, T = plainday.TaskIds.constructor;
+        if (tr.freeLine(line).free === free) return line;
+        const id = T.idOf(line);
+        let { text, items } = T.splitRun(line);
+        if (free) items = ["🆓", ...items];
+        else {
+            items = items.filter((i) => !/^🆓/u.test(i));
+            // Its indent and the links in its text as they are
+            const lead = text.match(/^\s*/)[0];
+            const words = text.slice(lead.length).split(/(\[\[[^\]]*\]\])/).map((part, k) => (k % 2 ? part : part.replace(tr.constructor.FREE_WORDS, "$1"))).join("");
+            text = lead + words.replace(/ {2,}/g, " ").replace(/\s+$/, "");
+        }
+        return [text, ...items].join(" ") + (id ? ` ^${id}` : "");
     }
 
     // Today's date, YYYY-MM-DD
@@ -422,8 +446,8 @@ export default class CheckOff {
         await this.settled(file);
         const text = (await tasks.readNow(file)).split("\n").map((l) => l.replace(/\r$/, ""));
         if (text[line] !== after) {
-            const at = S.constructor.taskLine(text, id);
-            if (at === -1 || text[at] !== after) return;
+            const at = C.lineIn(text, line, after);
+            if (at === -1) return;
             line = at;
         }
         if (!this.actsOn(file, (n) => text[n], line)) return;
@@ -431,13 +455,16 @@ export default class CheckOff {
         if (!T.isTask(lines)) return;
         const { open } = S.whereIs(lines);
         if (tasks.kindOf(file) !== "other") {
-            // A [>] line on a day set to done or canceled (Task Status's picker, typing): Mark done, or a cancel,
-            // at once, while the task is open on another line. The line goes back to [>] first, as a click leaves
-            // it, with its time, and the open line is finished where it is.
+            // A [>] line on a periodic note set to done or canceled (Task Status's picker, typing): Mark done, or a
+            // cancel, at once, while the task is open on another line. The line goes back to [>] first, as a click
+            // leaves it, with its time. On a day the task is then finished there (finishHere, OBS-353); on a week, a
+            // month or a year, its open line is finished where it is.
             if (was === ">") {
                 if (!C.isDone(now) || !open) return;
                 await this.setBox(file, line, after, ">");
-                return this.complete(id, await this.linesOf(id, after, file), now);
+                const back = after.replace(/\[(.)\]/, "[>]"), fresh = await this.linesOf(id, back, file);
+                if (S.isDailyNote(file)) return this.finishHere(file, line, back, id, fresh, now);
+                return this.complete(id, fresh, now);
             }
             // The open line ticked, canceled or unticked: its source lines follow
             if (C.isOpen(was) && C.isDone(now)) return this.followSources(file, id, lines, now);
@@ -515,8 +542,8 @@ export default class CheckOff {
     }
 
     // Mark done (`mark` "x"), or a cancel ("-"): the task's open line is finished where it is, and its source
-    // lines with it, their forward date naming that line's day. Nothing moves: to finish it on another day,
-    // Schedule it there first (Brian, 11/8). True when it was open.
+    // lines with it, their forward date naming that line's day. Nothing moves (Brian, 11/8), except from a day's
+    // [>] line (finishHere). True when it was open.
     /** @param {string} id @param {TaskLine[]} lines @param {string} [mark] @returns {Promise<boolean>} */
     async complete(id, lines, mark = "x") {
         const S = plainday.Schedule;
@@ -525,6 +552,140 @@ export default class CheckOff {
         await this.setBox(open.file, open.line, open.text, mark);
         if (sources.length) await S.followForward(id, S.destinationOf(open.file), sources, { mark });
         return true;
+    }
+
+    // Mark done (`mark` "x") or a cancel ("-") on a day's [>] line, line `line` of `file` (its text `text`), while
+    // the task is open elsewhere: it ended that day, so that line becomes its last (OBS-353). The task comes back
+    // onto it, as Schedule brings a task back onto a day it left (Schedule.moveTask), and is finished there: the
+    // later day loses its line, or keeps a [>] line with its time, and its sent lines in notes are finished with
+    // their forward date naming this day. A subtask's day [>] line, under its task, is finished there (finishSub).
+    // True when it was finished.
+    /**
+     * @param {TFile} file
+     * @param {number} line
+     * @param {string} text
+     * @param {string} id
+     * @param {TaskLine[]} lines
+     * @param {string} mark
+     * @returns {Promise<boolean>}
+     */
+    async finishHere(file, line, text, id, lines, mark) {
+        const S = plainday.Schedule;
+        const dest = S.destinationOf(file);
+        const { open, sources } = S.whereIs(lines);
+        if (!open) { new Notice("This task is already finished, so nothing changed"); return false; }
+        const mine = lines.find((l) => l.file.path === file.path && l.line === line) ?? lines.find((l) => l.file.path === file.path && l.text === text);
+        if (mine?.sub) return this.finishSub(file, mine.line, text, id, lines, mark);
+        // Its time here bills as it did, whatever the later line says (withFree)
+        const free = plainday.TimeReport.freeLine(text).free;
+        const moved = await S.moveTask({ id, lines, dest });
+        if (!moved.ok) { new Notice(moved.notice); return false; }
+        // Its line here, open again now, finished
+        await S.rewrite(file, (t) => {
+            const ls = t.split("\n"), at = S.constructor.taskLine(ls, id, " /");
+            if (at === -1) return t;
+            const cr = ls[at].endsWith("\r") ? "\r" : "";
+            ls[at] = CheckOff.withFree(ls[at].replace(/\r$/, "").replace(/\[(.)\]/, `[${mark}]`), free) + cr;
+            return ls.join("\n");
+        });
+        plainday.TaskIds.touched(file);
+        if (sources.length) await S.followForward(id, dest, sources, { mark });
+        return true;
+    }
+
+    // finishHere for a subtask's day [>] line (OBS-254), line `line` of `file`, nested under its task. Its open line
+    // leaves its day as Schedule moves a line (leaveBehind: time stays there as a [>] line, which names this day),
+    // and this line becomes the finished one, under its task, its date gone (finishedSub), the open nested tasks
+    // that came with it one level under it. Then the later day, then its line in its task's note, finished and
+    // naming this day; a day's [>] line naming the later day, when that day lost the task's line, names this day
+    // (OBS-354). This day first, so a write that fails can't lose the task.
+    /**
+     * @param {TFile} file
+     * @param {number} line
+     * @param {string} text
+     * @param {string} id
+     * @param {TaskLine[]} lines
+     * @param {string} mark
+     * @returns {Promise<boolean>}
+     */
+    async finishSub(file, line, text, id, lines, mark) {
+        const tasks = plainday.TaskIds, T = tasks.constructor, S = plainday.Schedule, Sc = S.constructor;
+        const dest = S.destinationOf(file);
+        const { open, sources, kept } = S.whereIs(lines);
+        const started = await S.started(lines);
+        const forward = T.forwardLink(dest.linktext(), dest.label, id);
+        const taken = (/** @type {string} */ t) => {
+            const ls = t.split("\n"), at = Sc.taskLine(ls, id, " /");
+            return at === -1 ? null : { at, before: ls, ...Sc.leaveBehind(ls, at, { daily: S.isDailyNote(open.file), started, forward }) };
+        };
+        const plan = taken(await tasks.readNow(open.file));
+        if (!plan) { new Notice("The task's line changed before it could be finished, so nothing was written"); return false; }
+        let wrote = false;
+        await S.rewrite(file, (t) => {
+            const ls = t.split("\n"), at = CheckOff.lineIn(ls, line, text);
+            if (at === -1) return t;
+            const cr = ls[at].endsWith("\r") ? "\r" : "", indent = text.match(/^\s*/)[0];
+            const { end } = Sc.nest(ls, at);
+            ls[at] = CheckOff.finishedSub(plan.outgoing[0], text, mark) + cr;
+            ls.splice(end + 1, 0, ...plan.outgoing.slice(1).map((c) => indent + c + cr));
+            wrote = true;
+            return ls.join("\n");
+        });
+        if (!wrote) { new Notice("The line changed before it could be finished, so nothing was written"); return false; }
+        tasks.touched(file);
+        // Only while the task's lines there are as they were read: a step added meanwhile isn't lost
+        const nest = (/** @type {{ at: number, end: number, before: string[] }} */ p) => p.before.slice(p.at, p.end + 1).join("\n");
+        let changed = false;
+        try {
+            await S.rewrite(open.file, (t) => {
+                const p = taken(t);
+                if (!p || nest(p) !== nest(plan)) { changed = true; return t; }
+                return p.lines.join("\n");
+            });
+            tasks.touched(open.file);
+            if (changed) new Notice(`The task changed while it was finished: it's done on ${S.labelOf(file)} now, so take it out of ${S.labelOf(open.file)} by hand`);
+            else if (S.isDailyNote(open.file)) await plainday.RefoldDailyNotes?.onLeave?.(open.file);
+            if (sources.length) await S.followForward(id, dest, sources, { mark });
+            if (!changed && plan.moved === "moved") await S.followDay(id, dest, open.file, kept.filter((l) => !(l.file.path === file.path && l.line === line)));
+        } catch (err) {
+            console.error(err);
+            new Notice(`It's done on ${S.labelOf(file)}, but ${S.labelOf(open.file)} or its note couldn't be written — check console`);
+        }
+        return true;
+    }
+
+    // A subtask's day [>] line (`old`) as it's finished under its task (OBS-353): `mark` in its box, and the text,
+    // 🚩 and ⋯ of `moving`, its open line coming back (its ⋯ stays when that line has none, as Schedule.keepLinks
+    // keeps it), but no ⭕, 🗃️, ↗, 🆓 or forward date, which a nested line never carries; its ID last
+    /** @param {string} moving @param {string} old @param {string} mark @returns {string} */
+    static finishedSub(moving, old, mark) {
+        const T = plainday.TaskIds.constructor, S = plainday.Schedule.constructor;
+        const head = old.match(/^(\s*[-*+]\s+)\[.\]/)?.[1] ?? "\t- ";
+        const merged = S.keepLinks(moving.trimStart(), old.trimStart());
+        const { text, items } = T.splitRun(merged);
+        const kept = items.filter((i) => !/\|\s*(?:⭕|🗃|↗)/u.test(i) && !T.FORWARD.test(i) && !/^(?:ℹ|🆓)/u.test(i));
+        const id = T.idOf(merged) ?? T.idOf(old);
+        return [text.replace(/^\s*[-*+]\s+\[.\]/, `${head}[${mark}]`), ...kept].join(" ") + (id ? ` ^${id}` : "");
+    }
+
+    // The latest day after `file` (a daily note) with time logged under one of the task's lines (`lines`, gather's),
+    // as Schedule reads time (Schedule.nest), or null. Only its lines at the top of their nest: time under a nested
+    // line counts for nothing (OBS-254). A weekly, monthly or yearly note has no day, so it's passed by.
+    /** @param {TFile} file @param {TaskLine[]} lines @returns {Promise<TFile | null>} */
+    async timeAfter(file, lines) {
+        const S = plainday.Schedule, fmt = S.dailyOpts().format;
+        const dateOf = (/** @type {TFile} */ f) => /** @type {MomentFn} */ (moment)(f.basename, fmt, true).format("YYYY-MM-DD");
+        const from = dateOf(file);
+        let /** @type {TFile | null} */ late = null, lateDate = "";
+        for (const l of lines) {
+            if (l.sub || l.file.path === file.path || !S.isDailyNote(l.file)) continue;
+            const d = dateOf(l.file);
+            if (d <= from || d <= lateDate) continue;
+            const ls = (await plainday.TaskIds.readNow(l.file)).split("\n");
+            if ((ls[l.line] ?? "").replace(/\r$/, "") !== l.text) continue;
+            if (S.constructor.nest(ls, l.line).time) { late = l.file; lateDate = d; }
+        }
+        return late;
     }
 
     // ---------------------------------------------------------------- a click on a [>] box
@@ -569,9 +730,8 @@ export default class CheckOff {
         // The line, found again by its ID when something above it moved it (a question before this one)
         const lineNow = async () => {
             const ls = (await tasks.readNow(file)).split("\n").map((l) => l.replace(/\r$/, ""));
-            if (ls[line] === text) return text;
-            const at = S.constructor.taskLine(ls, T.idOf(text));
-            if (at !== -1 && ls[at] === text) { line = at; return text; }
+            const at = CheckOff.lineIn(ls, line, text);
+            if (at !== -1) { line = at; return text; }
             return ls[line];
         };
         if (await lineNow() !== text) {
@@ -581,12 +741,18 @@ export default class CheckOff {
         const id = T.idOf(text);
         const lines = await this.linesOf(id, text, file);
         const at = this.where(lines);
-        const name = S.nameOf(text);
         const finished = (/** @type {TaskLine} */ l) => (l.task === "-" ? "canceled" : "completed");
         // Only whether you meant done or canceled: moving a task is Schedule's (Brian, 11/8). A finished task
         // reopens on today, never on a past day that later days have moved on from.
+        // On a day's [>] line, finishing it there takes it off the later days (OBS-353): the question says so, and
+        // warns when time is logged on it after this day, highlighting Do nothing then
+        const day = S.isDailyNote(file);
         let spec;
-        if (at.kind === "open") {
+        if (at.kind === "open" && day) {
+            const late = await this.timeAfter(file, lines);
+            const words = `${late ? `Time is logged on it as late as ${S.labelOf(late)}. ` : ""}Marking it canceled or done here will also unschedule it from future dates. What would you like to do?`;
+            spec = { title: `This task is scheduled for ${S.labelOf(at.line.file)}.`, words, buttons: ["Do nothing", "Cancel it", "Mark done"], cta: late ? "Do nothing" : "Mark done" };
+        } else if (at.kind === "open") {
             spec = { title: `This task is scheduled for ${S.labelOf(at.line.file)}. What would you like to do?`, buttons: ["Do nothing", "Cancel it", "Mark done"], cta: "Mark done" };
         } else if (at.kind === "done") {
             spec = { title: `This task was ${finished(at.line)} on ${S.labelOf(at.line.file)}. What would you like to do?`, buttons: ["Do nothing", "Reopen today"], cta: "Do nothing" };
@@ -595,7 +761,7 @@ export default class CheckOff {
             await this.setBox(file, line, text, want);
             return;
         }
-        const choice = await this.choose({ ...spec, name });
+        const choice = await this.choose(spec);
         if (!choice || choice === "Do nothing") return;
         // A line that changed while the question was up, or a task that moved or was finished meanwhile, gets
         // nothing written
@@ -603,8 +769,10 @@ export default class CheckOff {
         const fresh = await this.linesOf(id, text, file);
         const now = this.where(fresh);
         if (now.kind !== at.kind || now.line.file.path !== at.line.file.path) { new Notice("The task changed while the question was open, so nothing was written"); return; }
-        if (choice === "Mark done") return this.complete(id, fresh, "x");
-        if (choice === "Cancel it") return this.complete(id, fresh, "-");
+        if (choice === "Mark done" || choice === "Cancel it") {
+            const mark = choice === "Mark done" ? "x" : "-";
+            return day ? this.finishHere(file, line, text, id, fresh, mark) : this.complete(id, fresh, mark);
+        }
         if (choice === "Reopen today") {
             // As Schedule moves a finished task to today: its line there opens, and the day it was done keeps a
             // [>] line with any time logged under it
@@ -625,14 +793,14 @@ export default class CheckOff {
         plainday.TaskIds.touched(file);
     }
 
-    // The question: `title`, the task's name highlighted, `words` under it when there are any, and `buttons`
-    // left to right, `cta` highlighted and focused. Enter takes the focused button (the highlighted one unless you tabbed away).
-    // Resolves to the button's text, or null for Esc.
+    // The question: `title`, `words` under it when there are any, and `buttons` left to right, `cta` highlighted
+    // and focused. No line naming the task: you just clicked it (Brian, OBS-353). Enter takes the focused button
+    // (the highlighted one unless you tabbed away). Resolves to the button's text, or null for Esc.
     /**
-     * @param {{ title: string, name: string, words?: string | null, buttons: string[], cta: string }} spec
+     * @param {{ title: string, words?: string | null, buttons: string[], cta: string }} spec
      * @returns {Promise<string | null>}
      */
-    choose({ title, name, words = null, buttons, cta }) {
+    choose({ title, words = null, buttons, cta }) {
         return new Promise((resolve) => {
             let /** @type {string | null} */ choice = null, /** @type {ButtonComponent | null} */ focus = null, typed = false;
             /** @type {{ button: ButtonComponent, label: string }[]} */
@@ -651,9 +819,6 @@ export default class CheckOff {
             })(app);
             const pick = (/** @type {string} */ c) => { choice = c; modal.close(); };
             modal.titleEl.setText(title);
-            const mark = modal.contentEl.createEl("p").createEl("mark", { cls: "plainday-task-name" });
-            mark.createEl("strong", { text: "Task:" });
-            mark.appendText(` ${name}`);
             if (words) modal.contentEl.createEl("p", { text: words });
             const row = modal.contentEl.createDiv({ cls: "modal-button-container" });
             for (const b of buttons) {

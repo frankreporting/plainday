@@ -267,10 +267,16 @@ export default class TaskIds {
     // it sent through the parent's note. A nested [>] checklist line ending in a forward date and an ID; the
     // caller knows the note is a daily note. It's one of its subtask's lines: the search by ID finds it, its
     // forward date names the day the subtask went to from there, as a task's [>] line on a day does (OBS-354), and
-    // nothing else on it counts (it never carries a ⭕, 🗃️ or ↗).
+    // nothing else on it counts (it never carries a ⭕, 🗃️ or ↗). Finished there (CheckOff's Mark done or Cancel it
+    // on it, OBS-353), it's done or canceled with no forward date, and still one of its lines: a nested done or
+    // canceled checklist line ending in an ID, which Schedule sets back to [>] when the subtask is scheduled again.
     /** @param {string[]} lines @param {number} i @param {NameReader} [read] @returns {boolean} */
     static isDayLine(lines, i, read) {
-        return (lines[i] ?? "").match(TaskIds.CHECKBOX)?.[1] === ">" && TaskIds.isNestedSent(lines, i, read);
+        const text = (lines[i] ?? "").replace(/\r$/, "");
+        const box = text.match(TaskIds.CHECKBOX)?.[1];
+        if (box === ">") return TaskIds.isNestedSent(lines, i, read);
+        if (box === undefined || !"xX-".includes(box) || !/^\s/.test(text) || !TaskIds.idOf(text) || TaskIds.isEvent(text)) return false;
+        return !TaskIds.isTop(lines, i);
     }
 
     // A nested task Schedule sent on its own (OBS-254): a nested checklist line ending in a forward date and an ID,
