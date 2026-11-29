@@ -637,9 +637,9 @@ export default class CheckOff {
             const ls = t.split("\n"), at = CheckOff.lineIn(ls, line, text);
             if (at === -1) return t;
             const cr = ls[at].endsWith("\r") ? "\r" : "", indent = text.match(/^\s*/)[0];
-            const { end } = Sc.nest(ls, at);
             ls[at] = CheckOff.finishedSub(plan.outgoing[0], text, mark) + cr;
-            ls.splice(end + 1, 0, ...plan.outgoing.slice(1).map((c) => indent + c + cr));
+            // A nested task forwarded with it from here comes back to its own line (Schedule.putUnder, OBS-264)
+            Sc.putUnder(ls, at, plan.outgoing.slice(1), indent, cr);
             wrote = true;
             return ls.join("\n");
         });

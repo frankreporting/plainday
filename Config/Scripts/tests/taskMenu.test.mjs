@@ -144,7 +144,7 @@ test("with no open or done line left, the sent line's forward date says where it
 
 test("lines with no ID list their own links: a task with its note, its nested task, an event, and a line with nothing (test plan 7)", async () => {
     const v = standIn({ notes: { ...NOTES, [day("2026-09-18")]: "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]\n" } });
-    const renew = ["⋯ Renew car registration (its note)", "🗃️ Household (area)", "🚩 Wed 9/30 (due)"];
+    const renew = ["⋯ Renew car registration (note)", "🗃️ Household (area)", "🚩 Wed 9/30 (due)"];
     assert.deepEqual(await menu(v, day("2026-09-17"), 7), renew, "9/18's line shares the ⋯ but no ID, so it isn't listed");
     assert.deepEqual(await menu(v, day("2026-09-17"), 8), renew, "the nested task has nothing of its own: its task's");
     const pin = ["⭕ Pinecrest Library Brochure (project)", "🗃️ Freelance (area)"];
@@ -167,7 +167,7 @@ test("a nested line's own links come first, then those of the lines it's under, 
     assert.deepEqual(await menu(v, day("2026-09-17"), 6), [
         "🚩 Thu 9/24 (due)",
         "Rafe Oakes (link)",
-        "⋯ Renew car registration (its note)",
+        "⋯ Renew car registration (note)",
         "⭕ Kestrel Outfitters 2026 (project)",
         "🗃️ Freelance (area)",
     ]);
@@ -180,7 +180,7 @@ test("a nested task sent on its own (OBS-254): its forward date first on its day
     assert.equal(d17[4], `\t- [>] Pick a hero image for each category [[2026-09-19#^${id}|9/19]] ^${id}`);
     assert.deepEqual(await menu(v, day("2026-09-17"), 4), [
         "Sat 9/19 (scheduled)",
-        "⋯ Homepage build - category pages (its note)",
+        "⋯ Homepage build - category pages (note)",
         "⭕ Kestrel Outfitters 2026 (project)",
         "🗃️ Freelance (area)",
     ]);

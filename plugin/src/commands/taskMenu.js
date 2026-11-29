@@ -222,7 +222,7 @@ export default class TaskMenu {
             if (!file && !(l.type === "due" && period?.unit === "day")) continue;
             const name = file ? this.nameOf(file) : this.dayName(/** @type {string} */ (period?.date));
             const stop = (/** @type {string} */ label, /** @type {string} */ kind) => ({ label, kind, file, line: null, link: file ? l.link : null, day: file ? null : period?.date ?? null });
-            if (l.type === "note") out.push(stop(`⋯ ${name}`, l.mark === "log" ? "its log" : "its note"));
+            if (l.type === "note") out.push(stop(`⋯ ${name}`, l.mark === "log" ? "log" : "note"));
             else if (l.type === "home" && l.mark === "🗃") out.push(stop(`🗃️ ${name}`, "area"));
             else if (l.type === "home") {
                 out.push(stop(`⭕ ${name}`, "project"));

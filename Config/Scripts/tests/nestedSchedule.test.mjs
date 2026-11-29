@@ -233,13 +233,9 @@ scenario("from a project note or a task note, the line stays under its task as [
     assert.deepEqual(v.check(), []);
 });
 
-scenario("two deep, the whole task moves as before; time under a nested task stays on its day under the day [>] line (test plan 17, 18)", async ({ lag }) => {
+scenario("time under a nested task stays on its day under the day [>] line (test plan 18; two deep is twoDeep.test.mjs, OBS-264)", async ({ lag }) => {
     const D = day("2026-09-15");
-    let v = standIn({ notes: { ...NOTES, [D]: "- [ ] Shoot prep [[Kestrel Outfitters 2026|⭕]]\n\t- [ ] Lights\n\t\t- [ ] Rent the stands\n" }, open: D, at: 2, lag });
-    await v.schedule("2026-09-18");
-    assert.equal(v.notes()[D].trim(), "");
-    assert.equal(v.notes()[day("2026-09-18")].trim(), "- [ ] Shoot prep [[Kestrel Outfitters 2026|⭕]]\n\t- [ ] Lights\n\t\t- [ ] Rent the stands");
-    v = standIn({ notes: { ...NOTES, [D]: "- [ ] Shoot prep [[Kestrel Outfitters 2026|⭕]]\n\t- [ ] Lights\n\t\t- 9:00am - 9:30am\n" }, open: D, at: 1, lag });
+    const v = standIn({ notes: { ...NOTES, [D]: "- [ ] Shoot prep [[Kestrel Outfitters 2026|⭕]]\n\t- [ ] Lights\n\t\t- 9:00am - 9:30am\n" }, open: D, at: 1, lag });
     await v.schedule("2026-09-18");
     const d15 = lines(v, D);
     const id = idOf(d15[1]);
