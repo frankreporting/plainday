@@ -208,7 +208,9 @@ export default class DueDate {
         /** @type {Map<string, ChangeLine[]>} */
         const byFile = new Map();
         for (const l of found.lines) {
-            if (!l.task || tr.eventKind(l.seen) || (l.file.path === start.file.path && l.at === start.at)) continue;
+            // The line you're on has its 🚩 already, and is written again only to take the task's ID (OBS-188)
+            const here = l.file.path === start.file.path && l.at === start.at;
+            if (!l.task || tr.eventKind(l.seen) || (here && change.joined(l.seen, l, found) === l.seen)) continue;
             if (!byFile.has(l.file.path)) byFile.set(l.file.path, []);
             byFile.get(l.file.path).push(l);
         }
@@ -216,7 +218,8 @@ export default class DueDate {
         for (const list of byFile.values()) {
             const { file } = list[0];
             try {
-                const done = await change.rewrite(file, list, (text) => this.placed(text, dueLink));
+                // Each line takes the task's ID if it has none, so a line joined to it only by ⋯ carries it from now on
+                const done = await change.rewrite(file, list, (text, l) => change.joined(this.placed(text, dueLink), l, found));
                 missed.push(...done.missed);
             } catch (e) {
                 console.error(`DueDate: couldn't write ${file.path}`, e);

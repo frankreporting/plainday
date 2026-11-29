@@ -70,6 +70,7 @@ export const TYPED = [
     "plugin/src/shared/refoldDailyNotes.js",
     "plugin/src/shared/settings.js",
     "plugin/src/shared/snapshotDailyNotes.js",
+    "plugin/src/shared/taskBackfill.js",
     "plugin/src/shared/taskChange.js",
     "plugin/src/shared/taskIds.js",
     "plugin/src/startup/checkOff.js",

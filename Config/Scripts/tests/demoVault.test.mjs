@@ -211,10 +211,11 @@ test("demo vault: every convention the manual describes shows up at least once",
     assert.ok(entries.some((e) => !e.free && e.note), "entry with a note");
     // A sub-task has no time of its own (OBS-181 rule 5): every entry sits right under its task or event
     assert.ok(!entries.some((e) => e.context.length > 1 && /^\[.\]/.test(e.context[1].body)), "no time under a sub-task");
-    // One task note threads entries on two days through its ⋯ link, which ends the line, after the ⭕ for the note's project (OBS-90)
+    // One task note threads entries on two days through its ⋯ link, which ends the line's links, after the ⭕ for the note's
+    // project (OBS-90), its task's ID last (OBS-188)
     const threaded = new Map();
     for (const e of entries) {
-        const chain = e.context[0].body.match(/\|⭕\]\] \[\[([^\]|]+)\|⋯\]\]$/);
+        const chain = e.context[0].body.match(/\|⭕\]\] \[\[([^\]|]+)\|⋯\]\](?: \^[A-Za-z0-9-]+)?$/);
         if (chain) threaded.set(chain[1], new Set([...(threaded.get(chain[1]) ?? []), e.date]));
     }
     assert.ok([...threaded.values()].some((d) => d.size >= 2), "task with entries across two days through its task note");

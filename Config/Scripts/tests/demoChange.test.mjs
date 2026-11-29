@@ -56,14 +56,14 @@ for (const lag of [false, true]) {
         assert.deepEqual(plain(v.asked).map((q) => q.lines), ["9/11, 9/15, 9/16, 9/17"]);
         const moved = "Projects/Freelance/Kestrel Outfitters 2026/Write brochure copy.md";
         assert.ok(v.notes()[moved] && !v.notes()[BROCHURE]);
-        assert.match(line(day("2026-09-11"), "first draft"), /\[\[Kestrel Outfitters 2026\|⭕\]\] \[\[Write brochure copy\|⋯\]\]$/);
-        assert.match(line(day("2026-09-15"), "revisions"), /\[\[Kestrel Outfitters 2026\|⭕\]\] \[\[Write brochure copy\|⋯\]\]$/);
+        assert.match(line(day("2026-09-11"), "first draft"), /\[\[Kestrel Outfitters 2026\|⭕\]\] \[\[Write brochure copy\|⋯\]\] \^hzt03c$/);
+        assert.match(line(day("2026-09-15"), "revisions"), /\[\[Kestrel Outfitters 2026\|⭕\]\] \[\[Write brochure copy\|⋯\]\] \^hzt03c$/);
         assert.equal(line(day("2026-09-17"), "Send final copy"), "- [ ] Send final copy to Rafe [[Kestrel Outfitters 2026|⭕]] [[Write brochure copy#^p7d2qe|↗]] ^p7d2qe");
         // A subtask finished from its source line (OBS-232) moves with it too
         assert.equal(line(day("2026-09-16"), "Revisions from Rafe"), "- [x] Revisions from Rafe [[Kestrel Outfitters 2026|⭕]] [[Write brochure copy#^r3v1sn|↗]] ^r3v1sn");
         assert.ok(v.notes()["Projects/Freelance/Pinecrest Library Brochure/›logs/2026-09-02 Brochure kickoff.md"], "a log that names the note only in its text stays");
         assert.equal(line(PINECREST, "Write brochure copy"), undefined);
-        assert.equal(line(KESTREL, "Write brochure copy"), "- [x] Write brochure copy [[Write brochure copy|⋯]]");
+        assert.equal(line(KESTREL, "Write brochure copy"), "- [x] Write brochure copy [[2026-09-15#^hzt03c|9/15]] [[Write brochure copy|⋯]] ^hzt03c");
         assert.ok(at(KESTREL, "Write brochure copy") > at(KESTREL, "Category page templates"), "at the end of its To Do");
         assert.deepEqual(v.problems(), []);
 
@@ -247,7 +247,7 @@ for (const lag of [false, true]) {
         assert.equal(line(day("2026-09-15"), "Draft homepage wireframes"), "- [x] Draft homepage wireframes [[2026-09-25|🚩 9/25]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|⋯]] ^w2h5nf");
         assert.deepEqual(v.placed(), { line: v.lineOf(day("2026-09-15"), "Draft homepage wireframes"), ch: mid }, "the cursor on the same words");
         assert.equal(line(day("2026-09-14"), "Draft homepage wireframes"), "- [>] Draft homepage wireframes [[2026-09-25|🚩 9/25]] [[2026-09-15#^w2h5nf|9/15]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|⋯]] ^w2h5nf", "its forward date stays between the 🚩 and the ⭕");
-        assert.equal(line(KESTREL, "Draft homepage wireframes"), "- [x] Draft homepage wireframes [[2026-09-25|🚩 9/25]] [[Draft homepage wireframes|⋯]]", "before its ⋯");
+        assert.equal(line(KESTREL, "Draft homepage wireframes"), "- [x] Draft homepage wireframes [[2026-09-25|🚩 9/25]] [[2026-09-15#^w2h5nf|9/15]] [[Draft homepage wireframes|⋯]] ^w2h5nf", "before its forward date");
         assert.equal(v.notes()[WIREFRAMES], start[WIREFRAMES].replace("due: 2026-09-18", "due: 2026-09-25"), "its due, and nothing else in the note");
         assert.equal(line(REVIEW, "Mobile layout for"), "- [x] Mobile layout for [[Draft homepage wireframes]]");
         assert.deepEqual(changed(), [KESTREL, WIREFRAMES, day("2026-09-14"), day("2026-09-15")].sort());
@@ -260,7 +260,7 @@ for (const lag of [false, true]) {
         }
         assert.equal(due(WIREFRAMES), "2026-09-26");
 
-        // A task found by its note alone: none of its lines has an ID
+        // A task whose lines were joined by its note alone until the backfill (OBS-188)
         await run(PINECREST, "Write brochure copy", "2026-09-23");
         for (const [p, text] of [[PINECREST, "Write brochure copy"], [day("2026-09-11"), "Brochure copy: first draft"], [day("2026-09-15"), "Brochure copy: revisions"]]) {
             assert.deepEqual(flags(p, text), ["[[2026-09-23|🚩 9/23]]"], p);
@@ -439,8 +439,8 @@ for (const lag of [false, true]) {
         assert.ok(v.notes()[BROCHURE]);
         assert.equal(line(BROCHURE, "Send final copy"), undefined);
         assert.ok(line(BROCHURE, "First draft") && line(BROCHURE, "Revisions from Rafe"));
-        assert.match(line(day("2026-09-11"), "Brochure copy: first draft"), /\[\[Pinecrest Library Brochure\|⭕\]\] \[\[Write brochure copy\|⋯\]\]$/);
-        assert.match(line(day("2026-09-15"), "Brochure copy"), /\[\[Pinecrest Library Brochure\|⭕\]\] \[\[Write brochure copy\|⋯\]\]$/);
+        assert.match(line(day("2026-09-11"), "Brochure copy: first draft"), /\[\[Pinecrest Library Brochure\|⭕\]\] \[\[Write brochure copy\|⋯\]\] \^hzt03c$/);
+        assert.match(line(day("2026-09-15"), "Brochure copy"), /\[\[Pinecrest Library Brochure\|⭕\]\] \[\[Write brochure copy\|⋯\]\] \^hzt03c$/);
         assert.ok(!v.notices.some((n) => /went to|now link/.test(n)), "the question said it all: no notice after");
         assert.deepEqual(v.problems(), []);
 

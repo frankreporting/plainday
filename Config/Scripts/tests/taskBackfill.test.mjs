@@ -1,0 +1,321 @@
+// Tests for plugin/src/shared/taskBackfill.js (OBS-188), the one-time backfill of task IDs: the real scripts on a
+// stand-in vault (today is 9/20). Each kind of change, each case it leaves alone, what it never writes, the dry
+// run's reading of the report, a second run, the commands that give a line the task's ID from now on, and the
+// demo's own notes. Every name, note and date here is invented. Run from the vault root:
+//   node --test "Config/Scripts/tests/*.test.mjs"
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { standIn, PLANNER } from "./standInVault.mjs";
+
+const day = (d) => `${PLANNER}/days/${d}.md`;
+const ACME = "Projects/Work/Acme/Acme.md", BOLT = "Projects/Work/Bolt/Bolt.md", HOME = "Projects/Home/Home.md";
+const project = (todo = []) => `---\ntags: [project]\n---\n## To Do\n\n${todo.map((l) => `${l}\n`).join("")}`;
+const taskNote = (parent, body = "What it's for.\n", due = "") => `---\ntags:\n- task\nparent: "[[${parent}]]"\ndue: ${due}\n---\n${body}`;
+const note = (name, folder = "Projects/Work/Acme") => `${folder}/${name}.md`;
+const lineOf = (v, p, text) => v.notes()[p].split("\n").find((l) => l.includes(text));
+const idOf = (line) => line.match(/\^([a-z0-9]+)$/)?.[1] ?? null;
+const run = (v, write = false) => v.plainday.TaskBackfill.run({ write });
+// A value made in the vault's own context, as one of this file's (its arrays have another Array)
+const plain = (x) => JSON.parse(JSON.stringify(x));
+// What a run found, as the dry run lists it: each task's lines (note, line, before and after), each note removed
+// with its other links, each task left alone with why, and the count of day lines it can't tie
+const listed = (r) => plain({
+    tasks: r.tasks.map((t) => t.map((f) => ({ path: f.l.file.path, line: f.l.at + 1, before: f.before, after: f.after }))),
+    removed: r.removed.map((x) => ({ note: x.note.path, links: x.links })),
+    left: r.left.map((x) => ({ reason: x.reason, lines: x.lines.map((l) => `${l.path}:${l.line}`) })),
+    unjoined: r.unjoined,
+});
+const nothing = { tasks: [], removed: [], left: [], unjoined: 0 };
+
+test("lines joined only by ⋯ get one new ID; the earlier day becomes [>] naming the next, and the To Do line [>] naming where the task is", async () => {
+    const v = standIn({ today: "2026-09-20", notes: {
+        [ACME]: project(["- [ ] Draft the brief [[Draft the brief|⋯]]"]),
+        [note("Draft the brief")]: taskNote("Acme"),
+        [day("2026-09-14")]: "- [x] Draft the brief [[Acme|⭕]] [[Draft the brief|⋯]]\n\t- 9:00am - 10:00am\n",
+        [day("2026-09-16")]: "- [/] Draft the brief: second pass [[Acme|⭕]] [[Draft the brief|⋯]]\n",
+    } });
+    const dry = await run(v);
+    assert.equal(dry.tasks.length, 1);
+    let id = idOf(dry.tasks[0][0].after);
+    assert.match(id, /^[a-z0-9]{6}$/);
+    assert.deepEqual(listed(dry).tasks[0].map((x) => x.after).sort(), [
+        `- [/] Draft the brief: second pass [[Acme|⭕]] [[Draft the brief|⋯]] ^${id}`,
+        `- [>] Draft the brief [[2026-09-16#^${id}|9/16]] [[Acme|⭕]] [[Draft the brief|⋯]] ^${id}`,
+        `- [>] Draft the brief [[2026-09-16#^${id}|9/16]] [[Draft the brief|⋯]] ^${id}`,
+    ].sort());
+    assert.deepEqual(plain({ hours: dry.hours, problems: dry.problems }), { hours: [], problems: [] }, "no hours move, and no new Problem");
+    assert.equal(v.notes()[ACME], project([`- [ ] Draft the brief [[Draft the brief|⋯]]`]), "a dry run writes nothing");
+
+    const done = await run(v, true);
+    assert.deepEqual(listed(done.again), nothing, "a second run finds nothing");
+    // The write draws its own ID
+    id = idOf(lineOf(v, day("2026-09-16"), "Draft the brief"));
+    assert.equal(v.notes()[day("2026-09-14")], `- [>] Draft the brief [[2026-09-16#^${id}|9/16]] [[Acme|⭕]] [[Draft the brief|⋯]] ^${id}\n\t- 9:00am - 10:00am\n`, "its time stays");
+    assert.equal(lineOf(v, ACME, "Draft the brief"), `- [>] Draft the brief [[2026-09-16#^${id}|9/16]] [[Draft the brief|⋯]] ^${id}`);
+    assert.deepEqual(v.problems(), []);
+    assert.deepEqual([...v.left].sort(), [day("2026-09-14"), day("2026-09-16")], "each daily note written has its fold snapshot refreshed");
+});
+
+test("a task with an ID on its days: its ⋯-only To Do line takes the ID and the last day's canceled box, with that day's date", async () => {
+    const days = {
+        [day("2026-09-14")]: "- [>] Order samples [[2026-09-15#^os4k2m|9/15]] [[Acme|⭕]] [[Order samples|⋯]] ^os4k2m\n\t- 1:00pm - 2:00pm\n",
+        [day("2026-09-15")]: "- [-] Order samples [[Acme|⭕]] [[Order samples|⋯]] ^os4k2m\n",
+    };
+    const v = standIn({ today: "2026-09-20", notes: { [ACME]: project(["- [ ] Order samples [[Order samples|⋯]]"]), [note("Order samples")]: taskNote("Acme"), ...days } });
+    const done = await run(v, true);
+    assert.deepEqual(listed(done).tasks, [[{ path: ACME, line: 6, before: "- [ ] Order samples [[Order samples|⋯]]", after: "- [-] Order samples [[2026-09-15#^os4k2m|9/15]] [[Order samples|⋯]] ^os4k2m" }]]);
+    for (const [p, text] of Object.entries(days)) assert.equal(v.notes()[p], text, "the days are as Schedule left them");
+    assert.deepEqual(listed(done.again), nothing);
+    assert.deepEqual(v.problems(), []);
+});
+
+test("a task joined by its ID: a day's [>] line with no date gets the next day's; one with no later line is listed; a [>] line with no ID or ⋯ is only counted", async () => {
+    const v = standIn({ today: "2026-09-20", notes: {
+        [ACME]: project(["- [>] Book the venue [[2026-09-10#^bv5w8q|9/10]] ^bv5w8q"]),
+        [day("2026-09-10")]: "- [>] Call the printer [[Acme|⭕]] ^cp1x4z\n\t- 9:00am - 9:30am\n- [>] Book the venue [[Acme|⭕]] ^bv5w8q\n- [>] Water the plants\n",
+        [day("2026-09-12")]: "- [x] Call the printer [[Acme|⭕]] ^cp1x4z\n",
+    } });
+    const dry = await run(v);
+    assert.deepEqual(listed(dry), {
+        tasks: [[{ path: day("2026-09-10"), line: 1, before: "- [>] Call the printer [[Acme|⭕]] ^cp1x4z", after: "- [>] Call the printer [[2026-09-12#^cp1x4z|9/12]] [[Acme|⭕]] ^cp1x4z" }]],
+        removed: [],
+        left: [{ reason: "a day's [>] line with no later line of its task", lines: [`${ACME}:6`, `${day("2026-09-10")}:3`] }],
+        unjoined: 1,
+    });
+    const done = await run(v, true);
+    assert.deepEqual(listed(done.again).tasks, []);
+    assert.equal(lineOf(v, day("2026-09-10"), "Book the venue"), "- [>] Book the venue [[Acme|⭕]] ^bv5w8q", "left as it was");
+});
+
+test("left alone and listed: two IDs, a last line that's [>], two lines in one note, notes that start on the same day, two notes outside the periodic notes, no periodic line, an older breadcrumb", async () => {
+    const notes = {
+        [ACME]: project([
+            "- [>] [[2026-09-17|9/17]] Send the invoice [[Send the invoice|⋯]]",
+            "- [>] [[2026-09-18|9/18]] Call the bank",
+            "- [ ] Paint the sign [[Paint the sign|⋯]]",
+            "- [ ] Rent the hall [[Rent the hall|⋯]]",
+        ]),
+        [HOME]: project(["- [ ] Paint the sign [[Paint the sign|⋯]]", "- [ ] Rent the hall [[Rent the hall|⋯]]"]),
+        [day("2026-09-13")]: "- [ ] Plan the picnic [[Home|⭕]] [[Plan the picnic|⋯]]\n",
+        [`${PLANNER}/weeks/2026w38.md`]: "- [ ] Plan the picnic [[Home|⭕]] [[Plan the picnic|⋯]]\n",
+        [day("2026-09-14")]: "- [ ] Pack the van [[Acme|⭕]] [[Pack the van|⋯]] ^pv1aaa\n- [x] Fix the gate [[Home|⭕]] [[Fix the gate|⋯]]\n- [x] Sort the mail [[Home|⭕]] [[Sort the mail|⋯]]\n- [ ] Sort the mail [[Home|⭕]] [[Sort the mail|⋯]]\n- [ ] Paint the sign [[Home|⭕]] [[Paint the sign|⋯]]\n",
+        [day("2026-09-15")]: "- [ ] Pack the van [[Acme|⭕]] [[Pack the van|⋯]] ^pv2bbb\n",
+        [day("2026-09-16")]: "- [>] Fix the gate [[Home|⭕]] [[Fix the gate|⋯]]\n",
+        [day("2026-09-17")]: "- [ ] Send the invoice [[Acme|⭕]] [[Send the invoice|⋯]]\n",
+    };
+    for (const name of ["Send the invoice", "Paint the sign", "Rent the hall", "Plan the picnic", "Pack the van", "Fix the gate", "Sort the mail"]) notes[note(name)] = taskNote("Acme");
+    const v = standIn({ today: "2026-09-20", notes });
+    const dry = await run(v);
+    const why = {};
+    for (const x of listed(dry).left) why[x.reason] = [...(why[x.reason] ?? []), ...x.lines].sort();
+    for (const k of Object.keys(why)) why[k].sort();
+    const want = {
+        "an older breadcrumb, its date in front": [`${ACME}:6`, `${ACME}:7`, `${day("2026-09-17")}:1`].sort(),
+        "two task IDs among its lines": [`${day("2026-09-14")}:1`, `${day("2026-09-15")}:1`],
+        "its last line is [>], so nothing says where it went": [`${day("2026-09-14")}:2`, `${day("2026-09-16")}:1`],
+        "two of its lines in one note": [`${day("2026-09-14")}:3`, `${day("2026-09-14")}:4`],
+        "two of its lines in notes that start on the same day": [`${PLANNER}/weeks/2026w38.md:1`, `${day("2026-09-13")}:1`],
+        "lines in two notes outside the periodic notes": [`${ACME}:8`, `${HOME}:6`, `${day("2026-09-14")}:5`].sort(),
+        "no line in a daily, weekly, monthly or yearly note": [`${ACME}:9`, `${HOME}:7`],
+    };
+    for (const k of Object.keys(want)) want[k].sort();
+    assert.deepEqual(why, want);
+    assert.equal(dry.left.length, 8, "the older breadcrumb with nothing joined to it is listed on its own");
+    assert.deepEqual(dry.left.find((x) => x.lines[0].text.includes("Call the bank")).reason, "an older breadcrumb, its date in front");
+    const before = v.notes();
+    const done = await run(v, true);
+    assert.deepEqual(plain(done.tasks), []);
+    assert.deepEqual(v.notes(), before, "nothing is written");
+});
+
+test("never written: an event line, a nested line and a line in Archive whose ⋯ links the same note, and a task on one line gets no ID", async () => {
+    const archived = "Archive/Old/Old.md";
+    const v = standIn({ today: "2026-09-20", notes: {
+        [ACME]: project(),
+        [note("Plan the launch")]: taskNote("Acme"),
+        [note("Water the fern")]: taskNote("Acme"),
+        [archived]: project(["- [ ] Plan the launch [[Plan the launch|⋯]]"]),
+        [day("2026-09-14")]: "- [<] 10:00am\tLaunch call [[Plan the launch|⋯]]\n- [x] Plan the launch [[Acme|⭕]] [[Plan the launch|⋯]]\n\t- [ ] Plan the launch: the venue [[Plan the launch|⋯]]\n",
+        [day("2026-09-16")]: "- [/] Plan the launch [[Acme|⭕]] [[Plan the launch|⋯]]\n- [ ] Water the fern [[Acme|⭕]] [[Water the fern|⋯]]\n",
+    } });
+    const done = await run(v, true);
+    assert.equal(done.tasks.length, 1);
+    const id = idOf(lineOf(v, day("2026-09-16"), "Plan the launch"));
+    assert.equal(v.notes()[day("2026-09-14")], `- [<] 10:00am\tLaunch call [[Plan the launch|⋯]]\n- [>] Plan the launch [[2026-09-16#^${id}|9/16]] [[Acme|⭕]] [[Plan the launch|⋯]] ^${id}\n\t- [ ] Plan the launch: the venue [[Plan the launch|⋯]]\n`);
+    assert.equal(v.notes()[archived], project(["- [ ] Plan the launch [[Plan the launch|⋯]]"]));
+    assert.equal(lineOf(v, day("2026-09-16"), "Water the fern"), "- [ ] Water the fern [[Acme|⭕]] [[Water the fern|⋯]]");
+    assert.deepEqual(listed(done.again), nothing);
+});
+
+test("a task note with nothing below its properties loses the ⋯ on its task's lines and goes to the trash, another note's link to it listed first; one with notes, or a due its 🚩 doesn't match, stays", async () => {
+    const empty = (due) => `---\ntags:\n- task\nparent: "[[Acme]]"\ndue: ${due}\n---\n\n## Notes\n\n`;
+    const v = standIn({ today: "2026-09-20", notes: {
+        [ACME]: project(),
+        [note("Prep slides")]: empty("2026-09-18"),
+        [note("Book flights")]: empty("2026-09-25"),
+        [note("Pick a printer")]: taskNote("Acme", "Ask for three quotes.\n"),
+        "Inbox/Reading list.md": "- [[Prep slides]] has the outline\n",
+        [day("2026-09-14")]: [
+            "- [>] Prep slides [[2026-09-18|🚩 9/18]] [[2026-09-15#^ps0t1a|9/15]] [[Acme|⭕]] [[Prep slides|⋯]] ^ps0t1a",
+            "- [>] Book flights [[2026-09-18|🚩 9/18]] [[2026-09-15#^bf0t1a|9/15]] [[Acme|⭕]] [[Book flights|⋯]] ^bf0t1a",
+            "- [>] Pick a printer [[2026-09-15#^pp0t1a|9/15]] [[Acme|⭕]] [[Pick a printer|⋯]] ^pp0t1a",
+            "",
+        ].join("\n"),
+        [day("2026-09-15")]: [
+            "- [x] Prep slides [[2026-09-18|🚩 9/18]] [[Acme|⭕]] [[Prep slides|⋯]] ^ps0t1a",
+            "- [x] Book flights [[2026-09-18|🚩 9/18]] [[Acme|⭕]] [[Book flights|⋯]] ^bf0t1a",
+            "- [x] Pick a printer [[Acme|⭕]] [[Pick a printer|⋯]] ^pp0t1a",
+            "",
+        ].join("\n"),
+    } });
+    const dry = await run(v);
+    assert.deepEqual(listed(dry).removed, [{ note: note("Prep slides"), links: ["Inbox/Reading list.md"] }]);
+    assert.deepEqual(listed(dry).tasks[0].map((x) => x.after), [
+        "- [>] Prep slides [[2026-09-18|🚩 9/18]] [[2026-09-15#^ps0t1a|9/15]] [[Acme|⭕]] ^ps0t1a",
+        "- [x] Prep slides [[2026-09-18|🚩 9/18]] [[Acme|⭕]] ^ps0t1a",
+    ]);
+    assert.equal(dry.tasks.length, 1, "the other two tasks change nothing");
+    const done = await run(v, true);
+    assert.deepEqual(plain(v.trashed), [note("Prep slides")]);
+    assert.ok(v.notes()[note("Book flights")] && v.notes()[note("Pick a printer")]);
+    assert.equal(lineOf(v, day("2026-09-15"), "Book flights"), "- [x] Book flights [[2026-09-18|🚩 9/18]] [[Acme|⭕]] [[Book flights|⋯]] ^bf0t1a");
+    assert.deepEqual(listed(done.again), nothing);
+});
+
+test("the dry run reads the report as it would be: time that would move, and a Problem joining the lines would show", async () => {
+    const v = standIn({ today: "2026-09-20", notes: {
+        [ACME]: project(), [BOLT]: project(),
+        // Filed in Bolt while its lines name Acme: their time counts nowhere until the note goes
+        [note("Fix the logo", "Projects/Work/Bolt")]: `---\ntags:\n- task\nparent: "[[Bolt]]"\n---\n`,
+        "Inbox/Review the contract.md": `---\ntags:\n- task\n---\nClause 4 first.\n`,
+        [day("2026-09-14")]: "- [>] Fix the logo [[2026-09-15#^fl0g0a|9/15]] [[Acme|⭕]] [[Fix the logo|⋯]] ^fl0g0a\n\t- 9:00am - 10:00am\n- [x] Review the contract [[Acme|⭕]] [[Review the contract|⋯]]\n\t- 1:00pm - 2:00pm\n",
+        [day("2026-09-15")]: "- [/] Fix the logo [[Acme|⭕]] [[Fix the logo|⋯]] ^fl0g0a\n- [/] Review the contract [[Bolt|⭕]] [[Review the contract|⋯]]\n",
+    } });
+    const dry = await run(v);
+    assert.deepEqual(plain(dry.hours.map((h) => [h.project, h.minutes])).sort(), [[ACME, 60], ["nowhere", -60]]);
+    assert.deepEqual(plain(dry.problems.map((p) => `${p.rule} ${p.path}:${p.line}`)).sort(), [`project ${day("2026-09-14")}:3`, `project ${day("2026-09-15")}:2`]);
+});
+
+// ---------------------------------------------------------------- going forward: the commands give a line the ID
+
+const BRIEF = note("Draft the brief");
+const forward = (extra = {}) => ({
+    [ACME]: project(["- [>] Draft the brief [[2026-09-15#^db0r1f|9/15]] [[Draft the brief|⋯]] ^db0r1f"]),
+    [BOLT]: project(),
+    [BRIEF]: taskNote("Acme"),
+    [day("2026-09-12")]: "- [x] Draft the brief: outline [[Acme|⭕]] [[Draft the brief|⋯]]\n",
+    [day("2026-09-14")]: "- [>] Draft the brief [[2026-09-15#^db0r1f|9/15]] [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f\n",
+    [day("2026-09-15")]: "- [ ] Draft the brief [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f\n",
+    ...extra,
+});
+
+for (const lag of [false, true]) {
+    const as = lag ? " (the cache a command behind)" : "";
+    test(`DueDate gives a line joined only by ⋯ the task's ID with its 🚩, and the line you're on too when it has none${as}`, async () => {
+        const v = standIn({ today: "2026-09-20", lag, notes: forward() });
+        v.open(day("2026-09-15"), 0);
+        await v.dueDate("2026-09-19");
+        assert.equal(lineOf(v, day("2026-09-12"), "outline"), "- [x] Draft the brief: outline [[2026-09-19|🚩 9/19]] [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f");
+        v.open(day("2026-09-12"), 0);
+        const w = standIn({ today: "2026-09-20", lag, notes: forward() });
+        w.open(day("2026-09-12"), 0);
+        await w.dueDate("2026-09-21");
+        assert.equal(lineOf(w, day("2026-09-12"), "outline"), "- [x] Draft the brief: outline [[2026-09-21|🚩 9/21]] [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f");
+        assert.equal(lineOf(w, day("2026-09-15"), "Draft the brief"), "- [ ] Draft the brief [[2026-09-21|🚩 9/21]] [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f");
+    });
+
+    test(`AddProjectLink and MoveToProject give a day's line joined only by ⋯ the task's ID with its new ⭕${as}`, async () => {
+        const v = standIn({ today: "2026-09-20", lag, notes: forward() });
+        v.open(day("2026-09-15"), 0);
+        await v.addProjectLink(BOLT);
+        assert.equal(lineOf(v, day("2026-09-12"), "outline"), "- [x] Draft the brief: outline [[Bolt|⭕]] [[Draft the brief|⋯]] ^db0r1f");
+        const w = standIn({ today: "2026-09-20", lag, notes: forward() });
+        w.open(BRIEF, 0);
+        await w.moveToProject(BOLT);
+        assert.equal(lineOf(w, day("2026-09-12"), "outline"), "- [x] Draft the brief: outline [[Bolt|⭕]] [[Draft the brief|⋯]] ^db0r1f");
+    });
+
+    test(`AddTaskNote linking the note of the task's name gives the lines that already link it the task's ID${as}`, async () => {
+        const v = standIn({ today: "2026-09-20", lag, notes: forward({
+            [day("2026-09-14")]: "- [>] Draft the brief [[2026-09-15#^db0r1f|9/15]] [[Acme|⭕]] ^db0r1f\n",
+            [day("2026-09-15")]: "- [ ] Draft the brief [[Acme|⭕]] ^db0r1f\n",
+            [ACME]: project(["- [>] Draft the brief [[2026-09-15#^db0r1f|9/15]] ^db0r1f"]),
+        }) });
+        v.open(day("2026-09-15"), 0);
+        await v.addTaskNote();
+        assert.equal(lineOf(v, day("2026-09-15"), "Draft the brief"), "- [ ] Draft the brief [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f");
+        assert.equal(lineOf(v, day("2026-09-12"), "outline"), "- [x] Draft the brief: outline [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f");
+    });
+}
+
+test("with no task ID among its lines, a command adds none", async () => {
+    const v = standIn({ today: "2026-09-20", notes: {
+        [ACME]: project(), [BRIEF]: taskNote("Acme"),
+        [day("2026-09-12")]: "- [x] Draft the brief: outline [[Acme|⭕]] [[Draft the brief|⋯]]\n",
+        [day("2026-09-15")]: "- [ ] Draft the brief [[Acme|⭕]] [[Draft the brief|⋯]]\n",
+    } });
+    v.open(day("2026-09-15"), 0);
+    await v.dueDate("2026-09-19");
+    assert.equal(lineOf(v, day("2026-09-12"), "outline"), "- [x] Draft the brief: outline [[2026-09-19|🚩 9/19]] [[Acme|⭕]] [[Draft the brief|⋯]]");
+});
+
+// ---------------------------------------------------------------- the demo
+
+const root = new URL("../../../", import.meta.url).pathname;
+const read = (dir, out = {}) => {
+    for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`;
+        if (e.isDirectory()) read(rel, out);
+        else if (e.name.endsWith(".md")) out[rel] = fs.readFileSync(path.join(root, rel), "utf8");
+    }
+    return out;
+};
+const demo = () => ({ ...read("Projects"), ...read("Inbox"), ...read("Reference") });
+const KESTREL = "Projects/Freelance/Kestrel Outfitters 2026/Kestrel Outfitters 2026.md";
+const PINECREST = "Projects/Freelance/Pinecrest Library Brochure/Pinecrest Library Brochure.md";
+// The four lines as they were before the backfill, by the words that find them
+const BEFORE = [
+    [KESTREL, "Draft homepage wireframes", "- [x] Draft homepage wireframes [[Draft homepage wireframes|⋯]]"],
+    [PINECREST, "Write brochure copy", "- [x] Write brochure copy [[Write brochure copy|⋯]]"],
+    [day("2026-09-11"), "Brochure copy: first draft", "- [x] Brochure copy: first draft [[Pinecrest Library Brochure|⭕]] [[Write brochure copy|⋯]]"],
+    [day("2026-09-15"), "Brochure copy: revisions", "- [x] Brochure copy: revisions [[Pinecrest Library Brochure|⭕]] [[Write brochure copy|⋯]]"],
+];
+const unfilled = () => {
+    const notes = demo();
+    for (const [p, words, line] of BEFORE) {
+        const ls = notes[p].split("\n"), at = ls.findIndex((l) => /^- \[.\] /.test(l) && l.includes(words));
+        assert.notEqual(at, -1, `${p}: ${words}`);
+        ls[at] = line;
+        notes[p] = ls.join("\n");
+    }
+    return notes;
+};
+
+test("the demo: its two tasks joined by ⋯ come out as the sample notes have them, and a run on the sample notes finds nothing", async () => {
+    // The dry run and the write each draw the brochure's new ID, so each runs on a vault of its own
+    const dry = await run(standIn({ today: "2026-09-20", notes: unfilled() }));
+    assert.deepEqual(plain(dry.tasks.map((t) => t.length)), [1, 3], "Draft homepage wireframes' To Do line, and Write brochure copy's three lines");
+    assert.deepEqual(plain({ removed: dry.removed, left: dry.left, unjoined: dry.unjoined, hours: dry.hours, problems: dry.problems }), { removed: [], left: [], unjoined: 0, hours: [], problems: [] });
+    const v = standIn({ today: "2026-09-20", notes: unfilled() });
+    await run(v, true);
+    const committed = demo();
+    for (const [p] of BEFORE) assert.equal(v.notes()[p], committed[p], p);
+    assert.deepEqual(v.problems(), []);
+    const w = standIn({ today: "2026-09-20", notes: demo() });
+    assert.deepEqual(listed(await run(w)), nothing);
+});
+
+test("after the backfill, the wireframes' To Do line follows CheckOff: Reopen today makes it [>] naming today, and a tick on today's line ticks it (OBS-232)", async () => {
+    const v = standIn({ today: "2026-09-20", notes: demo() });
+    const today = day("2026-09-20");
+    v.open(day("2026-09-14"), v.lineOf(day("2026-09-14"), "Draft homepage wireframes"));
+    const asked = await v.click({ answer: "Reopen today" });
+    assert.equal(asked.title, "This task was completed on Tue 9/15. What would you like to do?");
+    assert.match(lineOf(v, KESTREL, "Draft homepage wireframes"), /^- \[>\] Draft homepage wireframes \[\[2026-09-20#\^w2h5nf\|9\/20\]\] \[\[Draft homepage wireframes\|⋯\]\] \^w2h5nf$/);
+    v.open(today, v.lineOf(today, "Draft homepage wireframes"));
+    await v.box("x");
+    assert.equal(lineOf(v, KESTREL, "Draft homepage wireframes"), "- [x] Draft homepage wireframes [[2026-09-20#^w2h5nf|9/20]] [[Draft homepage wireframes|⋯]] ^w2h5nf");
+    assert.deepEqual(v.check(), []);
+});

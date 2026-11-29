@@ -1305,9 +1305,10 @@ test("a note in a folder of its own name that the cache doesn't know yet is take
 
 const A = "Projects/Alpha/Alpha.md", B = "Projects/Beta/Beta.md", C = "Projects/Gamma/Gamma.md";
 const HOMES = [A, B, C];
-// Invented notes the report finds clean: tasks with notes, lines sent from a project note and a log, days worked on
+// Invented notes the report finds clean: tasks with notes, lines sent from a project note and a log, days worked on, and
+// the task IDs the backfill gives lines joined only by ⋯ (OBS-188), so a command that gives a line its task's ID hides nothing
 const clean = () => ({
-    [A]: `${PROJECT}## To Do\n\n- [ ] Plan it [[Plan it|⋯]]\n- [>] Book it [[2026-09-11#^bk0001|9/11]] ^bk0001\n- [ ] Loose end\n\n## Time Report\n`,
+    [A]: `${PROJECT}## To Do\n\n- [x] Plan it [[2026-09-10#^pl0001|9/10]] [[Plan it|⋯]] ^pl0001\n- [>] Book it [[2026-09-11#^bk0001|9/11]] ^bk0001\n- [ ] Loose end\n\n## Time Report\n`,
     [B]: `${PROJECT}## To Do\n\n- [ ] Draft it\n\n## Time Report\n`,
     [C]: `${PROJECT}Scope.\n`,
     "Projects/Alpha/Plan it.md": "---\ntags: [task]\n---\n- [ ] First step\n- [>] Second step [[2026-09-14#^st0001|9/14]] ^st0001\n",
@@ -1315,7 +1316,7 @@ const clean = () => ({
     "Projects/Beta/›logs/2026-09-10 Standup.md": "---\ntags: [log]\n---\n- [>] Follow up [[2026-09-15#^fu0001|9/15]] ^fu0001\n",
     "Inbox/Waiting.md": "---\ntags: [task]\n---\n",
     "Projects/Beta/Notes.md": "---\ntags: [reading-log]\n---\n- [>] Call back [[2026-09-14#^cb0001|9/14]] ^cb0001\n",
-    [day("2026-09-10")]: "- [<] 9:00am\tStandup [[Beta|⭕]] [[2026-09-10 Standup|⋯]]\n\t- 9:00am - 9:30am\n- [x] Plan it first [[Alpha|⭕]] [[Plan it|⋯]]\n\t- 10:00am - 11:00am\n",
+    [day("2026-09-10")]: "- [<] 9:00am\tStandup [[Beta|⭕]] [[2026-09-10 Standup|⋯]]\n\t- 9:00am - 9:30am\n- [x] Plan it first [[Alpha|⭕]] [[Plan it|⋯]] ^pl0001\n\t- 10:00am - 11:00am\n",
     [day("2026-09-11")]: "- [ ] Book it [[Alpha|⭕]] ^bk0001\n- [x] Write it [[Beta|⭕]] [[Write it|⋯]]\n\t- 1:00pm - 2:00pm\n- [ ] Waiting [[Waiting|⋯]]\n",
     [day("2026-09-14")]: "- [ ] Second step [[Alpha|⭕]] [[Plan it#^st0001|↗]] ^st0001\n- [ ] Odd job\n- [ ] Call back [[Beta|⭕]] [[Notes#^cb0001|↗]] ^cb0001\n",
     [day("2026-09-15")]: "- [ ] Follow up [[Beta|⭕]] [[2026-09-10 Standup#^fu0001|↗]] ^fu0001\n",
@@ -1435,7 +1436,7 @@ scenario("random sequences of AddProjectLink, MoveToProject, AddTaskNote, Schedu
 
 test("planted bugs: the sequences catch each one", async () => {
     const bugs = {
-        "a task's ID isn't followed": ["for (const l of (await tasks.gatherMany([id], ids ??= tasks.map())).get(id) ?? []) todo.push({ file: l.file, at: l.line });", ""],
+        "a task's ID isn't followed": ["for (const l of got ?? []) todo.push({ file: l.file, at: l.line });", ""],
         "a note's ⋯ lines aren't found": ["if (this.linked(text, file.path).some((n) => helper.isSameNote(n, note))) out.push({ file, at });", ""],
         "a project-note line stays behind": ["if (await this.intoToDo(l, home)) {", "if (true) {"],
         "the note doesn't move": ["await app.fileManager.renameFile(step.note, step.to);", ""],
@@ -1455,12 +1456,12 @@ test("planted bugs: the sequences catch each one", async () => {
     }
 });
 
+// Skipping the lines found by ⋯ alone is caught in dueDate.test.mjs: these notes carry the backfill's IDs (OBS-188)
 test("planted bugs in DueDate: the sequences catch each one", async () => {
     const bugs = {
-        "DueDate skips the lines found by ⋯": ["if (!l.task || tr.eventKind(l.seen)", "if (!l.task || !T.idOf(l.seen) || tr.eventKind(l.seen)"],
         "DueDate writes a subtask's lines": ["if (!l.task || tr.eventKind(l.seen)", "if (tr.eventKind(l.seen)"],
         "DueDate leaves the task note's due": ["const done = await this.setDue(note, date);", 'const done = "same";'],
-        "DueDate leaves the task's other lines": ["const done = await change.rewrite(file, list, (text) => this.placed(text, dueLink));", "const done = { changed: [], missed: [] };"],
+        "DueDate leaves the task's other lines": ["const done = await change.rewrite(file, list, (text, l) => change.joined(this.placed(text, dueLink), l, found));", "const done = { changed: [], missed: [] };"],
     };
     for (const [name, [from, to]] of Object.entries(bugs)) {
         const plant = (script, text) => {
