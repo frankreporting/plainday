@@ -1379,8 +1379,34 @@ export default class Schedule {
         const w = Schedule.nest(lines, at);
         const box = moved[0].match(/\[(.)\]/)?.[1] === "/" || started || w.time ? "/" : " ";
         lines[at] = indent + Schedule.keepLinks(moved[0].trimStart().replace(/\[.\]/, `[${box}]`), lines[at].replace(/\r$/, "")) + cr;
-        lines.splice(w.end + 1, 0, ...moved.slice(1).map((c) => indent + c + cr));
+        Schedule.putUnder(lines, at, moved.slice(1), indent, cr);
         return lines.join("\n");
+    }
+
+    // Puts `incoming`, the lines that came with a task's line (their indent under it kept), under line `at` of
+    // `lines`, after what's under it already, each with `indent` (the line's own) and `cr`. An open nested task
+    // that was forwarded with its task from here (openSteps's `split`, OBS-264) comes back to its own line: the
+    // [>] line under `at` with the same text, no ID and no forward date is open again, as the incoming line is,
+    // rather than a second line beside it, and what came under it goes under that line by the same rule.
+    /** @param {string[]} lines @param {number} at @param {string[]} incoming @param {string} indent @param {string} cr @returns {void} */
+    static putUnder(lines, at, incoming, indent, cr) {
+        const T = plainday.TaskIds.constructor, tr = plainday.TimeReport;
+        const width = (/** @type {string} */ l) => tr.indentWidth(l);
+        for (let i = 0; i < incoming.length;) {
+            let j = i + 1;
+            while (j < incoming.length && width(incoming[j]) > width(incoming[i])) j++;
+            const head = indent + incoming[i], rest = incoming.slice(i + 1, j);
+            const { end } = Schedule.nest(lines, at);
+            const left = /^\s*[-*+]\s+\[[ /]\]/.test(head) && !T.idOf(head) ? Schedule.leftSent(head) : null;
+            let mine = -1;
+            if (left) for (let k = at + 1; k <= end && mine === -1; k++) if (lines[k].replace(/\r$/, "") === left && !T.forwardOf(left)) mine = k;
+            if (mine === -1) lines.splice(end + 1, 0, ...incoming.slice(i, j).map((c) => indent + c + cr));
+            else {
+                lines[mine] = head + cr;
+                Schedule.putUnder(lines, mine, rest, indent, cr);
+            }
+            i = j;
+        }
     }
 
     // `line` (moving onto a day) as it reopens `old`, that day's line (rule 13): it takes everything the moving line

@@ -265,6 +265,42 @@ scenario("a parent's note Schedule doesn't write in, and a name another note has
     assert.deepEqual(v.notes(), before);
 });
 
+scenario("a task forwarded with a nested task in between comes back to its day: the nested task is open again on its own line, not twice (review)", async ({ lag }) => {
+    for (const back of ["schedule", "done"]) {
+        const v = standIn({ notes: NOTES, open: day("2026-09-17"), at: 4, lag });
+        await v.schedule("2026-09-19");
+        const id = idOf(lines(v, day("2026-09-17"))[4]);
+        v.open(day("2026-09-17"), 0);
+        await v.schedule("2026-09-18");
+        if (back === "schedule") {
+            v.open(day("2026-09-18"), 0);
+            await v.schedule("2026-09-17");
+            assert.equal(v.notices.at(-1), "Reopened on 9/17");
+        } else {
+            v.open(day("2026-09-17"), 0);
+            await v.click({ answer: "Mark done" });
+        }
+        const d17 = lines(v, day("2026-09-17")).filter(Boolean);
+        assert.match(d17[0], back === "schedule" ? /^- \[ \] Homepage build: category pages / : /^- \[x\] Homepage build: category pages /);
+        assert.deepEqual(d17.slice(1), [
+            "\t- [ ] Write the category blurbs [[Write the category blurbs|⋯]]",
+            "\t\t- Imogen sent the tone guide",
+            `\t\t- [>] Draft the outerwear blurb [[2026-09-19#^${id}|9/19]] ^${id}`,
+            "\t- [ ] Pick a hero image for each category",
+        ], back);
+        assert.equal(v.notes()[day("2026-09-18")].trim(), "");
+        assert.deepEqual(v.check(), []);
+    }
+});
+
+test("Schedule.putUnder: an incoming open line takes the place of its [>] line with the same text, at any depth; anything else goes after what's there", () => {
+    const S = standIn({ notes: NOTES, open: day("2026-09-17"), at: 0 }).plainday.Schedule.constructor;
+    const sent = "- [>] Sent [[2026-09-19#^abc123|9/19]] ^abc123";
+    const ls = ["- [ ] Top", "\t- [>] A [[A|⋯]]", "\t\t- a note", "\t\t- [>] A1", `\t\t\t${sent}`, "\t- [>] By hand", "- [ ] Next"];
+    S.putUnder(ls, 0, ["\t- [/] A [[A|⋯]]", "\t\t- [ ] A1", "\t\t\t- [ ] A1a", "\t\t- [ ] A2", "\t- [ ] B", "\t- [ ] By hand, edited"], "", "");
+    assert.deepEqual(ls, ["- [ ] Top", "\t- [/] A [[A|⋯]]", "\t\t- a note", "\t\t- [ ] A1", `\t\t\t${sent}`, "\t\t\t- [ ] A1a", "\t\t- [ ] A2", "\t- [>] By hand", "\t- [ ] B", "\t- [ ] By hand, edited", "- [ ] Next"]);
+});
+
 test("Schedule.openSteps: an open nested task whose nest holds a sent line is split, at any depth; with time under it, it stays whole; ending in an ID, or in a week, it goes whole", () => {
     const S = standIn({ notes: NOTES, open: day("2026-09-17"), at: 0 }).plainday.Schedule.constructor;
     const sent = "- [>] Sent [[2026-09-19#^abc123|9/19]] ^abc123";
