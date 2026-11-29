@@ -122,7 +122,7 @@ test("demo vault: the only Problems are the deliberate ones: a mistyped entry on
     assert.match(lines[line], /Deliberate mistake for the demo/, "the example is labeled in the note");
     assert.deepEqual(plain(model.problems).map((p) => [p.path, p.line, p.kind]), [[PROBLEM_NOTE, line, "format"]]);
     // One project-level Problem (OBS-85): a project made from the template, its `rate_type` never
-    // filled in, so its one hour on 9/17 counts as billable
+    // filled in, so its two hours on 9/17 count as billable
     const { fm, text } = vault.notes.get(PROBLEM_PROJECT);
     assert.equal(fm.rate_type, null);
     assert.match(text, /Deliberate mistake for the demo/, "the example is labeled in the note");
@@ -132,7 +132,7 @@ test("demo vault: the only Problems are the deliberate ones: a mistyped entry on
     assert.deepEqual(plain(model.projectProblems.filter((p) => p.invoice).map((p) => [p.project, p.invoice.name, p.change.kind, p.change.row.date])),
         [[KESTREL_PROJECT, "1001-KES", "times", "2026-09-11"]]);
     assert.match(vault.notes.get(`${DAYS}/2026-09-11.md`).text, /Deliberate change for the demo: invoice \[\[1001-KES\]\] billed this entry as 1:00pm - 2:30pm/);
-    assert.deepEqual(plain(model.entries.filter((e) => e.project === PROBLEM_PROJECT).map((e) => [e.date, e.minutes, e.billable])), [["2026-09-17", 60, true]]);
+    assert.deepEqual(plain(model.entries.filter((e) => e.project === PROBLEM_PROJECT).map((e) => [e.date, e.minutes, e.billable])), [["2026-09-17", 60, true], ["2026-09-17", 60, true]]);
     // The only Unassigned time is the busy events with no project: they count from their end lines (OBS-24)
     assert.deepEqual(plain(model.entries.filter((e) => !e.project).map((e) => [e.date, e.task, e.minutes])), [
         ["2026-08-27", "Weekly planning", 15], ["2026-09-11", "Coffee with Esme", 60], ["2026-09-14", "Weekly planning", 30], ["2026-09-15", "Run with the club", 60],

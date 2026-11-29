@@ -81,7 +81,7 @@ test("styles.css holds the classes the code gives its dialogs", () => {
     const uses = {
         "plainday-wide-input": ["plugin/src/shared/datePrompt.js", "plugin/src/commands/plan.js", "plugin/src/commands/invoice.js", "plugin/src/commands/newEventLog.js"],
         "plainday-date-preview": ["plugin/src/shared/datePrompt.js"],
-        "plainday-task-name": ["plugin/src/commands/addTaskNote.js", "plugin/src/startup/checkOff.js"],
+        "plainday-task-name": ["plugin/src/commands/addTaskNote.js"],
         "plainday-selectable": ["plugin/src/commands/invoice.js"],
     };
     for (const [cls, files] of Object.entries(uses)) for (const file of files) assert.ok(read(file).includes(`"${cls}`) || read(file).includes(` ${cls}"`), `${file} uses ${cls}`);

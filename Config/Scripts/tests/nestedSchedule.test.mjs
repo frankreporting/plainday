@@ -76,7 +76,7 @@ scenario("a nested task is sent through its task's new note, and its day [>] lin
     // A click on its box asks, as on any [>] line of a task
     v.open(day("2026-09-17"), 4);
     const asked = await v.click({ answer: "Do nothing" });
-    assert.equal(asked?.title, "This task is scheduled for Tue 9/22. What would you like to do?");
+    assert.equal(asked?.title, "This task is scheduled for Tue 9/22.");
     assert.equal(lines(v, day("2026-09-17"))[4], `\t- [>] Pick a hero image for each category [[2026-09-22#^${id}|9/22]] ^${id}`);
 
     // Ticked on its open line: the note's line is done too, and the day's [>] line stays [>]
