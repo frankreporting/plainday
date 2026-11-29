@@ -1576,3 +1576,13 @@ scenario("Schedule carries a nested task's 🚩 and ⋯ with its task, as text; 
     assert.match(v.notes()[GONE], /due: 2026-09-20/);
     assert.deepEqual(v.notices, ["Pick a hero image is in Archive, so its due wasn't changed"]);
 });
+
+scenario("a nested line that links a note ties nothing above it: a task note it sits in stays when that note moves from elsewhere (OBS-194, review)", async ({ lag }) => {
+    const OTHER = "Projects/Old/Other task.md", D = day("2026-09-17");
+    const other = taskNote("- [ ] Unrelated\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n- [ ] Keep me\n");
+    const v = standIn({ notes: { ...base, [HERO]: taskNote(), [OTHER]: other, [D]: "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n" }, open: D, at: 0, lag });
+    await v.addProjectLink(NEW);
+    assert.deepEqual(asked(v), [["Move task?", "Task: Pick a hero image", "Any subtasks and task notes will also move to ⭕ New."]]);
+    assert.equal(v.notes()[OTHER], other, "the other task note stays, as it is");
+    assert.ok(v.notes()["Projects/New/Pick a hero image.md"]);
+});

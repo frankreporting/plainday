@@ -310,9 +310,6 @@ export default class TaskChange {
         // Without the family, the notes whose linking lines were walked: `queued` also holds the notes a line sits in
         /** @type {Set<TFile>} */
         const walked = new Set();
-        // The nested lines found under a line of the change (under), which tie no note above them
-        /** @type {Set<string>} */
-        const below = new Set();
         /** @param {TFile} n */
         const addNote = (n) => {
             if (!found.notes.includes(n)) found.notes.push(n);
@@ -360,14 +357,13 @@ export default class TaskChange {
                     addNote(own);
                 }
                 if (family) {
-                    for (const down of this.under(file, { raw, visible, hidden }, at)) {
-                        below.add(`${file.path}:${down.at}`);
-                        addNote(down.note);
-                    }
+                    for (const down of this.under(file, { raw, visible, hidden }, at)) addNote(down.note);
                 }
                 if (await this.holds(file, memo)) {
                     if (mine) line.up = file;
-                    else if (!below.has(`${file.path}:${at}`)) addNote(file);
+                    // A nested line found by its ⋯ ties nothing above it: its parent is the line it's under (OBS-194).
+                    // One Schedule sent, found by its subtask's ID, ties its note as before.
+                    else if (!sub || T.idOf(visible[at])) addNote(file);
                 }
             }
         };
