@@ -89,14 +89,14 @@ test("a task joined by its ID: a day's [>] line with no date gets the next day's
     assert.equal(lineOf(v, day("2026-09-10"), "Book the venue"), "- [>] Book the venue [[Acme|⭕]] ^bv5w8q", "left as it was");
 });
 
-test("left alone and listed: two IDs, a last line that's [>], two lines in one note, notes that start on the same day, two notes outside the periodic notes, no periodic line, a log's follow-ups, older breadcrumbs", async () => {
+test("left alone and listed: two IDs, a last line that's [>], two lines in one note, notes that start on the same day, two notes outside the periodic notes, no periodic line, a log's follow-ups, an older date naming no later line, a breadcrumb on its own", async () => {
     const notes = {
         [ACME]: project([
-            "- [>] [[2026-09-17|9/17]] Send the invoice [[Send the invoice|⋯]]",
+            "- [>] [[2026-09-16|9/16]] Send the invoice [[Send the invoice|⋯]]",
             "- [>] [[2026-09-18|9/18]] Call the bank",
             "- [ ] Paint the sign [[Paint the sign|⋯]]",
             "- [ ] Rent the hall [[Rent the hall|⋯]]",
-            "- [>] Hand off the files [[2026-09-15|9/15]] [[Hand off the files|⋯]]",
+            "- [>] Hand off the files [[2026-09-14|9/14]] [[Hand off the files|⋯]]",
         ]),
         "Projects/Work/Acme/›logs/2026-09-10 Kickoff.md": "---\ntags: [log]\n---\nWhat we agreed.\n",
         [HOME]: project(["- [ ] Paint the sign [[Paint the sign|⋯]]", "- [ ] Rent the hall [[Rent the hall|⋯]]"]),
@@ -114,14 +114,14 @@ test("left alone and listed: two IDs, a last line that's [>], two lines in one n
     for (const x of listed(dry).left) why[x.reason] = [...(why[x.reason] ?? []), ...x.lines].sort();
     for (const k of Object.keys(why)) why[k].sort();
     const want = {
-        "an older breadcrumb, its date in front": [`${ACME}:6`, `${ACME}:7`, `${day("2026-09-17")}:1`].sort(),
+        "an older breadcrumb, its date in front": [`${ACME}:7`],
+        "an older date on a line that names no note with a later line of its task": [`${ACME}:6`, `${day("2026-09-17")}:1`, `${ACME}:10`, `${day("2026-09-15")}:2`].sort(),
         "two task IDs among its lines": [`${day("2026-09-14")}:1`, `${day("2026-09-15")}:1`],
         "its last line is [>], so nothing says where it went": [`${day("2026-09-14")}:2`, `${day("2026-09-16")}:1`],
         "two of its lines in one note": [`${day("2026-09-14")}:3`, `${day("2026-09-14")}:4`],
         "two of its lines in notes that start on the same day": [`${PLANNER}/weeks/2026w38.md:1`, `${day("2026-09-13")}:1`],
         "lines in two notes outside the periodic notes": [`${ACME}:8`, `${HOME}:6`, `${day("2026-09-14")}:5`].sort(),
         "no line in a daily, weekly, monthly or yearly note": [`${ACME}:9`, `${HOME}:7`],
-        "a date link at the end of its text, which may be an older forward date": [`${ACME}:10`, `${day("2026-09-15")}:2`],
         "lines joined by a ⋯ to a note that isn't a task note": [`${day("2026-09-15")}:3`, `${day("2026-09-16")}:2`],
     };
     for (const k of Object.keys(want)) want[k].sort();
@@ -132,6 +132,43 @@ test("left alone and listed: two IDs, a last line that's [>], two lines in one n
     const done = await run(v, true);
     assert.deepEqual(plain(done.tasks), []);
     assert.deepEqual(v.notes(), before, "nothing is written");
+});
+
+test("an older date, in front or at the end, that names a note holding a later line of its task comes off, the forward date in its place; one naming no such note is listed; a 🚩 isn't one", async () => {
+    const notes = {
+        [ACME]: project([
+            "- [>] [[2026-09-14|9/14]] Send the invoice [[Send the invoice|⋯]]",
+            "- [>] Hand off the files [[2026-09-15|9/15]] [[Hand off the files|⋯]]",
+            "- [>] [[2026-09-16|9/16]] Order the chairs [[Order the chairs|⋯]]",
+            "- [>] Prep for [[2026-09-18|9/18]] [[Prep for the fair|⋯]]",
+        ]),
+        [day("2026-09-14")]: "- [>] Send the invoice [[Acme|⭕]] [[Send the invoice|⋯]]\n",
+        [day("2026-09-15")]: "- [x] Hand off the files [[Acme|⭕]] [[Hand off the files|⋯]]\n- [>] Pay the bill [[2026-09-25|🚩 9/25]] [[Acme|⭕]] [[Pay the bill|⋯]]\n",
+        [day("2026-09-17")]: "- [ ] Order the chairs [[Acme|⭕]] [[Order the chairs|⋯]]\n",
+        // A no-break space before the ⭕, as typed on some keyboards
+        [day("2026-09-18")]: "- [ ] Send the invoice [[Acme|⭕]] [[Send the invoice|⋯]]\n- [ ] Prep for [[2026-09-18|9/18]] [[Acme|⭕]] [[Prep for the fair|⋯]]\n- [x] Pay the bill [[2026-09-25|🚩 9/25]]\u00a0[[Acme|⭕]] [[Pay the bill|⋯]] ^pb1ccc\n",
+    };
+    for (const name of ["Send the invoice", "Hand off the files", "Order the chairs", "Prep for the fair", "Pay the bill"]) notes[note(name)] = taskNote("Acme");
+    const v = standIn({ today: "2026-09-20", notes });
+    const dry = await run(v);
+    assert.deepEqual(plain(dry.left.map((x) => [x.reason, x.lines.map((l) => l.text.match(/\] (?:\[\[[^\]]*\]\] )?(\w+)/)[1])])).sort(), [
+        ["an older date on a line that names no note with a later line of its task", ["Order", "Order"]],
+        ["an older date on a line that names no note with a later line of its task", ["Prep", "Prep"]],
+    ], "a breadcrumb naming a day without the task's line, and a date both lines carry, which is the title's");
+    const done = await run(v, true);
+    assert.deepEqual(plain(done.failed), []);
+    const sent = idOf(lineOf(v, day("2026-09-18"), "Send the invoice")), off = idOf(lineOf(v, day("2026-09-15"), "Hand off"));
+    assert.ok(sent && off && sent !== off);
+    // Sent from the project to 9/14, then on to 9/18
+    assert.equal(lineOf(v, ACME, "Send the invoice"), `- [>] Send the invoice [[2026-09-18#^${sent}|9/18]] [[Send the invoice|⋯]] ^${sent}`);
+    assert.equal(lineOf(v, day("2026-09-14"), "Send the invoice"), `- [>] Send the invoice [[2026-09-18#^${sent}|9/18]] [[Acme|⭕]] [[Send the invoice|⋯]] ^${sent}`);
+    assert.equal(lineOf(v, day("2026-09-18"), "Send the invoice"), `- [ ] Send the invoice [[Acme|⭕]] [[Send the invoice|⋯]] ^${sent}`);
+    assert.equal(lineOf(v, ACME, "Hand off"), `- [x] Hand off the files [[2026-09-15#^${off}|9/15]] [[Hand off the files|⋯]] ^${off}`);
+    assert.equal(lineOf(v, day("2026-09-15"), "Hand off"), `- [x] Hand off the files [[Acme|⭕]] [[Hand off the files|⋯]] ^${off}`);
+    // The 🚩 stays where it is, a deadline
+    assert.match(lineOf(v, day("2026-09-15"), "Pay the bill"), /^- \[>\] Pay the bill .*\[\[2026-09-25\|🚩 9\/25\]\].*\[\[2026-09-18#\^pb1ccc\|9\/18\]\].* \^pb1ccc$/);
+    assert.ok(lineOf(v, ACME, "Order the chairs").startsWith("- [>] [[2026-09-16|9/16]] Order"), "left as it was");
+    assert.deepEqual(plain(done.again.tasks), [], "a second run finds nothing to change");
 });
 
 test("never written: an event line, a nested line and a line in Archive whose ⋯ links the same note, and a task on one line gets no ID", async () => {

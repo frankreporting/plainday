@@ -46,6 +46,8 @@ export default class TaskBackfill {
     //   from there (OBS-354).
     //   Its line in any other note becomes [>] while the task is open, or takes the last line's done or canceled
     //   box, with a forward date naming that day, as a sent line names where the task is.
+    //   An older date a line carries, in front or ending its text, comes off when the note it names holds a later
+    //   line of the task: the forward date takes its place.
     // A task whose lines all carry its ID already only gets the dates its day's [>] lines lack. A task with one
     // line needs no ID and is left alone, and so is anything uncertain, listed with why. Event lines, nested
     // lines and Archive are never written. A task note left with nothing below its properties goes to the trash,
@@ -82,7 +84,8 @@ export default class TaskBackfill {
         const out = { tasks: [], removed: [], left: [], unjoined: 0 };
         /** @type {{ file: TFile, at: number }[]} */
         const seeds = [];
-        // Lines sent before OBS-181, their date in front, which stay as they are and are only listed (Brian, 2026-11-28)
+        // Lines sent before OBS-181, their date in front: on their own, nothing says which line they meant, so they stay
+        // as they are and are only listed (Brian, 2026-11-28)
         /** @type {ListedLine[]} */
         const breadcrumbs = [];
         for (const file of app.vault.getMarkdownFiles()) {
@@ -115,8 +118,8 @@ export default class TaskBackfill {
                 out.removed.push(...settled.removed);
             }
         }
-        // Each one once: a task holding one is listed already
-        const listed = new Set(out.left.flatMap((x) => x.lines.map((l) => `${l.path}:${l.line}`)));
+        // Each one once: a task holding one is listed already, or changes
+        const listed = new Set([...out.left.flatMap((x) => x.lines.map((l) => `${l.path}:${l.line}`)), ...out.tasks.flat().map((f) => `${f.l.file.path}:${f.l.at + 1}`)]);
         for (const b of breadcrumbs) if (!listed.has(`${b.path}:${b.line}`)) out.left.push({ reason: "an older breadcrumb, its date in front", lines: [b] });
         return out;
     }
@@ -132,9 +135,18 @@ export default class TaskBackfill {
         const tasks = plainday.TaskIds, T = tasks.constructor, schedule = plainday.Schedule;
         const listed = lines.map((l) => ({ path: l.file.path, line: l.at + 1, text: l.seen.trim() }));
         const leave = (/** @type {string} */ reason) => ({ reason, lines: listed });
-        if (lines.some((l) => tasks.kindOf(l.file) === "other" && T.oldForward(l.seen))) return leave("an older breadcrumb, its date in front");
-        // A link to a periodic note ending its text, as some older sent lines carry their date, may be a forward date
-        if (lines.some((l) => this.oldDateAtEnd(l.seen))) return leave("a date link at the end of its text, which may be an older forward date");
+        // An older date names where a line went: in front of a line sent from a project note or a log, or ending a
+        // line's text. Where that note holds a later line of the task, the date comes off and the rule writes the
+        // forward date in its place (Brian, 2026-11-28); otherwise nothing says which line it meant.
+        const startOf = (/** @type {ChangeLine} */ l) => (tasks.kindOf(l.file) === "other" ? "" : this.startOf(l.file));
+        for (const l of lines) {
+            const old = this.oldDate(l);
+            if (!old) continue;
+            const to = app.metadataCache.getFirstLinkpathDest(old.linkpath, l.file.path);
+            const from = startOf(l);
+            if (!lines.some((o) => o !== l && o.file.path === to?.path && from !== null && (startOf(o) ?? "") > from)) return leave("an older date on a line that names no note with a later line of its task");
+        }
+        const dated = lines.some((l) => this.oldDate(l));
         const ids = [...new Map(lines.map((l) => T.idOf(l.seen)).filter(Boolean).map((id) => [id.toLowerCase(), id])).values()];
         if (ids.length > 1) return leave("two task IDs among its lines");
         // A checklist line of another task with the same ID would join it
@@ -150,7 +162,8 @@ export default class TaskBackfill {
         // by their ⋯, and take the whole rule, keeping that ID
         const carry = lines.filter((l) => T.idOf(l.seen));
         const byId = ids.length === 1 && T.isTask(carry.map((l) => ({ task: l.seen.match(T.CHECKBOX)?.[1], text: l.seen })));
-        const joined = byId && carry.length === lines.length;
+        // An older date comes off, so its task takes the whole rule, which dates every line that was sent
+        const joined = byId && carry.length === lines.length && !dated;
         // A line not joined by the task's ID joins by its ⋯ only to a task note: a task note is one task, but a log's
         // follow-ups, or the lines that cite a plain note, are tasks of their own (the issue: lines "whose ⋯ links the
         // same task note")
@@ -214,6 +227,9 @@ export default class TaskBackfill {
     next(text, f) {
         const T = plainday.TaskIds.constructor, helper = plainday.AddTaskNote;
         let t = text;
+        // Its older date off, while it has no forward date (once written, it has one)
+        const old = this.oldDate({ file: f.l.file, seen: t });
+        if (old) t = old.line;
         const box = t.match(T.CHECKBOX)?.[1];
         if (box !== undefined && box !== f.box) t = t.replace(/^(\s*[-*+]\s+)\[.\]/, `$1[${f.box}]`);
         if ((T.forwardOf(t)?.raw ?? null) !== f.forward) t = T.withForward(t, f.forward);
@@ -236,17 +252,26 @@ export default class TaskBackfill {
         return name ? app.metadataCache.getFirstLinkpathDest(name, from) : null;
     }
 
-    // Whether a line's text, before the links that end it, ends in a plain link to a daily, weekly, monthly or yearly
-    // note (`[[2026-09-21|9/21]]`), the way some sent lines carried their date before forward dates linked the
-    // task's line
+    // A line's older date, from before forward dates linked the task's line: an older breadcrumb in front of a line
+    // in a project note or a log (`[>] [[2026-09-08|9/8]] …`), or a plain link to a daily, weekly, monthly or yearly
+    // note ending its text, before the links that end the line (`… [[2026-09-21|9/21]]`). { linkpath, line }, the
+    // line without it, or null. A line with a forward date has none, and a 🚩 is a deadline.
     /**
-     * @param {string} line
-     * @returns {boolean}
+     * @param {{ file: TFile, seen: string }} l
+     * @returns {{ linkpath: string, line: string } | null}
      */
-    oldDateAtEnd(line) {
-        const T = plainday.TaskIds.constructor;
-        const name = T.splitRun(line).text.match(/\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]$/)?.[1];
-        return !!name && !!T.reader()(name.trim());
+    oldDate(l) {
+        const tasks = plainday.TaskIds, T = tasks.constructor;
+        if (T.forwardOf(l.seen)) return null;
+        const front = tasks.kindOf(l.file) === "other" ? T.oldForward(l.seen) : null;
+        if (front) return { linkpath: front.linkpath, line: front.line };
+        const { text } = T.splitRun(l.seen);
+        const m = text.match(/\s\[\[([^\]|#]+)(?:\|([^\]]*))?\]\]$/);
+        if (!m || /^\s*🚩/u.test(m[2] ?? "") || !T.reader()(m[1].trim())) return null;
+        const rest = text.slice(0, m.index);
+        // A line whose words are only that link keeps it: it's the title
+        if (!rest.replace(T.CHECKBOX, "").trim()) return null;
+        return { linkpath: m[1].trim(), line: rest + l.seen.slice(text.length) };
     }
 
     // The notes a line's ⋯ links
