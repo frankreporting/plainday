@@ -233,7 +233,7 @@ scenario("a subtask finished under its task keeps its task on its day, and sched
     assert.deepEqual(v.check(), []);
     // The subtask scheduled again from its finished line
     v.open(day("2026-09-17"), 1);
-    assert.equal(await v.schedule("2026-09-22"), "Schedule for");
+    assert.equal(await v.schedule("2026-09-22"), "Done on Thu 9/17. Reopen it on");
     assert.equal(lines(v, day("2026-09-17"))[1], `\t- [>] Pick a hero image for each category [[2026-09-22#^${id}|9/22]] ^${id}`);
     assert.equal(v.notes()[day("2026-09-22")].trim(), `- [ ] Pick a hero image for each category [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`);
     assert.ok(v.notes()[HOMEPAGE].includes(`- [>] Pick a hero image for each category [[2026-09-22#^${id}|9/22]] ^${id}`));

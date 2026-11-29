@@ -143,7 +143,7 @@ export default class Schedule {
                 if (id) {
                     // It stays on this day, so a day's [>] line naming it stays right (OBS-354)
                     await this.followForward(id, dest, this.whereIs(others).sources, { reopen: true });
-                    await this.reopenFinished(id, others, [srcFile]);
+                    await this.reopenFinished(id, others, [srcFile], T.forwardLink(dest.linktext(), dest.label, id));
                 }
                 new Notice(Schedule.said({ reopened: true, named, label: dest.label }));
                 return;
@@ -294,7 +294,7 @@ export default class Schedule {
                     await this.followForward(taskId, dest, sources, { reopen: true });
                     // Moved whole, it left this note: a day's [>] line naming it names where it went (OBS-354)
                     if (!lineSurvives) await this.followDay(taskId, dest, srcFile, days);
-                    await this.reopenFinished(taskId, others, [file]);
+                    await this.reopenFinished(taskId, others, [file], T.forwardLink(dest.linktext(), dest.label, taskId));
                 }
             } catch (err) {
                 console.error(err);
@@ -354,15 +354,16 @@ export default class Schedule {
         const all = Schedule.editorLines(editor);
         if (id && (daily ? T.isDayLine(all, at) : !periodic && (T.isNestedSent(all, at) || (" /".includes(status) && T.forwardOf(lineText))))) {
             if (status === ">") return this.reschedule({ editor, srcFile, lineNum: at, lineText, id, named });
-            // A subtask finished under its task on its day (CheckOff, OBS-353): scheduled again, a fresh copy goes, as
-            // a line sent from its task's note, and this line goes back to [>], naming the day it went to. A block ID
-            // of your own on a finished nested line is no subtask's, and is sent as any nested task is, below.
+            // A subtask's line under its task on its day, finished there (CheckOff, OBS-353) or open there again
+            // (OBS-364): scheduled on, a fresh copy goes, as a line sent from its task's note, and this line goes back
+            // to [>], naming the day it went to (moveTask). A block ID of your own on a nested line that was never
+            // sent is no subtask's, and is sent as any nested task is, below.
             if (daily) {
                 const lines = await tasks.gather(id, []);
-                if (T.isTask(lines)) return this.reschedule({ editor, srcFile, lineNum: at, lineText, id, lines, named, again: true });
+                if (T.isTask(lines)) return this.reschedule({ editor, srcFile, lineNum: at, lineText, id, lines, named });
             }
             const fwd = T.forwardOf(lineText);
-            const known = await tasks.gather(id, [fwd ? app.metadataCache.getFirstLinkpathDest(fwd.linkpath, srcFile.path) : null]);
+            const known = daily ? [] : await tasks.gather(id, [fwd ? app.metadataCache.getFirstLinkpathDest(fwd.linkpath, srcFile.path) : null]);
             if (known.some((l) => l.file.path !== srcFile.path && tasks.kindOf(l.file) !== "other")) return this.reschedule({ editor, srcFile, lineNum: at, lineText, id, lines: known, restore: statusCh, named });
         }
         const parentText = editor.getLine(parent);
@@ -464,11 +465,12 @@ export default class Schedule {
     }
 
     // Whether the nest under line `at` of `lines` (to `end`) holds a nested task's day [>] line (TaskIds.isDayLine,
-    // OBS-254), which keeps its parent on its day
+    // OBS-254), or one finished there (OBS-353), which keeps its parent on its day. An open nested task ending in
+    // an ID doesn't: it goes with its parent, a subtask open under its task again (OBS-364) or a block ID of your own.
     /** @param {string[]} lines @param {number} at @param {number} end @returns {boolean} */
     static holdsDayLine(lines, at, end) {
         const T = plainday.TaskIds.constructor;
-        for (let k = at + 1; k <= end; k++) if (T.isDayLine(lines, k)) return true;
+        for (let k = at + 1; k <= end; k++) if (!" /".includes(lines[k].match(T.CHECKBOX)?.[1] ?? "?") && T.isDayLine(lines, k)) return true;
         return false;
     }
 
@@ -733,17 +735,19 @@ export default class Schedule {
     // the task. `lines` are the task's lines when the caller has them (gather); `restore` is where the status
     // of a source clicked back to [ ] (or ticked) is, set to [>] again once the move goes ahead, or when it's
     // refused (while the line is as it was). `named`: the task's name, for the notice, when run from under it.
-    // `again`: the line is a subtask's, finished under its task on its day (moveTask).
+    // A subtask whose only line on a periodic note is the one under its task on its day (whereIs's `under`) is
+    // there, open or finished, and goes from there (moveTask).
     /**
-     * @param {{ editor: Editor, srcFile: TFile, lineNum: number, lineText: string, id: string, lines?: TaskLine[] | null, restore?: number | null, named?: string | null, again?: boolean }} from
+     * @param {{ editor: Editor, srcFile: TFile, lineNum: number, lineText: string, id: string, lines?: TaskLine[] | null, restore?: number | null, named?: string | null }} from
      * @returns {Promise<void>}
      */
-    async reschedule({ editor, srcFile, lineNum, lineText, id, lines: given = null, restore = null, named = null, again = false }) {
+    async reschedule({ editor, srcFile, lineNum, lineText, id, lines: given = null, restore = null, named = null }) {
         const tasks = plainday.TaskIds, T = tasks.constructor;
         const fwd = T.forwardOf(lineText);
         const pointed = fwd ? app.metadataCache.getFirstLinkpathDest(fwd.linkpath, srcFile.path) : null;
         const lines = given ?? await tasks.gather(id, [pointed]);
-        const { open, done } = this.whereIs(lines);
+        const { open: top, done: finished, under } = this.whereIs(lines);
+        const open = top ?? (under && " /".includes(under.task) ? under : null), done = finished ?? (open ? null : under);
         const rules = plainday.DatePrompt.weekRules();
         const jump = plainday.JumpToDate;
         const title = open ? `Scheduled for ${this.labelOf(open.file)}. Move it to`
@@ -751,7 +755,7 @@ export default class Schedule {
         plainday.DatePrompt.open(title, async (result, modal) => {
             const dest = this.destination(result, rules);
             modal.close();
-            const moved = await this.moveTask({ editor, srcFile, lineNum, lineText, id, lines, restore, named, again, dest });
+            const moved = await this.moveTask({ editor, srcFile, lineNum, lineText, id, lines, restore, named, dest });
             // A line here whose forward date now names the new day shows what happened, so the plain "Moved to" isn't said
             // (Brian, 11/28); a reopened line, a refusal or a failure is. An earlier day's line keeps naming the day the
             // task went to from there (OBS-354), so it's said then.
@@ -771,11 +775,12 @@ export default class Schedule {
     // finished task reopens it (rule 13); `current`: whichever of the two it has; `sources`: its sent lines
     // outside the periodic notes ([>], or done or canceled once finished); `kept`: its [>] lines on days, at the
     // left edge or nested (a day's [>] line, OBS-254), each naming where the task went from there (followDay,
-    // OBS-354), and never reopened here; a nested one finished under its task (OBS-353) is set back to [>] only when
-    // its subtask is scheduled again (moveTask's `again`).
+    // OBS-354), and never reopened here; `under`: with no `current`, a subtask's line under its task on its day,
+    // open there or else finished there (OBS-353, OBS-364), where the subtask then is. It isn't `current`: it never
+    // leaves its task, and becomes its day's [>] line again once the subtask goes on (reopenFinished).
     /**
      * @param {TaskLine[]} lines
-     * @returns {{ open: TaskLine | null, done: TaskLine | null, current: TaskLine | null, sources: TaskLine[], kept: TaskLine[] }}
+     * @returns {{ open: TaskLine | null, done: TaskLine | null, current: TaskLine | null, sources: TaskLine[], kept: TaskLine[], under: TaskLine | null }}
      */
     whereIs(lines) {
         const tasks = plainday.TaskIds;
@@ -783,7 +788,8 @@ export default class Schedule {
         const open = lines.find((l) => " /".includes(l.task) && periodic(l)) ?? null;
         const done = open ? null : lines.find((l) => "xX-".includes(l.task) && periodic(l)) ?? null;
         const kept = lines.filter((l) => l.sub || (l.task === ">" && tasks.kindOf(l.file) === "day"));
-        return { open, done, current: open ?? done, sources: lines.filter((l) => !l.sub && !periodic(l) && ">xX-".includes(l.task)), kept };
+        const under = open || done ? null : lines.find((l) => l.sub && " /".includes(l.task)) ?? lines.find((l) => l.sub && "xX-".includes(l.task)) ?? null;
+        return { open, done, current: open ?? done, sources: lines.filter((l) => !l.sub && !periodic(l) && ">xX-".includes(l.task)), kept, under };
     }
 
     // Moves task `id`'s open line (or, with none, its done or canceled line, which reopens) to `dest`
@@ -791,19 +797,19 @@ export default class Schedule {
     // and CheckOff share (OBS-232). The destination is written first and the line taken out last, so a write that
     // fails can't lose the task. With no line on a periodic note (deleted by hand), a fresh copy goes.
     // `lines`: the task's lines (gather), read before the prompt. `restore`, with `editor`, `srcFile`, `lineNum`
-    // and `lineText`: a source clicked back to [ ] (reschedule). `again`, with the same: a subtask's line finished
-    // under its task on its day (OBS-353), whose subtask has no line on a periodic note; the fresh copy goes as a line
-    // sent from its task's note, and the line goes back to [>] with the forward date once it has. A refusal writes
-    // nothing. Returns { ok, notice, reopened, moved, from }: what Schedule says, whether a line on `dest` was
+    // and `lineText`: a source clicked back to [ ] (reschedule). A subtask open or finished under its task on its day
+    // (whereIs's `under`, OBS-353, OBS-364) has no line on a periodic note to take out: a fresh copy goes, as a line
+    // sent from its task's note, and that line becomes its day's [>] line again, naming `dest` (reopenFinished). Onto
+    // that same day, nothing moves: a finished one opens where it is. A refusal writes nothing. Returns { ok, notice, reopened, moved, from }: what Schedule says, whether a line on `dest` was
     // reopened, "moved" or "forwarded" (null when nothing moved), and the note the line came from.
     /**
-     * @param {{ editor?: Editor | null, srcFile?: TFile | null, lineNum?: number | null, lineText?: string | null, id: string, lines: TaskLine[], restore?: number | null, named?: string | null, again?: boolean, dest: Destination }} move
+     * @param {{ editor?: Editor | null, srcFile?: TFile | null, lineNum?: number | null, lineText?: string | null, id: string, lines: TaskLine[], restore?: number | null, named?: string | null, dest: Destination }} move
      * @returns {Promise<MoveResult>}
      */
-    async moveTask({ editor = null, srcFile = null, lineNum = null, lineText = null, id, lines, restore = null, named = null, again = false, dest }) {
+    async moveTask({ editor = null, srcFile = null, lineNum = null, lineText = null, id, lines, restore = null, named = null, dest }) {
         const tasks = plainday.TaskIds, T = tasks.constructor;
         // Its sent lines in notes name where it is now; its [>] lines on days, where it went from each (OBS-354)
-        const { open, done, current, sources, kept } = this.whereIs(lines);
+        const { open, done, current, sources, kept, under } = this.whereIs(lines);
         const fromSource = !!srcFile && tasks.kindOf(srcFile) === "other";
         const none = { reopened: false, moved: null, from: null };
         // A source clicked back to [ ] is a sent line still when nothing moves: its [>] comes back, while
@@ -815,9 +821,29 @@ export default class Schedule {
             return true;
         };
         const refuse = (/** @type {string} */ notice) => { putBack(); return { ok: false, notice, ...none }; };
-        // A fresh copy needs the line it's made from
-        if (!current && lineText === null) return refuse("This task's line is gone, so nothing was moved");
+        // A fresh copy needs the line it's made from: the line Schedule ran on, else the subtask's line under its task
+        const base = lineText ?? under?.text ?? null;
+        if (!current && base === null) return refuse("This task's line is gone, so nothing was moved");
         const started = await this.started(lines);
+        const forward = T.forwardLink(dest.linktext(), dest.label, id);
+        if (!current && under && dest.path === under.file.path) {
+            // A subtask under its task on that day is there already: a finished one opens where it is (OBS-364)
+            const back = putBack();
+            const sent = back ? [...sources, { file: srcFile }] : sources;
+            if (" /".includes(under.task)) {
+                await this.followForward(id, dest, sent);
+                return { ok: true, notice: `Already on ${dest.label}`, ...none };
+            }
+            const nested = (/** @type {string[]} */ ls) => (ls[under.line]?.replace(/\r$/, "") === under.text ? under.line : ls.findIndex((l) => l.replace(/\r$/, "") === under.text));
+            if (nested((await tasks.readNow(under.file)).split("\n")) === -1) return { ok: false, notice: "The task's line changed before it could be reopened, so it wasn't", ...none };
+            await this.rewrite(under.file, (t) => {
+                const ls = t.split("\n"), at = nested(ls);
+                if (at !== -1) ls[at] = ls[at].replace(/\[(.)\]/, `[${started ? "/" : " "}]`);
+                return ls.join("\n");
+            });
+            await this.followForward(id, dest, sent, { reopen: true });
+            return { ok: true, notice: Schedule.said({ reopened: true, named, label: dest.label }), ...none, reopened: true };
+        }
         if (current && dest.path === current.file.path) {
             // Its task is on that day. And a forward date that says otherwise (the line moved there by hand)
             // points there now. A done or canceled line there reopens where it is.
@@ -829,7 +855,7 @@ export default class Schedule {
                     return at === -1 ? t : Schedule.reopenIn(t, id, [ls[at].trimStart()], { started });
                 });
                 await this.followForward(id, dest, sent, { reopen: true });
-                await this.reopenFinished(id, lines, [done.file]);
+                await this.reopenFinished(id, lines, [done.file], forward);
                 return { ok: true, notice: Schedule.said({ reopened: true, named, label: dest.label }), ...none, reopened: true };
             }
             await this.followForward(id, dest, sent);
@@ -843,8 +869,7 @@ export default class Schedule {
         const destFile = app.vault.getFileByPath(dest.path);
         const there = destFile ? await this.taskLineIn(destFile, id) : null;
         if (there && " /".includes(there.task)) return refuse(`This task is already open on ${dest.label}`);
-        // A [>] line left on its day names where the task went from there (OBS-354)
-        const forward = T.forwardLink(dest.linktext(), dest.label, id);
+        // A [>] line left on its day names where the task went from there (OBS-354): `forward`
         const taken = (/** @type {string} */ text) => {
             const ls = text.split("\n");
             const at = Schedule.taskLine(ls, id, open ? " /" : "xX-");
@@ -858,10 +883,12 @@ export default class Schedule {
         } else {
             // A fresh copy: from a note, as a first send makes it; from a day's [>] line, that line, open.
             // An older line's breadcrumb stays behind.
-            const body = T.withoutId(T.withForward((T.oldForward(lineText)?.line ?? lineText).replace(/^\s*[-*+]\s+\[.\]\s*/, ""), null));
-            // A subtask finished under its task (`again`): as a line sent from its task's note, which holds its line
-            const via = again ? sources[0]?.file ?? null : null;
-            outgoing = [fromSource ? this.sentLine(`- [ ] ${body} ^${id}`, srcFile) : via ? this.sentLine(`- [ ] ${body} ^${id}`, via) : T.withId(`- [ ] ${body}`, id)];
+            const body = T.withoutId(T.withForward((T.oldForward(base)?.line ?? base).replace(/^\s*[-*+]\s+\[.\]\s*/, ""), null));
+            // From a subtask's line under its task (`under`), which carries no ⭕ or ↗: as a line sent from its task's
+            // note, which holds its line. From one of its [>] lines at the left edge of a day, that line as it is.
+            const via = under && /^\s/.test(base) ? sources[0]?.file ?? null : null;
+            const fresh = `- [${under?.task === "/" ? "/" : " "}] ${body}`;
+            outgoing = [fromSource ? this.sentLine(`${fresh} ^${id}`, srcFile) : via ? this.sentLine(`${fresh} ^${id}`, via) : T.withId(fresh, id)];
         }
         let file;
         try {
@@ -895,16 +922,13 @@ export default class Schedule {
             }
             // A source clicked back to [ ] is a sent line again, now that the task has moved, while it's the line it was
             if (restore !== null && editor.getLine(lineNum) === lineText) editor.replaceRange(">", { line: lineNum, ch: restore }, { line: lineNum, ch: restore + 1 }, Schedule.ORIGIN);
-            // A subtask's finished line under its task is its day's [>] line again, naming where it went (OBS-353)
-            if (again && editor.getLine(lineNum) === lineText) {
-                editor.replaceRange(T.withForward(lineText.replace(/\[(.)\]/, "[>]"), forward), { line: lineNum, ch: 0 }, { line: lineNum, ch: lineText.length }, Schedule.ORIGIN);
-                tasks.touched(srcFile);
-            }
             await this.followForward(id, dest, restore !== null ? [...sources, { file: srcFile }] : sources, { reopen: true });
             // The note it left whole has no line of the task now: a day's [>] line naming it names where it went (OBS-354)
             if (current && moved === "moved" && !said) await this.followDay(id, dest, current.file, kept);
-            await this.reopenFinished(id, lines, [current?.file, file]);
-            return { ok: !said, notice: said ?? Schedule.said({ reopened: reopened || (done ? true : false), forwarded: moved !== "moved", named, label: dest.label }), quiet: !said && !reopened && !done, reopened: !!reopened, moved, from: current?.file ?? null };
+            // A subtask's line under its task is its day's [>] line again, naming where it went (OBS-353, OBS-364)
+            await this.reopenFinished(id, lines, [current?.file, file], forward);
+            const wasDone = !!done || (!!under && "xX-".includes(under.task));
+            return { ok: !said, notice: said ?? Schedule.said({ reopened: reopened || wasDone, forwarded: moved !== "moved", named, label: dest.label }), quiet: !said && !reopened && !done, reopened: !!reopened, moved, from: current?.file ?? null };
         } catch (err) {
             console.error(err);
             return { ok: false, notice: `Couldn't write to the ${dest.kind} note — check console`, ...none };
@@ -954,19 +978,25 @@ export default class Schedule {
     }
 
     // Each done or canceled line of a task among `lines` (from gather) in a periodic note, other than in
-    // `skip` (files), set to [>]: the task is open elsewhere now (rule 13)
+    // `skip` (files), set to [>]: the task is open elsewhere now (rule 13). With `forward`, the forward date to
+    // where it is now, a subtask's line under its task on a day, open or finished there, becomes its day's [>] line
+    // again, with that date (OBS-364): every way of sending the subtask on leaves it so.
     /**
      * @param {string} id
      * @param {TaskLine[]} lines
      * @param {(TFile | null | undefined)[]} [skip]
+     * @param {string | null} [forward]
      * @returns {Promise<void>}
      */
-    async reopenFinished(id, lines, skip = []) {
+    async reopenFinished(id, lines, skip = [], forward = null) {
         const tasks = plainday.TaskIds, T = tasks.constructor;
-        const files = new Map(lines.filter((l) => "xX-".includes(l.task) && tasks.kindOf(l.file) !== "other" && !skip.some((f) => f?.path === l.file.path)).map((l) => [l.file.path, l.file]));
+        // Only a task's ID: a block ID of your own on nested lines that were never sent ties nothing together
+        const sent = !!forward && T.isTask(lines);
+        const ours = (/** @type {TaskLine} */ l) => (l.sub ? sent && l.task !== ">" : "xX-".includes(l.task));
+        const files = new Map(lines.filter((l) => ours(l) && tasks.kindOf(l.file) !== "other" && !skip.some((f) => f?.path === l.file.path)).map((l) => [l.file.path, l.file]));
         for (const f of files.values()) {
             try {
-                await this.rewrite(f, (t) => T.reopenIn(t, id).text);
+                await this.rewrite(f, (t) => T.reopenIn(t, id, { forward: sent && this.isDailyNote(f) ? forward : null }).text);
             } catch (e) {
                 console.error(`Schedule: couldn't reopen the task's line in ${f.path}`, e);
             }

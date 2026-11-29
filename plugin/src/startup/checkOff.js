@@ -341,8 +341,11 @@ export default class CheckOff {
         if (tr.eventKind(text)) return false;
         if (tr.nestTop(lineAt, i) === i) return true;
         // A nested task Schedule sent on its own (OBS-254), its forward date and ID at the end: one of its subtask's
-        // lines, on a day (its day's [>] line) or in a note (its sent line), so a tick or a click works as on a task's
+        // lines, on a day (its day's [>] line) or in a note (its sent line), so a tick or a click works as on a task's.
+        // On a day it's the subtask's line whatever its box (OBS-364): finished under its task, or open there again,
+        // it has no forward date. follow leaves a block ID of your own alone (isTask).
         const T = tasks.constructor, kind = tasks.kindOf(file);
+        if (kind === "day" && CheckOff.markOf(text) !== ">") return true;
         return !!T.forwardOf(text) && (kind === "day" || kind === "other");
     }
 
@@ -397,12 +400,14 @@ export default class CheckOff {
     }
 
     // Where a task is, for a question about one of its [>] boxes: { kind, line }. Its open line on a periodic
-    // note, else its done or canceled one there (Schedule.whereIs). Kind null when it has neither.
+    // note, else its done or canceled one there (Schedule.whereIs); a subtask with neither is where its line under
+    // its task is, open or finished there (whereIs's `under`, OBS-364). Kind null when it has none of them.
     /** @param {TaskLine[]} lines @returns {{ kind: "open" | "done" | null, line: TaskLine | null }} */
     where(lines) {
-        const { open, done } = plainday.Schedule.whereIs(lines);
+        const { open, done, under } = plainday.Schedule.whereIs(lines);
         if (open) return { kind: "open", line: open };
         if (done) return { kind: "done", line: done };
+        if (under) return { kind: CheckOff.isOpen(under.task) ? "open" : "done", line: under };
         return { kind: null, line: null };
     }
 
@@ -453,17 +458,21 @@ export default class CheckOff {
         if (!this.actsOn(file, (n) => text[n], line)) return;
         const lines = await this.linesOf(id, after, file);
         if (!T.isTask(lines)) return;
-        const { open } = S.whereIs(lines);
+        // Where it's open: its open line on a periodic note, or a subtask's line open under its task (OBS-364). A
+        // [>] line just set done isn't where it was finished, so it's read as the [>] line it was.
+        const seen = was === ">" ? lines.map((l) => (l.file.path === file.path && l.line === line ? { ...l, task: ">" } : l)) : lines;
+        const at = this.where(seen), open = at.kind === "open" ? at.line : null;
         if (tasks.kindOf(file) !== "other") {
             // A [>] line on a periodic note set to done or canceled (Task Status's picker, typing): Mark done, or a
             // cancel, at once, while the task is open on another line. The line goes back to [>] first, as a click
             // leaves it, with its time. On a day the task is then finished there (finishHere, OBS-353); on a week, a
-            // month or a year, its open line is finished where it is.
+            // month or a year, or while it's a subtask open under its task (OBS-364), its open line is finished where
+            // it is.
             if (was === ">") {
                 if (!C.isDone(now) || !open) return;
                 await this.setBox(file, line, after, ">");
                 const back = after.replace(/\[(.)\]/, "[>]"), fresh = await this.linesOf(id, back, file);
-                if (S.isDailyNote(file)) return this.finishHere(file, line, back, id, fresh, now);
+                if (S.isDailyNote(file) && !open.sub) return this.finishHere(file, line, back, id, fresh, now);
                 return this.complete(id, fresh, now);
             }
             // The open line ticked, canceled or unticked: its source lines follow
@@ -499,7 +508,8 @@ export default class CheckOff {
     // A source line (line `line` of `file`, now `after`) unticked, or changed between done and canceled: the
     // task's done line on a periodic note (the one its forward date names, when it's done on two) follows where it
     // is, open again as Schedule reopens a task ([/] when the task has time logged, else [ ]), or finished the
-    // same way; an unticked source goes back to [>], its forward date pointing at that line.
+    // same way; an unticked source goes back to [>], its forward date pointing at that line. A subtask finished
+    // under its task on its day opens there the same way, under its task (OBS-364).
     /**
      * @param {TFile} file
      * @param {number} line
@@ -521,7 +531,8 @@ export default class CheckOff {
         const box = C.isOpen(mark) ? ((await S.started(lines)) ? "/" : " ") : mark;
         if (target.task !== box && !(C.isOpen(mark) && C.isOpen(target.task))) {
             await S.rewrite(target.file, (t) => {
-                const ls = t.split("\n"), at = S.constructor.taskLine(ls, id, target.task);
+                // A subtask's line under its task (OBS-364) is nested, and found by its text
+                const ls = t.split("\n"), at = target.sub ? C.lineIn(ls, target.line, target.text) : S.constructor.taskLine(ls, id, target.task);
                 if (at !== -1) ls[at] = ls[at].replace(/\[(.)\]/, `[${box}]`);
                 return ls.join("\n");
             });
@@ -543,11 +554,12 @@ export default class CheckOff {
 
     // Mark done (`mark` "x"), or a cancel ("-"): the task's open line is finished where it is, and its source
     // lines with it, their forward date naming that line's day. Nothing moves (Brian, 11/8), except from a day's
-    // [>] line (finishHere). True when it was open.
+    // [>] line (finishHere). A subtask open under its task on its day is finished there (OBS-364). True when it
+    // was open.
     /** @param {string} id @param {TaskLine[]} lines @param {string} [mark] @returns {Promise<boolean>} */
     async complete(id, lines, mark = "x") {
         const S = plainday.Schedule;
-        const { open, sources } = S.whereIs(lines);
+        const { sources } = S.whereIs(lines), at = this.where(lines), open = at.kind === "open" ? at.line : null;
         if (!open) { new Notice("This task is already finished, so nothing changed"); return false; }
         await this.setBox(open.file, open.line, open.text, mark);
         if (sources.length) await S.followForward(id, S.destinationOf(open.file), sources, { mark });
@@ -748,7 +760,9 @@ export default class CheckOff {
         // warns when time is logged on it after this day, highlighting Do nothing then
         const day = S.isDailyNote(file);
         let spec;
-        if (at.kind === "open" && day) {
+        // A subtask open under its task stays there: finishing it moves nothing, so there's nothing to warn about
+        const here = day && !at.line?.sub;
+        if (at.kind === "open" && here) {
             const late = await this.timeAfter(file, lines);
             const words = `${late ? `Time is logged on it as late as ${S.labelOf(late)}. ` : ""}Marking it canceled or done here will also unschedule it from future dates. What would you like to do?`;
             spec = { title: `This task is scheduled for ${S.labelOf(at.line.file)}.`, words, buttons: ["Do nothing", "Cancel it", "Mark done"], cta: late ? "Do nothing" : "Mark done" };
@@ -771,7 +785,7 @@ export default class CheckOff {
         if (now.kind !== at.kind || now.line.file.path !== at.line.file.path) { new Notice("The task changed while the question was open, so nothing was written"); return; }
         if (choice === "Mark done" || choice === "Cancel it") {
             const mark = choice === "Mark done" ? "x" : "-";
-            return day ? this.finishHere(file, line, text, id, fresh, mark) : this.complete(id, fresh, mark);
+            return here ? this.finishHere(file, line, text, id, fresh, mark) : this.complete(id, fresh, mark);
         }
         if (choice === "Reopen today") {
             // As Schedule moves a finished task to today: its line there opens, and the day it was done keeps a

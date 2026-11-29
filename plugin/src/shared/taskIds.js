@@ -267,15 +267,17 @@ export default class TaskIds {
     // it sent through the parent's note. A nested [>] checklist line ending in a forward date and an ID; the
     // caller knows the note is a daily note. It's one of its subtask's lines: the search by ID finds it, its
     // forward date names the day the subtask went to from there, as a task's [>] line on a day does (OBS-354), and
-    // nothing else on it counts (it never carries a ⭕, 🗃️ or ↗). Finished there (CheckOff's Mark done or Cancel it
-    // on it, OBS-353), it's done or canceled with no forward date, and still one of its lines: a nested done or
-    // canceled checklist line ending in an ID, which Schedule sets back to [>] when the subtask is scheduled again.
+    // nothing else on it counts (it never carries a ⭕, 🗃️ or ↗). It's that subtask's line there whatever its box
+    // (OBS-364): finished there (CheckOff's Mark done or Cancel it on it, OBS-353), it's done or canceled with no
+    // forward date; unticked, it's open there, under its task; scheduled on, it's [>] again. So any nested
+    // checklist line ending in an ID passes, and a caller that needs the ID to be a task's checks that (isTask):
+    // a block ID of your own on a nested line that was never sent is on no other line.
     /** @param {string[]} lines @param {number} i @param {NameReader} [read] @returns {boolean} */
     static isDayLine(lines, i, read) {
         const text = (lines[i] ?? "").replace(/\r$/, "");
         const box = text.match(TaskIds.CHECKBOX)?.[1];
         if (box === ">") return TaskIds.isNestedSent(lines, i, read);
-        if (box === undefined || !"xX-".includes(box) || !/^\s/.test(text) || !TaskIds.idOf(text) || TaskIds.isEvent(text)) return false;
+        if (box === undefined || !" /xX-".includes(box) || !/^\s/.test(text) || !TaskIds.idOf(text) || TaskIds.isEvent(text)) return false;
         return !TaskIds.isTop(lines, i);
     }
 
@@ -337,16 +339,26 @@ export default class TaskIds {
     }
 
     // `text` with each top-level done or canceled checklist line ending in `id` set to [>], nothing else on
-    // it touched: the task is open elsewhere now (rule 13). { text, changed }
-    /** @param {string} text @param {string} id @returns {{ text: string, changed: boolean }} */
-    static reopenIn(text, id) {
+    // it touched: the task is open elsewhere now (rule 13). With `forward`, in a daily note: a subtask's line
+    // under its task there (isDayLine), open or finished, becomes its day's [>] line again, with that forward
+    // date, since the subtask went on from there (OBS-364). { text, changed }
+    /** @param {string} text @param {string} id @param {{ forward?: string | null, read?: NameReader }} [options] @returns {{ text: string, changed: boolean }} */
+    static reopenIn(text, id, { forward = null, read } = {}) {
         let changed = false;
         const all = text.split("\n");
         const lines = all.map((l, i) => {
             const box = l.match(TaskIds.CHECKBOX);
-            if (!box || !"xX-".includes(box[1]) || TaskIds.isEvent(l) || TaskIds.idOf(l.replace(/\r$/, ""))?.toLowerCase() !== id.toLowerCase() || !TaskIds.isTop(all, i)) return l;
+            const cr = l.endsWith("\r") ? "\r" : "";
+            const bare = cr ? l.slice(0, -1) : l;
+            if (!box || box[1] === ">" || TaskIds.isEvent(l) || TaskIds.idOf(bare)?.toLowerCase() !== id.toLowerCase()) return l;
+            if (TaskIds.isTop(all, i)) {
+                if (!"xX-".includes(box[1])) return l;
+                changed = true;
+                return l.replace(/^(\s*[-*+]\s+)\[[xX-]\]/, "$1[>]");
+            }
+            if (!forward || !TaskIds.isDayLine(all, i, read)) return l;
             changed = true;
-            return l.replace(/^(\s*[-*+]\s+)\[[xX-]\]/, "$1[>]");
+            return TaskIds.withForward(bare.replace(/^(\s*[-*+]\s+)\[.\]/, "$1[>]"), forward, read) + cr;
         });
         return { text: lines.join("\n"), changed };
     }
