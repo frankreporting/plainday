@@ -250,3 +250,54 @@ scenario("a finished nested line with a block ID of your own is no subtask's: Sc
     assert.ok(v.notes()["Projects/Freelance/Kestrel Outfitters 2026/Shoot prep.md"]?.includes("- [>] Lights [[2026-09-18#^myown1|9/18]] ^myown1"));
     assert.deepEqual(v.check(), []);
 });
+
+// ------------------------------------------------------------------ from the review
+
+scenario("one edit that ticks a day's [>] task line and a subtask's day line below it finishes both, though the first moved the second down", async ({ lag }) => {
+    const notes = {
+        ...SUB_NOTES,
+        [KITE]: "---\ntags: [project]\n---\n",
+        [day("2026-09-17")]: `${kite(">", "[[2026-09-19#^k1t3sp|9/19]] ")}\n${D17}`,
+        [day("2026-09-19")]: `${kite(" ")}\n\t- [ ] Buy more glue\n\t- [ ] Sand the ends\n`,
+    };
+    const v = standIn({ notes, open: day("2026-09-17"), at: 2, lag });
+    await v.schedule("2026-09-19");
+    const id = idOf(lines(v, day("2026-09-17"))[2]);
+    v.tick();
+    v.open(day("2026-09-17"), 0);
+    const e = v.app.workspace.activeLeaf.view.editor, C = v.plainday.CheckOff, file = v.file(day("2026-09-17"));
+    const b0 = e.getLine(0), b2 = e.getLine(2);
+    e.replaceRange("x", { line: 0, ch: 3 }, { line: 0, ch: 4 });
+    e.replaceRange("x", { line: 2, ch: 4 }, { line: 2, ch: 5 });
+    // Each box's line as the edit left it, as CheckOff reads them before following either
+    const a0 = e.getLine(0), a2 = e.getLine(2);
+    await C.follow(file, { line: 0, before: b0, after: a0 });
+    await C.follow(file, { line: 2, before: b2, after: a2 });
+    assert.deepEqual(lines(v, day("2026-09-17")).slice(0, 5), [kite("x"), "\t- [ ] Buy more glue", "\t- [ ] Sand the ends", `${D17.split("\n")[0]} [[Homepage build - category pages|⋯]]`, `\t- [x] Pick a hero image for each category ^${id}`]);
+    assert.equal(v.notes()[day("2026-09-19")].trim(), "");
+    assert.deepEqual(v.check(), []);
+});
+
+scenario("finishing on an earlier day keeps that day's time billing as it did, 🆓 or not, whatever the later line says", async ({ lag }) => {
+    for (const [early, late] of [["", "🆓 "], ["🆓 ", ""]]) {
+        const notes = {
+            [KITE]: "---\ntags: [project]\nrate: 100\nrate_type: hourly\n---\n",
+            [day("2026-09-14")]: `${kite(">", `${early}[[2026-09-18#^k1t3sp|9/18]] `)}\n\t- 9:00am - 10:00am\n`,
+            [day("2026-09-18")]: `- [/] Glue the kite spars ${late}[[Kite Festival|⭕]] ^k1t3sp\n\t- [ ] Sand the ends\n`,
+        };
+        const v = standIn({ notes, open: day("2026-09-14"), at: 0, lag });
+        await v.click({ answer: "Mark done" });
+        assert.equal(lines(v, day("2026-09-14"))[0], `- [x] Glue the kite spars ${early}[[Kite Festival|⭕]] ^k1t3sp`, JSON.stringify(early));
+        assert.deepEqual(v.check(), []);
+    }
+});
+
+test("withFree adds 🆓 before the links, or takes it out of the text and the links, and leaves a line that agrees alone", () => {
+    const v = standIn({ notes: {} });
+    const C = v.plainday.CheckOff.constructor;
+    assert.equal(C.withFree("- [x] Redo the crop [[Kestrel|⭕]] ^r3d0cr", true), "- [x] Redo the crop 🆓 [[Kestrel|⭕]] ^r3d0cr");
+    assert.equal(C.withFree("- [x] Redo the crop 🆓 [[Kestrel|⭕]] ^r3d0cr", false), "- [x] Redo the crop [[Kestrel|⭕]] ^r3d0cr");
+    assert.equal(C.withFree("- [x] 🆓 Redo the crop, on us [[Kestrel|⭕]] ^r3d0cr", false), "- [x] Redo the crop, on us [[Kestrel|⭕]] ^r3d0cr");
+    assert.equal(C.withFree("- [x] Redo the crop 🆓 [[Kestrel|⭕]] ^r3d0cr", true), "- [x] Redo the crop 🆓 [[Kestrel|⭕]] ^r3d0cr");
+    assert.equal(C.withFree("- [x] Redo the crop [[Kestrel|⭕]]", false), "- [x] Redo the crop [[Kestrel|⭕]]");
+});

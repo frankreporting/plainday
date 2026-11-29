@@ -347,14 +347,31 @@ export default class CheckOff {
     }
 
     // Where `text` is among `ls` (a note's lines): at `line` still, or found by its ID when lines above it came or
-    // went; -1 once it's changed
+    // went, a nested line (a subtask's day [>] line, OBS-353) by its whole text; -1 once it's changed
     /** @param {string[]} ls @param {number} line @param {string} text @returns {number} */
     static lineIn(ls, line, text) {
         const same = (/** @type {number} */ i) => ls[i]?.replace(/\r$/, "") === text;
         if (same(line)) return line;
         const id = plainday.TaskIds.constructor.idOf(text);
-        const at = id ? plainday.Schedule.constructor.taskLine(ls, id) : -1;
-        return at !== -1 && same(at) ? at : -1;
+        if (!id) return -1;
+        const at = plainday.Schedule.constructor.taskLine(ls, id);
+        return at !== -1 && same(at) ? at : ls.findIndex((_, i) => same(i));
+    }
+
+    // `line`, a task's line, with 🆓 as a word of its own or without, as `free` says (TimeReport.freeLine): a task
+    // finished on an earlier day keeps that day's time billing as it did (OBS-353)
+    /** @param {string} line @param {boolean} free @returns {string} */
+    static withFree(line, free) {
+        const tr = plainday.TimeReport, T = plainday.TaskIds.constructor;
+        if (tr.freeLine(line).free === free) return line;
+        const id = T.idOf(line);
+        let { text, items } = T.splitRun(line);
+        if (free) items = ["🆓", ...items];
+        else {
+            items = items.filter((i) => !/^🆓/u.test(i));
+            text = text.replace(tr.constructor.FREE_WORDS, "$1").replace(/ {2,}/g, " ").replace(/\s+$/, "");
+        }
+        return [text, ...items].join(" ") + (id ? ` ^${id}` : "");
     }
 
     // Today's date, YYYY-MM-DD
@@ -426,8 +443,8 @@ export default class CheckOff {
         await this.settled(file);
         const text = (await tasks.readNow(file)).split("\n").map((l) => l.replace(/\r$/, ""));
         if (text[line] !== after) {
-            const at = S.constructor.taskLine(text, id);
-            if (at === -1 || text[at] !== after) return;
+            const at = C.lineIn(text, line, after);
+            if (at === -1) return;
             line = at;
         }
         if (!this.actsOn(file, (n) => text[n], line)) return;
@@ -556,12 +573,16 @@ export default class CheckOff {
         if (!open) { new Notice("This task is already finished, so nothing changed"); return false; }
         const mine = lines.find((l) => l.file.path === file.path && l.line === line) ?? lines.find((l) => l.file.path === file.path && l.text === text);
         if (mine?.sub) return this.finishSub(file, mine.line, text, id, lines, mark);
+        // Its time here bills as it did, whatever the later line says (withFree)
+        const free = plainday.TimeReport.freeLine(text).free;
         const moved = await S.moveTask({ id, lines, dest });
         if (!moved.ok) { new Notice(moved.notice); return false; }
         // Its line here, open again now, finished
         await S.rewrite(file, (t) => {
             const ls = t.split("\n"), at = S.constructor.taskLine(ls, id, " /");
-            if (at !== -1) ls[at] = ls[at].replace(/\[(.)\]/, `[${mark}]`);
+            if (at === -1) return t;
+            const cr = ls[at].endsWith("\r") ? "\r" : "";
+            ls[at] = CheckOff.withFree(ls[at].replace(/\r$/, "").replace(/\[(.)\]/, `[${mark}]`), free) + cr;
             return ls.join("\n");
         });
         plainday.TaskIds.touched(file);
@@ -598,11 +619,11 @@ export default class CheckOff {
         if (!plan) { new Notice("The task's line changed before it could be finished, so nothing was written"); return false; }
         let wrote = false;
         await S.rewrite(file, (t) => {
-            const ls = t.split("\n");
-            if ((ls[line] ?? "").replace(/\r$/, "") !== text) return t;
-            const cr = ls[line].endsWith("\r") ? "\r" : "", indent = text.match(/^\s*/)[0];
-            const { end } = Sc.nest(ls, line);
-            ls[line] = CheckOff.finishedSub(plan.outgoing[0], text, mark) + cr;
+            const ls = t.split("\n"), at = CheckOff.lineIn(ls, line, text);
+            if (at === -1) return t;
+            const cr = ls[at].endsWith("\r") ? "\r" : "", indent = text.match(/^\s*/)[0];
+            const { end } = Sc.nest(ls, at);
+            ls[at] = CheckOff.finishedSub(plan.outgoing[0], text, mark) + cr;
             ls.splice(end + 1, 0, ...plan.outgoing.slice(1).map((c) => indent + c + cr));
             wrote = true;
             return ls.join("\n");
@@ -612,16 +633,21 @@ export default class CheckOff {
         // Only while the task's lines there are as they were read: a step added meanwhile isn't lost
         const nest = (/** @type {{ at: number, end: number, before: string[] }} */ p) => p.before.slice(p.at, p.end + 1).join("\n");
         let changed = false;
-        await S.rewrite(open.file, (t) => {
-            const p = taken(t);
-            if (!p || nest(p) !== nest(plan)) { changed = true; return t; }
-            return p.lines.join("\n");
-        });
-        tasks.touched(open.file);
-        if (changed) new Notice(`The task changed while it was finished: it's done on ${S.labelOf(file)} now, so take it out of ${S.labelOf(open.file)} by hand`);
-        else if (S.isDailyNote(open.file)) await plainday.RefoldDailyNotes?.onLeave?.(open.file);
-        if (sources.length) await S.followForward(id, dest, sources, { mark });
-        if (!changed && plan.moved === "moved") await S.followDay(id, dest, open.file, kept.filter((l) => !(l.file.path === file.path && l.line === line)));
+        try {
+            await S.rewrite(open.file, (t) => {
+                const p = taken(t);
+                if (!p || nest(p) !== nest(plan)) { changed = true; return t; }
+                return p.lines.join("\n");
+            });
+            tasks.touched(open.file);
+            if (changed) new Notice(`The task changed while it was finished: it's done on ${S.labelOf(file)} now, so take it out of ${S.labelOf(open.file)} by hand`);
+            else if (S.isDailyNote(open.file)) await plainday.RefoldDailyNotes?.onLeave?.(open.file);
+            if (sources.length) await S.followForward(id, dest, sources, { mark });
+            if (!changed && plan.moved === "moved") await S.followDay(id, dest, open.file, kept.filter((l) => !(l.file.path === file.path && l.line === line)));
+        } catch (err) {
+            console.error(err);
+            new Notice(`It's done on ${S.labelOf(file)}, but ${S.labelOf(open.file)} or its note couldn't be written — check console`);
+        }
         return true;
     }
 
@@ -701,9 +727,8 @@ export default class CheckOff {
         // The line, found again by its ID when something above it moved it (a question before this one)
         const lineNow = async () => {
             const ls = (await tasks.readNow(file)).split("\n").map((l) => l.replace(/\r$/, ""));
-            if (ls[line] === text) return text;
-            const at = S.constructor.taskLine(ls, T.idOf(text));
-            if (at !== -1 && ls[at] === text) { line = at; return text; }
+            const at = CheckOff.lineIn(ls, line, text);
+            if (at !== -1) { line = at; return text; }
             return ls[line];
         };
         if (await lineNow() !== text) {
