@@ -300,4 +300,7 @@ test("withFree adds 🆓 before the links, or takes it out of the text and the l
     assert.equal(C.withFree("- [x] 🆓 Redo the crop, on us [[Kestrel|⭕]] ^r3d0cr", false), "- [x] Redo the crop, on us [[Kestrel|⭕]] ^r3d0cr");
     assert.equal(C.withFree("- [x] Redo the crop 🆓 [[Kestrel|⭕]] ^r3d0cr", true), "- [x] Redo the crop 🆓 [[Kestrel|⭕]] ^r3d0cr");
     assert.equal(C.withFree("- [x] Redo the crop [[Kestrel|⭕]]", false), "- [x] Redo the crop [[Kestrel|⭕]]");
+    // Its indent and a link in its text stay as they are (review)
+    assert.equal(C.withFree("    - [x] Redo the crop 🆓 [[Kestrel|⭕]] ^r3d0cr", false), "    - [x] Redo the crop [[Kestrel|⭕]] ^r3d0cr");
+    assert.equal(C.withFree("- [x] Ask about the [[🆓 tier]] 🆓 [[Kestrel|⭕]] ^r3d0cr", false), "- [x] Ask about the [[🆓 tier]] [[Kestrel|⭕]] ^r3d0cr");
 });

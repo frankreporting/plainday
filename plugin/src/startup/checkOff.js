@@ -369,7 +369,10 @@ export default class CheckOff {
         if (free) items = ["🆓", ...items];
         else {
             items = items.filter((i) => !/^🆓/u.test(i));
-            text = text.replace(tr.constructor.FREE_WORDS, "$1").replace(/ {2,}/g, " ").replace(/\s+$/, "");
+            // Its indent and the links in its text as they are
+            const lead = text.match(/^\s*/)[0];
+            const words = text.slice(lead.length).split(/(\[\[[^\]]*\]\])/).map((part, k) => (k % 2 ? part : part.replace(tr.constructor.FREE_WORDS, "$1"))).join("");
+            text = lead + words.replace(/ {2,}/g, " ").replace(/\s+$/, "");
         }
         return [text, ...items].join(" ") + (id ? ` ^${id}` : "");
     }
