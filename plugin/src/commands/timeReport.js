@@ -54,6 +54,8 @@ import { app, plainday } from "../host.js";
  * @typedef {{ path: string, line: number, text: string, link: "due" | "forward" | "sent", shows: string, date: string }} DayLabel
  * @typedef {{ path: string, line: number, text: string, marks: string[], named: string[] }} StrayMark
  * @typedef {{ path: string, line: number, text: string, note: string, log: boolean, noteProject: string | null, lineProject: string | null, disputed: boolean }} SubtaskProject
+ * A nested task whose own note is filed in another project than its task (nestedNoteProblems).
+ * @typedef {{ path: string, line: number, text: string, note: string, taskProject: string, noteProject: string | null }} NestedNote
  *
  * A task whose deadlines differ (deadlineProblems): its lines with a 🚩, the first of them in each
  * note, and each date with where it's set, a line or a task note's `due` (`odd` when DueDate can't
@@ -1249,8 +1251,8 @@ export default class TimeReport {
         return out;
     }
 
-    // Every mark on a sub-task (rules 5 and 15): a ⭕, 🗃️, 🚩, ⋯, ↗ or task ID on a checklist line nested
-    // under a task or event at the left edge. [{ path, line, text, message }], line counted from 0. A block
+    // Every mark on a nested task that counts for nothing (rules 5 and 15): a ⭕, 🗃️, ↗ or task ID on a checklist
+    // line nested under a task or event at the left edge. Its 🚩 and ⋯ are its own (OBS-194). [{ path, line, text, message }], line counted from 0. A block
     // ID counts only when it's a task's, which a sent line ([>], or one with a forward date) makes it.
     /**
      * @param {ReadNote[]} notes
@@ -1273,13 +1275,13 @@ export default class TimeReport {
                 if (!/^\s/.test(text) || !T.CHECKBOX.test(text)) return;
                 const top = this.nestTop(lineAt, i);
                 if (top === i || this.indentWidth(lines[top]) > 0) return;
-                const { marks, notes: own, from, due } = this.lineLinks(this.classify(text).body);
+                const { marks, from } = this.lineLinks(this.classify(text).body);
                 const id = T.idOf(text);
                 // A nested task Schedule sent on its own (OBS-254) is one of its subtask's lines, on a day or in a note:
-                // its ID, 🚩 and ⋯ are the subtask's
+                // its ID is the subtask's
                 const sub = note.kind === "day" ? T.isDayLine(lines, i, read) : note.kind === "other" && T.isNestedSent(lines, i, read);
                 const home = (/** @type {string} */ symbol) => marks.some((l) => l.alias.startsWith(symbol));
-                const found = [...(home("⭕") ? ["⭕"] : []), ...(home("🗃") ? ["🗃️"] : []), ...(due.length && !sub ? ["🚩"] : []), ...(own.length && !sub ? ["⋯"] : []), ...(from.length ? ["↗"] : []),
+                const found = [...(home("⭕") ? ["⭕"] : []), ...(home("🗃") ? ["🗃️"] : []), ...(from.length ? ["↗"] : []),
                     ...(id && !sub && tasks.has(id.toLowerCase()) ? ["task ID"] : [])];
                 if (!found.length) return;
                 const list = found.length > 1 ? `${found.slice(0, -1).join(", ")} and ${found.at(-1)}` : found[0];
@@ -1495,6 +1497,71 @@ export default class TimeReport {
         return out;
     }
 
+    // A nested task: a checklist line nested under a task or event at the left edge (rule 5)
+    /**
+     * @param {string[]} lines
+     * @param {number} i
+     * @returns {boolean}
+     */
+    isNestedTask(lines, i) {
+        if (!/^\s+[-*+]\s+\[.\]/.test(lines[i])) return false;
+        const top = this.nestTop((n) => lines[n], i);
+        return top !== i && this.indentWidth(lines[top]) === 0;
+    }
+
+    // Every nested task whose own note, the one its ⋯ links, is filed in another project than its task (OBS-194): a
+    // nested task shares its task's project, and so does its note. Its task's project is what the line at the top of
+    // its nest says (resolve), or outside the periodic notes, its note's. Listed when its note is filed in another
+    // project, or waits in the Inbox, while its task has a project; with none, it's like a line at the left edge
+    // with a ⋯ and no project, which nothing lists (rule 4). A note is one a change could move, in the system or in
+    // Archive. A nested line Schedule sent on its own (OBS-254) is its subtask's line, compared as one.
+    // [{ path, line, text, note, taskProject, noteProject }], line counted from 0.
+    /**
+     * @param {ReadNote[]} notes
+     * @param {ReportIndex} index
+     * @param {typeof TaskIds} T
+     * @returns {NestedNote[]}
+     */
+    nestedNoteProblems(notes, index, T) {
+        const read = this.reader();
+        /** @type {NestedNote[]} */
+        const out = [];
+        for (const note of notes) {
+            if (!note.text.includes("⋯")) continue;
+            const lines = this.shown(note), kind = index.kind(note.path);
+            lines.forEach((text, i) => {
+                if (!text.includes("⋯") || !this.isNestedTask(lines, i)) return;
+                if (kind === "day" ? T.isDayLine(lines, i, read) : kind === "other" && T.isNestedSent(lines, i, read)) return;
+                const taskProject = this.lineProject(note, i, lines, index, false);
+                if (!taskProject) return;
+                const own = this.ownNote(this.lineLinks(this.classify(text).body), note.path, index)
+                    .filter((p) => index.kind(p) === "other" && !this.counts(p, index) && !index.isInvoice(p) && !index.isTimesheet(p));
+                for (const p of own) {
+                    const noteProject = this.projectOfNote(p, index) ?? null;
+                    if (noteProject === taskProject || (!noteProject && !index.inInbox(p))) continue;
+                    out.push({ path: note.path, line: i, text: text.trim(), note: p, taskProject, noteProject });
+                }
+            });
+        }
+        return out;
+    }
+
+    // What a Problem says about a nested task whose note is filed in another project than its task
+    // (nestedNoteProblems), opened and quoted like a subtask's day in another project. One fix: MoveToProject on the
+    // note, into its task's project. A note in Archive, where no command works, is moved by hand.
+    /**
+     * @param {NestedNote} l
+     * @param {ReportIndex} index
+     * @returns {string}
+     */
+    nestedNoteText(l, index) {
+        const name = (/** @type {string} */ p) => `[[${this.basename(p)}]]`;
+        const filed = l.noteProject ? `is filed in ${name(l.noteProject)}` : `waits in ${this.inboxWords()}`;
+        const fix = this.isArchived(l.note) ? `Move the note by hand: it's in ${this.archiveWords()}, where no command works`
+            : `Run MoveToProject on the note and pick ${name(l.taskProject)}`;
+        return `is nested under a task in ${name(l.taskProject)}, but its note ${name(l.note)} ${filed}. ${fix}`;
+    }
+
     // What a Problem says about a subtask's day in another project than its note (subtaskProjectProblems), in Brian's
     // words from OBS-233's test round: the report opens it with "Project disagreement on" and quotes the line's title
     // (subtaskProjectLead), so it reads "`Send final copy` names and counts toward [[Kestrel]], but it's a subtask of
@@ -1529,7 +1596,9 @@ export default class TimeReport {
     // by a task's ID (isTask) and by the note their ⋯ links, until nothing new turns up. A note joins its lines
     // when a change could move it (a task note, log or plain note in the system), or when it's a task note
     // anywhere else. A subtask keeps its own deadline, so its lines are a task of their own, and so is a line
-    // with neither an ID nor a ⋯, which can hold two 🚩.
+    // with neither an ID nor a ⋯, which can hold two 🚩. A nested task keeps its own too (OBS-194): its line is
+    // read when it has a 🚩 or a ⋯, and joins other lines by its ⋯ alone, or, for one Schedule sent on its own
+    // (OBS-254), by its subtask's ID as well.
     // [{ key, lines, at, dates: [{ date, where: [{ path, line } | { path, due: true }] }], projects }]: `lines` the
     // task's lines with a 🚩, `at` the first of them in each note, where the Problem goes.
     /**
@@ -1546,9 +1615,12 @@ export default class TimeReport {
         const marked = (/** @type {string} */ text) => text.includes("🚩") || text.includes("⋯") || /all day|\d:\d\d\s?[ap]m/i.test(text);
         const hits = /** @type {DeadlineHit[]} */ ([]), byId = /** @type {Map<string, DeadlineHit[]>} */ (new Map());
         for (const note of notes) {
-            this.shown(note).forEach((text, i) => {
-                if (!this.isTaskLine(text)) return;
-                const flagged = marked(text), id = text.includes("^") ? T.idOf(text)?.toLowerCase() ?? null : null;
+            const lines = this.shown(note), kind = index.kind(note.path);
+            lines.forEach((text, i) => {
+                const nested = !this.isTaskLine(text);
+                if (nested && !((text.includes("🚩") || text.includes("⋯")) && this.isNestedTask(lines, i))) return;
+                const sent = nested && (kind === "day" ? T.isDayLine(lines, i, read) : kind === "other" && T.isNestedSent(lines, i, read));
+                const flagged = marked(text), id = text.includes("^") && (!nested || sent) ? T.idOf(text)?.toLowerCase() ?? null : null;
                 if ((!flagged && !id) || this.eventKind(text) !== null) return;
                 const h = /** @type {DeadlineHit} */ ({ note, path: note.path, line: i, text: text.trim(), task: text.match(T.CHECKBOX)[1], id });
                 if (id) { if (!byId.has(id)) byId.set(id, []); byId.get(id).push(h); }
@@ -4832,6 +4904,10 @@ export default class TimeReport {
         // About where the day's time counts, so on both projects, as for two projects
         for (const l of this.subtaskProjectProblems(notes, index, T)) {
             place(l, { kind: "task", rule: "subtaskProject", message: this.subtaskProjectText(l, index), own: true, lead: "Project disagreement on", title: this.taskText(this.classify(l.text).body) }, [...new Set([l.noteProject, l.lineProject].filter(Boolean))]);
+        }
+        // Its task's time counts where its task says either way, so nothing billed changes: not in Fix first?
+        for (const l of this.nestedNoteProblems(notes, index, T)) {
+            place(l, { kind: "task", rule: "nestedNote", message: this.nestedNoteText(l, index), own: true, lead: "Project disagreement on", title: this.taskText(this.classify(l.text).body) }, [...new Set([l.taskProject, l.noteProject].filter(Boolean))]);
         }
         for (const t of this.deadlineProblems(notes, index, T)) {
             const message = this.deadlineText(t);

@@ -119,10 +119,11 @@ export default class AddTaskNote {
         if (!editor || !source) return;
         if (plainday.TaskIds && !plainday.TaskIds.works(source)) return;
 
-        // On a sub-task, or any line under a task or event, the note is the task's or the event's log: the line
-        // at the top of the nest (rule 5, OBS-193), named from its text, the cursor and selection set aside
+        // The note is the task line's you're on, a nested task's included (Brian, 2026-11-09, OBS-194); on a plain
+        // bullet or a time entry, the nearest task line above, or the event's, for its log. From a line under it,
+        // it's named from the task's text, the cursor and selection set aside.
         const cursor = editor.getCursor("from");
-        const top = plainday.TimeReport ? plainday.TimeReport.topOf((n) => editor.getLine(n), cursor.line).at : cursor.line;
+        const top = plainday.TimeReport ? plainday.TimeReport.taskAt((n) => editor.getLine(n), cursor.line) : cursor.line;
         const nested = top !== cursor.line;
         const lineText = editor.getLine(top);
         const selection = nested ? "" : editor.getSelection();
@@ -147,7 +148,7 @@ export default class AddTaskNote {
             } else if (target.mode === "own") {
                 await this.spread(line);
             } else if (target.mode === "blank") {
-                // The empty link goes on the task at the top of the nest, and ahead of a ↗ and a task's ID, which
+                // From a line under it, the empty link goes on the task, and ahead of a ↗ and a task's ID, which
                 // stay last (OBS-181): insert() types at the cursor, so with one of those behind it, this places it
                 const stop = this.beforeRun(lineText);
                 if (nested || stop !== null) {

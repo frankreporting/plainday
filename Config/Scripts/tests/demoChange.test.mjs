@@ -562,3 +562,132 @@ for (const lag of [false, true]) {
         assert.deepEqual(v.problems(), []);
     });
 }
+
+// OBS-194: a nested task's own deadline and note. Its test plan's steps on the demo, in order.
+for (const lag of [false, true]) {
+    test(`OBS-194's QA steps on the demo, in order${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const at = (p, text) => v.lineOf(p, text);
+        const line = (p, text) => v.notes()[p].split("\n").find((l) => l.includes(text));
+        const go = (p, text, ch = null) => { assert.notEqual(at(p, text), -1, `${p}: ${text}`); v.open(p, at(p, text), ch); };
+        const lines = (p) => v.notes()[p].split("\n");
+        const asked = () => plain(v.asked.splice(0)).map((q) => [q.title, `${q.label}: ${q.name}`, ...q.words]);
+        // What the time report lists about nested tasks, deadlines and a note in another project
+        const reported = () => {
+            v.tick();
+            const tr = v.plainday.TimeReport, ids = v.plainday.TaskIds;
+            const list = Object.entries(v.notes()).filter(([p]) => ids.inSystem(v.file(p))).map(([path, text]) => ({ path, kind: ids.kindOf(v.file(path)), text }));
+            const model = { problems: [], projectProblems: [], entries: [], billing: null };
+            tr.addTaskProblems(model, tr.appIndex(), list);
+            return plain([...model.problems, ...model.projectProblems].filter((p) => p.kind === "subtask" || ["deadline", "subtaskProject", "nestedNote"].includes(p.rule)).map((p) => p.said ?? p.message));
+        };
+        const D17 = day("2026-09-17");
+        const HERO = "Pick a hero image for each category", BOOK = "Book two store staff to model the jackets", PRINT = "Confirm the print run with Rafe";
+        const inWords = "\t- [ ] Pick a hero".length;
+        const before = reported();
+
+        // 1. A nested task's own deadline: on its line, its task unchanged, the cursor on the same words
+        const homepage = line(D17, "Homepage build: category pages");
+        go(D17, HERO, inWords);
+        await v.dueDate("2026-09-25");
+        assert.equal(line(D17, HERO), `\t- [ ] ${HERO} [[2026-09-25|🚩 9/25]] `);
+        assert.equal(line(D17, "Homepage build: category pages"), homepage);
+        assert.deepEqual(v.placed(), { line: at(D17, HERO), ch: inWords });
+        assert.deepEqual(v.notices, []);
+
+        // 2. Its own note: in its task's project, with the 🚩 as its due, the ⋯ on the nested line only, no ⭕
+        go(D17, HERO, inWords);
+        await v.addTaskNote();
+        assert.equal(line(D17, HERO), `\t- [ ] ${HERO} [[2026-09-25|🚩 9/25]] [[${HERO}|⋯]]`);
+        const HERO_NOTE = `Projects/Freelance/Kestrel Outfitters 2026/${HERO}.md`;
+        assert.match(v.notes()[HERO_NOTE], /^due: 2026-09-25$/m);
+        assert.match(v.notes()[HERO_NOTE], /^parent: "\[\[Kestrel Outfitters 2026[|\]]/m);
+        assert.equal(line(D17, "Homepage build: category pages"), homepage);
+        assert.deepEqual(asked(), []);
+        assert.deepEqual(v.notices, []);
+
+        // 3. A project change on its task takes the nested task's note along, and the question names it
+        // By the time you run the next command, Obsidian has read the new note
+        v.tick();
+        go(D17, "Homepage build: category pages");
+        await v.addProjectLink(CATALOG);
+        assert.deepEqual(asked(), [["Move task?", `Task: ${HERO}`, "Any subtasks and task notes will also move to ⭕ Kestrel Fall Catalog."]]);
+        assert.equal(line(D17, "Homepage build: category pages"), "- [ ] Homepage build: category pages [[Kestrel Fall Catalog|⭕]]");
+        const HERO_CAT = `Projects/Freelance/Kestrel Outfitters 2026/Kestrel Fall Catalog/${HERO}.md`;
+        assert.ok(v.notes()[HERO_CAT] && !v.notes()[HERO_NOTE]);
+        assert.match(v.notes()[HERO_CAT], /^parent: "\[\[Kestrel Fall Catalog[|\]]/m);
+        assert.equal(line(D17, HERO), `\t- [ ] ${HERO} [[2026-09-25|🚩 9/25]] [[${HERO}|⋯]]`, "still nested, with no ⭕");
+        assert.deepEqual(reported(), before);
+
+        // 4. Due date again, which sets the note's due; from a bullet, the nearest task line above; an event has none
+        v.notices.length = 0;
+        go(D17, HERO, inWords);
+        await v.dueDate("2026-09-28");
+        assert.equal(line(D17, HERO), `\t- [ ] ${HERO} [[2026-09-28|🚩 9/28]] [[${HERO}|⋯]]`);
+        assert.match(v.notes()[HERO_CAT], /^due: 2026-09-28$/m);
+        assert.ok(!line(D17, "Homepage build: category pages").includes("🚩"));
+        go(D17, "Imogen sent the tone guide");
+        await v.dueDate("2026-09-26");
+        assert.equal(line(D17, "Write the category blurbs"), "\t- [ ] Write the category blurbs [[2026-09-26|🚩 9/26]] ");
+        assert.ok(!line(D17, "Homepage build: category pages").includes("🚩"));
+        assert.deepEqual(v.notices, []);
+        go(D17, "quick check-in, not billing it");
+        assert.equal(await v.dueDate("2026-09-26"), null);
+        assert.deepEqual(v.notices.splice(0), ["An event has no deadline, so none was set"]);
+
+        // 5. A change from the nested task's note, to another project than its task's: it's a task of its own
+        v.open(HERO_CAT, 0);
+        await v.moveToProject(KESTREL);
+        assert.deepEqual(asked(), [["Move task?", `Task: ${HERO}`, "Any subtasks and task notes will also move to ⭕ Kestrel Outfitters 2026."]]);
+        const top = at(D17, "Homepage build: category pages");
+        assert.deepEqual(lines(D17).slice(top, top + 4), [
+            "- [ ] Homepage build: category pages [[Kestrel Fall Catalog|⭕]]",
+            "\t- [ ] Write the category blurbs [[2026-09-26|🚩 9/26]] ",
+            "\t\t- Imogen sent the tone guide",
+            `- [ ] ${HERO} [[2026-09-28|🚩 9/28]] [[Kestrel Outfitters 2026|⭕]] [[${HERO}|⋯]]`,
+        ]);
+        assert.ok(v.notes()[HERO_NOTE] && !v.notes()[HERO_CAT]);
+
+        // 6. In a project note: the note is filed in that project, and the line stays nested
+        go(CATALOG, BOOK, "\t- [ ] Book two".length);
+        await v.addTaskNote();
+        const shoot = at(CATALOG, "Shoot day on the 24th");
+        assert.deepEqual(lines(CATALOG).slice(shoot, shoot + 2), ["- [ ] Shoot day on the 24th", `\t- [ ] ${BOOK} [[${BOOK}|⋯]]`]);
+        const BOOK_NOTE = `Projects/Freelance/Kestrel Outfitters 2026/Kestrel Fall Catalog/${BOOK}.md`;
+        assert.ok(v.notes()[BOOK_NOTE]);
+        assert.deepEqual(asked(), []);
+
+        // 7. The report: a nested 🚩 against its note's due, and a nested task's note in another project
+        go(CATALOG, BOOK, "\t- [ ] Book two".length);
+        await v.dueDate("2026-09-23");
+        assert.match(v.notes()[BOOK_NOTE], /^due: 2026-09-23$/m);
+        assert.deepEqual(reported(), before);
+        await v.app.vault.process(v.file(BOOK_NOTE), (t) => t.replace("due: 2026-09-23", "due: 2026-09-26"));
+        assert.deepEqual(reported().filter((m) => !before.includes(m)), ["belongs to a task whose deadlines differ, 9/23/26 and 9/26/26: run DueDate on any of its lines to give it one"]);
+        go(CATALOG, BOOK, "\t- [ ] Book two".length);
+        await v.dueDate("2026-09-23");
+        assert.deepEqual(reported(), before);
+        const BOOK_PINE = `Projects/Freelance/Pinecrest Library Brochure/${BOOK}.md`;
+        await v.app.fileManager.renameFile(v.file(BOOK_NOTE), BOOK_PINE);
+        const said = "is nested under a task in [[Kestrel Fall Catalog]], but its note [[Book two store staff to model the jackets]] is filed in [[Pinecrest Library Brochure]]. Run MoveToProject on the note and pick [[Kestrel Fall Catalog]]";
+        assert.deepEqual(reported().filter((m) => !before.includes(m)), [said, said], "on both projects");
+        v.open(BOOK_PINE, 0);
+        await v.moveToProject(CATALOG);
+        assert.deepEqual(asked(), [["Move task?", `Task: ${BOOK}`, "Any subtasks and task notes will also move to ⭕ Kestrel Fall Catalog."]]);
+        assert.ok(v.notes()[BOOK_NOTE] && !v.notes()[BOOK_PINE]);
+        assert.deepEqual(lines(CATALOG).slice(shoot, shoot + 2), ["- [ ] Shoot day on the 24th", `\t- [ ] ${BOOK} [[2026-09-23|🚩 9/23]] [[${BOOK}|⋯]]`], "still nested");
+        assert.deepEqual(reported(), before);
+
+        // 8. Under an event: its own 🚩 and ⋯, and a task note in the event's project
+        const call = line(D17, "Call with Rafe Oakes");
+        go(D17, PRINT, "\t- [ ] Confirm".length);
+        await v.dueDate("2026-09-25");
+        go(D17, PRINT, "\t- [ ] Confirm".length);
+        await v.addTaskNote();
+        assert.equal(line(D17, PRINT), `\t- [ ] ${PRINT} [[2026-09-25|🚩 9/25]] [[${PRINT}|⋯]]`);
+        assert.match(v.notes()[`Projects/Freelance/Pinecrest Library Brochure/${PRINT}.md`], /^due: 2026-09-25$/m);
+        assert.equal(line(D17, "Call with Rafe Oakes"), call);
+        assert.deepEqual(reported(), before, "no 🚩 or ⋯ on a nested line is listed");
+        assert.deepEqual(v.problems(), []);
+    });
+}

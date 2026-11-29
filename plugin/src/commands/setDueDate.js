@@ -130,18 +130,20 @@ export default class DueDate {
         if (view.file && plainday.TaskIds && !plainday.TaskIds.works(view.file)) return;
 
         const editor = view.editor;
-        // On a sub-task, or any line under a task, the deadline is the task's: the line at the top of the nest
-        // (rule 5, OBS-193). An event has none (rule 14), whatever its form.
+        // The deadline is the task line's you're on, a nested task's included, which keeps its own (Brian, 2026-11-09,
+        // OBS-194); on a plain bullet or a time entry, the nearest task line above. An event has none (rule 14),
+        // whatever its form, though a task nested under one can.
         const cursor = editor.getCursor();
-        const top = plainday.TimeReport.topOf((n) => editor.getLine(n), cursor.line);
-        if (top.event) {
+        const tr = plainday.TimeReport, lineAt = (/** @type {number} */ n) => editor.getLine(n);
+        const lineNum = tr.taskAt(lineAt, cursor.line);
+        const read = editor.getLine(lineNum);
+        if (tr.eventKind(read)) {
             new Notice("An event has no deadline, so none was set");
             return;
         }
-        const lineNum = top.at;
 
         // Bail unless the line starts with a checklist box: "- [ ]", "- [x]", "- [>]", etc.
-        if (top.box === null) {
+        if (!/^\s*[-*+]\s+\[.\]/.test(read)) {
             new Notice("Not on a checklist item");
             return;
         }
@@ -150,7 +152,7 @@ export default class DueDate {
 
         const foldBefore = view.currentMode.getFoldInfo?.();
 
-        const read = top.line, file = view.file;
+        const file = view.file;
         plainday.DatePrompt.open("Due date", async ({ m }, modal) => {
             const lineText = editor.getLine(lineNum);
             // The date box waited on you: don't write into a line that changed meanwhile (rule 12)
@@ -184,8 +186,8 @@ export default class DueDate {
 
     // Every other line of the task on line `start` ({ file, at }, the one just written) gets the same 🚩, and
     // its task note gets the date as its `due` (rule 16: a command writes every copy it finds). A task's lines
-    // are TaskChange.find's, from the top of the nest, with `family: false`: by ID and by ⋯, never a subtask's,
-    // which keeps its own deadline. An event line among them gets none. Says nothing when it all went through, only
+    // are TaskChange.find's, with `family: false`: by ID and by ⋯, a nested task's by its ⋯, never a subtask's or a
+    // nested task's under it, which keeps its own deadline. An event line among them gets none. Says nothing when it all went through, only
     // what it couldn't write or left alone (Brian, 2026-11-07: no notice for what you'd expect); never throws into
     // the date box.
     /**

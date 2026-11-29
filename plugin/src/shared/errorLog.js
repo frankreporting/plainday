@@ -39,7 +39,7 @@ export default class ErrorLog {
         "Area with a rate and no rate_type", "Earned date problem", "Projects inside each other",
         "Note's parent differs from its folder", "Project setting",
         "Line and note name different projects", "Two project links on one line", "Line's note waits in the Inbox",
-        "Subtask in another project than its note", "⭕ outside a periodic note",
+        "Subtask in another project than its note", "Nested task's note in another project", "⭕ outside a periodic note",
         "Mark on a nested task", "Task lines disagree", "Task in two notes", "Two ⋯ notes on one task", "Two deadlines on one task",
         "Day link labeled with another day", "Link stopped working", "Calendar not synced", "Event skipped", "Held back changes", "Skipped lines",
     ];
@@ -55,7 +55,7 @@ export default class ErrorLog {
     static RULE = {
         notes: "Task in two notes", ownNotes: "Two ⋯ notes on one task",
         stray: "⭕ outside a periodic note", subtaskProject: "Subtask in another project than its note", deadline: "Two deadlines on one task",
-        dayLabel: "Day link labeled with another day",
+        nestedNote: "Nested task's note in another project", dayLabel: "Day link labeled with another day",
     };
     // A billed row's change (Billing.changes)
     static CHANGE = {
