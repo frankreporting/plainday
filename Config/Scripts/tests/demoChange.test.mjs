@@ -339,7 +339,7 @@ for (const lag of [false, true]) {
         for (const p of [PINECREST, KESTREL, W38, SEP, YEAR]) {
             // Brian's words from the test round, as the step says
             const said = r.problems(p).filter((l) => l.includes("Send final copy to Rafe"));
-            assert.deepEqual(said, ["> - Project disagreement on [[2026-09-17|9/17/26]] line 18: `Send final copy to Rafe` names and counts toward [[Kestrel Outfitters 2026]], but it's a subtask of [[Write brochure copy]], which is filed in [[Pinecrest Library Brochure]]. Choose one project by running AddProjectLink on one of its task lines or MoveToProject on the task note"], `${p}:\n${r.problems(p).join("\n")}`);
+            assert.deepEqual(said, ["> - Project disagreement on [[2026-09-17|9/17/26]] line 19: `Send final copy to Rafe` names and counts toward [[Kestrel Outfitters 2026]], but it's a subtask of [[Write brochure copy]], which is filed in [[Pinecrest Library Brochure]]. Choose one project by running AddProjectLink on one of its task lines or MoveToProject on the task note"], `${p}:\n${r.problems(p).join("\n")}`);
         }
         v.asked.length = 0;
         go(day("2026-09-17"), "Send final copy to Rafe");
@@ -416,13 +416,14 @@ for (const lag of [false, true]) {
         await v.addProjectLink(CATALOG);
         assert.deepEqual(plain(v.asked), []);
         const homepage = at(D17, "Homepage build: category pages");
-        assert.deepEqual(lines(D17).slice(homepage, homepage + 4), [
+        assert.deepEqual(lines(D17).slice(homepage, homepage + 5), [
             "- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]]",
             "\t- [ ] Write the category blurbs",
             "\t\t- Imogen sent the tone guide",
+            "\t\t- [ ] Draft the outerwear blurb",
             "- [ ] Pick a hero image for each category [[Kestrel Fall Catalog|⭕]]",
         ]);
-        assert.deepEqual(v.placed(), { line: homepage + 3, ch: ch - 1 });
+        assert.deepEqual(v.placed(), { line: homepage + 4, ch: ch - 1 });
         assert.deepEqual(v.problems(), []);
 
         // 2. A subtask's day to another project: it asks, then leaves its task note for the new To Do
@@ -475,10 +476,11 @@ for (const lag of [false, true]) {
         go(D17, "Imogen sent the tone guide");
         await v.addProjectLink(PINECREST);
         const top = at(D17, "Homepage build: category pages");
-        assert.deepEqual(lines(D17).slice(top, top + 4), [
+        assert.deepEqual(lines(D17).slice(top, top + 5), [
             "- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]]",
             "- [ ] Write the category blurbs [[Pinecrest Library Brochure|⭕]]",
             "\t- Imogen sent the tone guide",
+            "\t- [ ] Draft the outerwear blurb",
             "- [ ] Pick a hero image for each category [[Kestrel Fall Catalog|⭕]]",
         ]);
         assert.deepEqual(v.problems(), []);
@@ -640,10 +642,11 @@ for (const lag of [false, true]) {
         await v.moveToProject(KESTREL);
         assert.deepEqual(asked(), [["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ Kestrel Outfitters 2026."]]);
         const top = at(D17, "Homepage build: category pages");
-        assert.deepEqual(lines(D17).slice(top, top + 4), [
+        assert.deepEqual(lines(D17).slice(top, top + 5), [
             "- [ ] Homepage build: category pages [[Kestrel Fall Catalog|⭕]]",
             "\t- [ ] Write the category blurbs [[2026-09-26|🚩 9/26]] ",
             "\t\t- Imogen sent the tone guide",
+            "\t\t- [ ] Draft the outerwear blurb",
             `- [ ] ${HERO} [[2026-09-28|🚩 9/28]] [[Kestrel Outfitters 2026|⭕]] [[${HERO}|⋯]]`,
         ]);
         assert.ok(v.notes()[HERO_NOTE] && !v.notes()[HERO_CAT]);

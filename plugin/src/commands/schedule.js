@@ -71,12 +71,14 @@ export default class Schedule {
         const cursor = editor.getCursor().line;
         const tr = plainday.TimeReport, lineAt = (/** @type {number} */ n) => editor.getLine(n);
         // A nested task, or a plain bullet or time entry under one, is sent on its own, by way of its parent's note
-        // (OBS-254): the task line the cursor is on, when the task at the top of the nest is its parent. Nested two
-        // deep, it acts on the top until OBS-264.
+        // (OBS-254): the task line the cursor is on, through the note of the line it's nested under, at any depth
+        // (OBS-264): the task at the top of the nest, the event there, or a nested task, whose own note it is. An
+        // event nested under a task is against the rules: under one, Schedule acts on the top, as below.
         const top = tr.topOf(lineAt, cursor);
         const at = tr.taskAt(lineAt, cursor);
-        if (at !== top.at && tr.indentWidth(top.line) === 0 && !tr.eventKind(lineAt(at)) && tr.parentAt(lineAt, at) === top.at) {
-            return this.sendNested({ editor, srcFile, at, parent: top.at, named: at !== cursor ? this.nameOf(lineAt(at)) : null });
+        const parent = at !== top.at ? tr.parentAt(lineAt, at) : null;
+        if (parent !== null && tr.indentWidth(top.line) === 0 && !tr.eventKind(lineAt(at)) && (parent === top.at || !tr.eventKind(lineAt(parent)))) {
+            return this.sendNested({ editor, srcFile, at, parent, named: at !== cursor ? this.nameOf(lineAt(at)) : null });
         }
         // Rule 5 (OBS-193): on any other line under a task or event, Schedule acts on the line at the top of the
         // nest, in every note. Events belong to the calendar, in any of their forms (rule 1): moving one here
@@ -245,8 +247,8 @@ export default class Schedule {
                 // notes stay under the [>] line. A [>] line with no ID in a periodic note (a hand edit) is never taken
                 // out: it gets an ID and the forward date like a first send, and an open copy goes.
                 end = Schedule.nest(now, lineNum).end;
-                const go = Schedule.openSteps(now, lineNum, end);
-                for (let k = lineNum + 1; k <= end; k++) if (!go.has(k) && now[k].replace(/\r$/, "").trim()) kept.push(now[k]);
+                const { go, split } = Schedule.openSteps(now, lineNum, end, periodic ? (sourceIsDaily ? "day" : null) : "other");
+                for (let k = lineNum + 1; k <= end; k++) if ((!go.has(k) || split.has(k)) && now[k].replace(/\r$/, "").trim()) kept.push(split.has(k) ? Schedule.leftSent(now[k]) : now[k]);
                 const out = (/** @type {string} */ l) => (l.startsWith(indent) ? l.slice(indent.length) : l.trimStart()).replace(/\r$/, "");
                 outgoing = [periodic ? copy : this.sentLine(copy, srcFile), ...[...go].filter((k) => now[k].replace(/\r$/, "").trim()).map((k) => out(now[k]))];
             } else {
@@ -363,18 +365,21 @@ export default class Schedule {
         return reopened ? `Reopened${what} on ${label}${counts}` : `${forwarded ? "Forwarded" : "Moved"}${what} to ${label}`;
     }
 
-    // Schedule on a nested task, line `at` of `srcFile` open in `editor`, nested under the task at the top of its
-    // nest, line `parent` (OBS-254): it's sent on its own, and stays tied to its parent.
+    // Schedule on a nested task, line `at` of `srcFile` open in `editor`, nested under line `parent`, the task or
+    // event at the top of its nest (OBS-254) or a nested task (OBS-264): it's sent on its own, and stays tied to
+    // its parent.
     //   - In a note that isn't a periodic note (a project, area, task or plain note, or a log), it stays where it is,
     //     under its parent, as [>] with the forward date and its ID, and the new day gets it as any line sent from
     //     that note: the note's ⭕ (or 🗃️) and a ↗ to its line there, or for a project or area note a ⭕ (or 🗃️)
     //     that links its line. No note is made (Brian, 11/28).
-    //   - In a periodic note, it goes by way of its parent's note, found, or made the way Add note makes one (asking
-    //     what it asks, and stopping where it stops), after the date is asked: the note gets it at the left edge,
+    //   - In a periodic note, it goes by way of its parent's note (a nested task's own note, OBS-194, with the ⋯ on
+    //     that line only), found, or made the way Add note makes one (asking what it asks, and stopping where it
+    //     stops), after the date is asked: the note gets it at the left edge,
     //     already sent ([>], the forward date, its ID), and the new day gets it as a line sent from that note. From
     //     a day it stays under its parent as the day's [>] line; from a week, a month or a year it comes out, and
     //     what doesn't go with it moves into the note under its [>] line.
-    // Its open nested tasks go to the new day. Its ID is its own block ID unless another note has it, else a new
+    // Its open nested tasks go to the new day; one whose own nest holds a sent line is forwarded instead (openSteps,
+    // OBS-264). Its ID is its own block ID unless another note has it, else a new
     // one. The note first, then the new day, then the line here, so a write that fails can't lose it. A notice only
     // when the line leaves this note. On a nested line Schedule sent already, the subtask's open line moves
     // (reschedule). `named`: the task's name, for a notice, when run from under it.
@@ -434,7 +439,7 @@ export default class Schedule {
             }
             const now = Schedule.editorLines(editor);
             const { end } = Schedule.nest(now, line);
-            const go = Schedule.openSteps(now, line, end);
+            const { go, split } = Schedule.openSteps(now, line, end, daily ? "day" : periodic ? null : "other");
             let taskId = id;
             if (taskId && tasks.linesOf(taskId).some((l) => l.file.path !== srcFile.path)) {
                 new Notice(`This line's block ID ^${taskId} is also on a line in another note, so the task got a new ID; a link to ^${taskId} in this note needs the new one`);
@@ -447,7 +452,7 @@ export default class Schedule {
             /** @type {number[]} */
             const under = [];
             for (let k = line + 1; k <= end; k++) if (now[k].replace(/\r$/, "").trim()) under.push(k);
-            const staying = under.filter((k) => !go.has(k));
+            const staying = under.filter((k) => !go.has(k) || split.has(k));
             const outgoing = [this.sentLine(`- [${status === "/" ? "/" : " "}] ${body} ^${taskId}`, note ?? srcFile), ...under.filter((k) => go.has(k)).map((k) => out(now[k]))];
             const stays = daily || !periodic;
             // From a day, the notes under it leave the day (OBS-211): into its own note when it has one (its ⋯),
@@ -457,7 +462,7 @@ export default class Schedule {
             const notesStay = own?.stays ?? null;
             const moving = mine && !notesStay ? mine.at : new Set();
             const intoNote = note ? [T.withForward(`- [>] ${body} ^${taskId}`, fwd), ...(stays ? (own?.note ? [] : staying.filter((k) => moving.has(k))) : staying).map((k) => out(now[k]))] : [];
-            const kept = stays ? [T.withForward(`${indent}${bullet}[>] ${body} ^${taskId}`, fwd), ...staying.filter((k) => !moving.has(k)).map((k) => now[k].replace(/\r$/, ""))] : [];
+            const kept = stays ? [T.withForward(`${indent}${bullet}[>] ${body} ^${taskId}`, fwd), ...staying.filter((k) => !moving.has(k)).map((k) => (split.has(k) ? Schedule.leftSent(now[k]) : now[k]).replace(/\r$/, ""))] : [];
 
             // Its notes into its own note, then the note, then the new day, then the line here
             if (own?.note && moving.size) {
@@ -1253,20 +1258,56 @@ export default class Schedule {
 
     // The lines under line `at` (to `end`) that go when the task moves on with something left behind (OBS-210):
     // each open sub-task ([ ] or [/]) directly under it, with everything under that one, unless time is logged
-    // under it. A Set of line indexes.
-    /** @param {string[]} lines @param {number} at @param {number} end @returns {Set<number>} */
-    static openSteps(lines, at, end) {
-        const tr = plainday.TimeReport;
+    // under it. { go, split }: Sets of line indexes. `where` says what the note is, "day" for a daily note, "other"
+    // for a note that isn't a periodic note: there, an open sub-task whose own nest holds a line Schedule sent
+    // and left in place (holdsDayLine on a day, holdsSent in a note, OBS-264) doesn't go whole, since that line
+    // never leaves its note. It's forwarded like its task: its line is in `go`, as it is, and in `split`, to stay as
+    // [>] too (leftSent) with what doesn't go, and the lines under it part by the same rule, at any depth. One
+    // ending in an ID (a subtask open under its task again, OBS-364) goes whole, as before.
+    /**
+     * @param {string[]} lines
+     * @param {number} at
+     * @param {number} end
+     * @param {"day" | "other" | null} [where]
+     * @returns {{ go: Set<number>, split: Set<number> }}
+     */
+    static openSteps(lines, at, end, where = null) {
+        const tr = plainday.TimeReport, T = plainday.TaskIds.constructor;
         const raw = lines.map((l) => l.replace(/\r$/, ""));
         /** @type {Set<number>} */
-        const go = new Set();
-        for (let j = at + 1; j <= end;) {
-            if (!raw[j].trim()) { j++; continue; }
-            const last = Math.min(tr.subtreeEnd(raw, j), end);
-            if (/^\s*[-*+]\s+\[[ /]\]/.test(raw[j]) && !Schedule.nest(raw.slice(0, last + 1), j).time) for (let k = j; k <= last; k++) go.add(k);
-            j = last + 1;
-        }
-        return go;
+        const go = new Set(), /** @type {Set<number>} */ split = new Set();
+        const holds = (/** @type {number} */ j, /** @type {number} */ last) => !T.idOf(raw[j]) && (where === "day" ? Schedule.holdsDayLine(raw, j, last) : where === "other" && Schedule.holdsSent(raw, j, last));
+        const walk = (/** @type {number} */ from, /** @type {number} */ to) => {
+            for (let j = from + 1; j <= to;) {
+                if (!raw[j].trim()) { j++; continue; }
+                const last = Math.min(tr.subtreeEnd(raw, j), to);
+                if (/^\s*[-*+]\s+\[[ /]\]/.test(raw[j]) && !Schedule.nest(raw.slice(0, last + 1), j).time) {
+                    if (holds(j, last)) {
+                        go.add(j);
+                        split.add(j);
+                        walk(j, last);
+                    } else for (let k = j; k <= last; k++) go.add(k);
+                }
+                j = last + 1;
+            }
+        };
+        walk(at, end);
+        return { go, split };
+    }
+
+    // Whether the nest under line `at` of `lines` (to `end`), in a note that isn't a periodic note, holds a nested
+    // task Schedule sent on its own and left there (TaskIds.isNestedSent), which never leaves that note
+    /** @param {string[]} lines @param {number} at @param {number} end @returns {boolean} */
+    static holdsSent(lines, at, end) {
+        const T = plainday.TaskIds.constructor;
+        for (let k = at + 1; k <= end; k++) if (T.isNestedSent(lines, k)) return true;
+        return false;
+    }
+
+    // `line`, an open nested task forwarded with its task (openSteps's `split`), as it stays: [>]
+    /** @param {string} line @returns {string} */
+    static leftSent(line) {
+        return line.replace(/\[(.)\]/, "[>]");
     }
 
     // Line `at` of `lines`, in a periodic note (`daily`: a daily note), as Schedule treats it. From a day, with
@@ -1301,12 +1342,12 @@ export default class Schedule {
         // keeps its box, a finished one reopening (OBS-254)
         if (daily && (w.time || Schedule.holdsDayLine(lines, at, w.end))) {
             const raw = lines.map((l) => l.replace(/\r$/, ""));
-            const go = Schedule.openSteps(lines, at, w.end);
+            const { go, split } = Schedule.openSteps(lines, at, w.end, "day");
             const cr = line.endsWith("\r") ? "\r" : "";
             const stays = raw[at].replace(/\[(.)\]/, "[>]");
             const kept = [(forward ? T.withForward(stays, forward) : stays) + cr];
             const taken = notes ? Schedule.notesOf(lines, at, w.end) : { at: new Set(), text: [] };
-            for (let k = at + 1; k <= w.end; k++) if (!go.has(k) && !taken.at.has(k) && raw[k].trim()) kept.push(lines[k]);
+            for (let k = at + 1; k <= w.end; k++) if ((!go.has(k) || split.has(k)) && !taken.at.has(k) && raw[k].trim()) kept.push(split.has(k) ? Schedule.leftSent(lines[k]) : lines[k]);
             const copy = w.time ? "/" : finished ? (started ? "/" : " ") : box;
             const outgoing = [going(out(line)).replace(/\[(.)\]/, `[${copy}]`), ...[...go].filter((k) => raw[k].trim()).map((k) => out(lines[k]))];
             return { lines: [...lines.slice(0, at), ...kept, ...lines.slice(w.end + 1)], outgoing, moved: "forwarded", end: w.end, kept, notes: taken.text };

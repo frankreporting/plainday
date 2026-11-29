@@ -584,7 +584,34 @@ The new task note "Homepage build - category pages", in Kestrel Outfitters 2026:
 
 - **Its open nested tasks go along**, as with any task.
 - **Scheduling the task afterwards** from a day forwards it, rather than moving it: its day `[>]` lines keep it on its day, as time does, and its open nested tasks go on.
-- **Nested two deep,** Schedule still moves the whole task.
+- **Nested two deep or more,** it goes the same way, by way of the note of the task it's nested under. That's the nested task's own note, made if it has none, with the ⋯ on that nested task only. In a note that isn't a periodic note it stays where it is, as one deep. On 9/17 in the demo:
+
+```
+Before, 9/17:
+- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]]
+	- [ ] Pick a hero image for each category
+	- [ ] Write the category blurbs
+		- Imogen sent the tone guide
+		- [ ] Draft the outerwear blurb
+
+Schedule on "Draft the outerwear blurb", to 9/19.
+
+After, 9/17:
+- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]]
+	- [ ] Pick a hero image for each category
+	- [ ] Write the category blurbs [[Write the category blurbs|⋯]]
+		- Imogen sent the tone guide
+		- [>] Draft the outerwear blurb [[2026-09-19#^d7ob1b|9/19]] ^d7ob1b
+
+The new task note "Write the category blurbs", in Kestrel Outfitters 2026:
+- [>] Draft the outerwear blurb [[2026-09-19#^d7ob1b|9/19]] ^d7ob1b
+
+9/19:
+- [ ] Draft the outerwear blurb [[Kestrel Outfitters 2026|⭕]] [[Write the category blurbs#^d7ob1b|↗]] ^d7ob1b
+```
+
+- **Scheduling a task above it afterwards** forwards the nested task in between, like its task. *Schedule* on *Homepage build: category pages* then leaves *Write the category blurbs* on 9/17 as `[>]`, with its bullet and the `[>]` line still under it, and an open copy of it, with its ⋯, goes on under the task. In a note, a nested task with a sent line under it is forwarded the same way when its task is sent.
+- **Under an event nested under a task** (which the rules don't allow), Schedule still moves the whole task.
 
 ### Checking off a task
 
@@ -971,6 +998,7 @@ Before, 9/17:
 	- [ ] Pick a hero image for each category
 	- [ ] Write the category blurbs
 		- Imogen sent the tone guide
+		- [ ] Draft the outerwear blurb
 
 Add project link on "Pick a hero image for each category", picking Kestrel Fall Catalog.
 
@@ -978,6 +1006,7 @@ After, 9/17:
 - [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]]
 	- [ ] Write the category blurbs
 		- Imogen sent the tone guide
+		- [ ] Draft the outerwear blurb
 - [ ] Pick a hero image for each category [[Kestrel Fall Catalog|⭕]]
 ```
 
