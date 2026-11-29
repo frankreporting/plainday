@@ -1,7 +1,7 @@
 import { ButtonComponent, FuzzySuggestModal, Modal, moment, normalizePath, Notice, stringifyYaml } from "obsidian";
 import { app, plainday } from "../host.js";
 
-/** @import { CachedMetadata, Editor, EditorPosition, TFile, WorkspaceLeaf } from "obsidian" */
+/** @import { CachedMetadata, Editor, EditorPosition, MarkdownView, TFile, WorkspaceLeaf } from "obsidian" */
 /** @import { MomentFn, SomeView, Templater } from "../host.js" */
 /** @import { ChangeLine, Found, NoteName } from "../shared/taskChange.js" */
 /** @import { NameReader } from "../shared/taskIds.js" */
@@ -442,6 +442,26 @@ export default class AddTaskNote {
         if (target.kind === "event") await this.linkEvent(line, target.name);
         else await this.linkTask(line, target.name, { from: target.from, to: target.to });
         return AddTaskNote.OWN_NOTE_LINK.test(editor.getLine(at)) ? own() : null;
+    }
+
+    // noteFor for line `at` of `file`, a note that may not be open (OBS-211): Schedule moves a task's line on a day
+    // from another note, and its notes need its note. Through the note's editor when it's open in editing view;
+    // else the line is read from the note itself, and written through the vault as every line of the task is.
+    /**
+     * @param {TFile} file
+     * @param {number} at
+     * @returns {Promise<TFile | null>}
+     */
+    async noteForLine(file, at) {
+        const view = app.workspace.getLeavesOfType("markdown").map((l) => /** @type {MarkdownView} */ (l.view)).find((v) => v?.file?.path === file.path && v.editor && (v.getMode?.() ?? "source") === "source");
+        if (view) return this.noteFor(view.editor, file, at);
+        const read = async () => (await plainday.TaskIds.readNow(file)).split("\n").map((l) => l.replace(/\r$/, ""));
+        const lines = await read();
+        const reader = { getLine: (/** @type {number} */ n) => lines[n] ?? "", lineCount: () => lines.length, getValue: () => lines.join("\n"), getCursor: () => ({ line: at, ch: 0 }), setCursor: () => {} };
+        await this.noteFor(/** @type {Editor} */ (/** @type {unknown} */ (reader)), file, at);
+        // The line as it is now, since the reader's lines are from before
+        const now = (await read())[at] ?? "";
+        return AddTaskNote.OWN_NOTE_LINK.test(now) ? plainday.TaskChange.linked(now, file.path)[0] ?? null : null;
     }
 
     // The note `name` resolves to, preferring one outside Archive when notes there share the name

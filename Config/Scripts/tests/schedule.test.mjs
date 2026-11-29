@@ -395,11 +395,14 @@ test("Schedule: a task scheduled into the note it's in stays put (OBS-96)", asyn
 
 test("leaveBehind: from a day, with time logged under it, the line stays [>] with its time, finished sub-tasks and notes, and a [/] copy goes with its open sub-tasks; otherwise, or from a week, it moves whole (OBS-181, OBS-193, OBS-210)", () => {
     const lines = ["- [ ] A ^aaaaaa", "\t- note", "- [ ] B ^bbbbbb", "\t- 9:00am - 9:30am", "\t- [x] b1", "\t- [ ] b2", "\t\t- [x] under b2", "\t- a note", "", "\t- [/] b3", "\t- [ ] b4 with time", "\t\t- 10:00am - 10:15am", "- [ ] C"];
-    assert.deepEqual(plainOf(Schedule.leaveBehind(lines, 0, { daily: true })), { lines: lines.slice(2), outgoing: ["- [ ] A ^aaaaaa", "\t- note"], moved: "moved", end: 1, kept: [] });
+    assert.deepEqual(plainOf(Schedule.leaveBehind(lines, 0, { daily: true })), { lines: lines.slice(2), outgoing: ["- [ ] A ^aaaaaa", "\t- note"], moved: "moved", end: 1, kept: [], notes: [] });
     const b = plainOf(Schedule.leaveBehind(lines, 2, { daily: true }));
     assert.deepEqual(b.kept, ["- [>] B ^bbbbbb", "\t- 9:00am - 9:30am", "\t- [x] b1", "\t- a note", "\t- [ ] b4 with time", "\t\t- 10:00am - 10:15am"]);
     assert.deepEqual(b.lines, ["- [ ] A ^aaaaaa", "\t- note", ...b.kept, "- [ ] C"]);
-    assert.deepEqual([b.outgoing, b.moved, b.end], [["- [/] B ^bbbbbb", "\t- [ ] b2", "\t\t- [x] under b2", "\t- [/] b3"], "forwarded", 11]);
+    assert.deepEqual([b.outgoing, b.moved, b.end, b.notes], [["- [/] B ^bbbbbb", "\t- [ ] b2", "\t\t- [x] under b2", "\t- [/] b3"], "forwarded", 11, []]);
+    // With `notes`, its notes come off the day too, for its note (OBS-211)
+    const n = plainOf(Schedule.leaveBehind(lines, 2, { daily: true, notes: true }));
+    assert.deepEqual([n.kept, n.notes, n.outgoing], [["- [>] B ^bbbbbb", "\t- 9:00am - 9:30am", "\t- [x] b1", "\t- [ ] b4 with time", "\t\t- 10:00am - 10:15am"], ["- a note"], b.outgoing]);
     // From a week everything goes, time included, blank lines aside
     assert.deepEqual(plainOf(Schedule.leaveBehind(lines, 2, { daily: false })).outgoing, ["- [ ] B ^bbbbbb", ...lines.slice(3, 12).filter((l) => l).map((l) => l)]);
     // An event nested under a task (against the rules) is its note like anything else, and goes with it

@@ -591,7 +591,7 @@ export default class CheckOff {
         // Its time here bills as it did, whatever the later line says (withFree)
         const free = plainday.TimeReport.freeLine(text).free;
         const moved = await S.moveTask({ id, lines, dest });
-        if (!moved.ok) { new Notice(moved.notice); return false; }
+        if (!moved.ok) { if (!moved.said) new Notice(moved.notice); return false; }
         // Its line here, open again now, finished
         await S.rewrite(file, (t) => {
             const ls = t.split("\n"), at = S.constructor.taskLine(ls, id, " /");
@@ -791,7 +791,7 @@ export default class CheckOff {
             // As Schedule moves a finished task to today: its line there opens, and the day it was done keeps a
             // [>] line with any time logged under it
             const moved = await S.moveTask({ id, lines: fresh, dest: this.todayDest() });
-            new Notice(moved.notice);
+            if (!moved.said) new Notice(moved.notice);
         }
     }
 

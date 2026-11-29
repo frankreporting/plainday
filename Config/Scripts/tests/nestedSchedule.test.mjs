@@ -96,8 +96,8 @@ scenario("from a bullet under a nested task, that task is sent through its task'
     assert.deepEqual(v.notices, []);
     let d17 = lines(v, day("2026-09-17"));
     const id = idOf(d17[5]);
-    assert.deepEqual(d17.slice(5, 7), [`\t- [>] Write the category blurbs [[2026-09-18#^${id}|9/18]] ^${id}`, "\t\t- Imogen sent the tone guide"], "the bullet stays under it");
-    assert.ok(v.notes()[HOMEPAGE].endsWith(`^${first}\n- [>] Write the category blurbs [[2026-09-18#^${id}|9/18]] ^${id}\n`), "after the first, no second note");
+    assert.deepEqual(d17.slice(5, 7), [`\t- [>] Write the category blurbs [[2026-09-18#^${id}|9/18]] ^${id}`, "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]"], "its bullet leaves the day (OBS-211)");
+    assert.ok(v.notes()[HOMEPAGE].endsWith(`^${first}\n- [>] Write the category blurbs [[2026-09-18#^${id}|9/18]] ^${id}\n\t- Imogen sent the tone guide\n`), "after the first, no second note, its bullet under its line there (OBS-211)");
     assert.equal(v.notes()[day("2026-09-18")].trim(), `- [ ] Write the category blurbs [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`);
 
     // The task itself: forwarded, not moved, since its day [>] lines keep it on its day
