@@ -121,8 +121,10 @@ scenario("Schedule from a plain line under a task schedules its task: with time 
         await v.schedule("2026-09-18");
         assert.deepEqual(v.check(), [], `from line ${at}`);
         const id = idIn(v.notes()[day("2026-09-16")]);
-        assert.equal(v.notes()[day("2026-09-16")], `- [>] Kestrel errands [[2026-09-18#^${id}|9/18]] [[Kestrel|⭕]] ^${id}\n\t- [/] Call the printer\n\t\t- 9:00am - 9:30am\n\t- ask about the toner brand\n`, `from line ${at}`);
-        assert.equal(v.notes()[day("2026-09-18")].trim(), `- [/] Kestrel errands [[Kestrel|⭕]] ^${id}\n\t- [ ] Order toner`, `from line ${at}`);
+        // Its note leaves the day for the task's note, made for it (OBS-211)
+        assert.equal(v.notes()[day("2026-09-16")], `- [>] Kestrel errands [[2026-09-18#^${id}|9/18]] [[Kestrel|⭕]] [[Kestrel errands|⋯]] ^${id}\n\t- [/] Call the printer\n\t\t- 9:00am - 9:30am\n`, `from line ${at}`);
+        assert.equal(v.notes()[day("2026-09-18")].trim(), `- [/] Kestrel errands [[Kestrel|⭕]] [[Kestrel errands|⋯]] ^${id}\n\t- [ ] Order toner`, `from line ${at}`);
+        assert.ok(v.notes()["Projects/Freelance/Kestrel/Kestrel errands.md"].endsWith("---\n## Notes\n\n- ask about the toner brand\n"), `from line ${at}`);
         assert.equal(v.notices.at(-1), undefined, `from line ${at}`);
     }
     // From the task's own line the notice is as before
@@ -1289,16 +1291,18 @@ scenario("PR 54 confirmation: a note added under a worked-on task while its dest
     assert.equal(v.notices.at(-1), undefined);
 });
 
-scenario("OBS-210: a worked-on task forwarded from its day takes its open sub-tasks along, as [/]; its time, finished sub-tasks and notes stay with the [>] line", async ({ lag }) => {
+scenario("OBS-210: a worked-on task forwarded from its day takes its open sub-tasks along, as [/]; its time and finished sub-tasks stay with the [>] line, and its notes go into its note (OBS-211)", async ({ lag }) => {
     const v = standIn({ notes: { [day("2026-09-18")]: "- [ ] Garden club: print and fold the newsletter\n\t- 9:00am - 9:30am\n\t- [x] Fold the first batch\n\t- [ ] Fold the second batch\n\t- printer is on Elm St\n- [ ] Send September invoices\n" }, open: day("2026-09-18"), at: 0, lag });
     await v.schedule("2026-09-19");
     const id = idIn(v.notes()[day("2026-09-18")]);
-    assert.equal(v.notes()[day("2026-09-18")], `- [>] Garden club: print and fold the newsletter [[2026-09-19#^${id}|9/19]] ^${id}\n\t- 9:00am - 9:30am\n\t- [x] Fold the first batch\n\t- printer is on Elm St\n- [ ] Send September invoices\n`);
-    assert.equal(v.notes()[day("2026-09-19")].trim(), `- [/] Garden club: print and fold the newsletter ^${id}\n\t- [ ] Fold the second batch`);
+    const own = "[[Garden club - print and fold the newsletter|⋯]]";
+    assert.equal(v.notes()[day("2026-09-18")], `- [>] Garden club: print and fold the newsletter [[2026-09-19#^${id}|9/19]] ${own} ^${id}\n\t- 9:00am - 9:30am\n\t- [x] Fold the first batch\n- [ ] Send September invoices\n`);
+    assert.equal(v.notes()[day("2026-09-19")].trim(), `- [/] Garden club: print and fold the newsletter ${own} ^${id}\n\t- [ ] Fold the second batch`);
+    assert.ok(v.notes()["Inbox/Garden club - print and fold the newsletter.md"].endsWith("---\n## Notes\n\n- printer is on Elm St\n"));
     // Back onto 9/18: the second batch comes back under the reopened line
     v.open(day("2026-09-19"), v.lineOf(day("2026-09-19"), "Garden club"));
     await v.schedule("2026-09-18");
-    assert.equal(v.notes()[day("2026-09-18")], `- [/] Garden club: print and fold the newsletter ^${id}\n\t- 9:00am - 9:30am\n\t- [x] Fold the first batch\n\t- printer is on Elm St\n\t- [ ] Fold the second batch\n- [ ] Send September invoices\n`);
+    assert.equal(v.notes()[day("2026-09-18")], `- [/] Garden club: print and fold the newsletter ${own} ^${id}\n\t- 9:00am - 9:30am\n\t- [x] Fold the first batch\n\t- [ ] Fold the second batch\n- [ ] Send September invoices\n`);
     assert.deepEqual(v.check(), []);
 });
 

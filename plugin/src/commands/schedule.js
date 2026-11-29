@@ -16,16 +16,23 @@ import { app, plainday } from "../host.js";
  *
  * What moving a task did (moveTask): whether it worked, what Schedule says, whether that's only where it went
  * (`quiet`, a notice a line showing its new forward date can leave unsaid), whether a line on the destination was
- * reopened, "moved" or "forwarded" (null when nothing moved), and the note the line came from.
- * @typedef {{ ok: boolean, notice: string, quiet?: boolean, reopened: boolean, moved: "moved" | "forwarded" | null, from: TFile | null }} MoveResult
+ * reopened, "moved" or "forwarded" (null when nothing moved), and the note the line came from. `said`: Add note already said why nothing moved
+ * (OBS-211), so there's nothing more to say.
+ * @typedef {{ ok: boolean, notice: string, quiet?: boolean, said?: boolean, reopened: boolean, moved: "moved" | "forwarded" | null, from: TFile | null }} MoveResult
  *
  * Where the weekly, monthly and yearly notes go (TimeReport.periodPlaces): each one's fixed folder, and
  * its folders by date ("" for none).
  * @typedef {Record<"week" | "month" | "year", { folder: string, dateFolders: string }>} PeriodPlaces
  *
  * A task's line in a periodic note as Schedule treats it (leaveBehind): the note's lines after, the lines
- * that go (indent taken off), "forwarded" or "moved", the nest's last line, and what's left in its place.
- * @typedef {{ lines: string[], outgoing: string[], moved: "moved" | "forwarded", end: number, kept: string[] }} LeftBehind
+ * that go (indent taken off), "forwarded" or "moved", the nest's last line, what's left in its place, and the notes
+ * taken from under it for its note (OBS-211, indent taken off).
+ * @typedef {{ lines: string[], outgoing: string[], moved: "moved" | "forwarded", end: number, kept: string[], notes: string[] }} LeftBehind
+ *
+ * Where the notes under a task go when its line stays on its day as [>] (notesPlace, OBS-211): into `note`, at the
+ * end of its `## Notes`, or with `under` under the task's sent line there; `make` when the task needs a note made
+ * first; `stays`, with why, when its note is one Schedule doesn't write in.
+ * @typedef {{ note?: TFile, under?: boolean, make?: boolean, stays?: string }} NotesPlace
  *
  * Where placeInTopList put lines: the note's new content, the line the insert starts at, how many lines
  * it adds, and the line of the first one moved there.
@@ -79,7 +86,8 @@ export default class Schedule {
             return;
         }
         const lineNum = top.at;
-        const lineText = top.line;
+        // The line as it was read; Add note's ⋯ changes it when its notes need a note made (OBS-211)
+        let lineText = top.line;
         const box = lineText.match(/^(\s*)([-*+]\s+)\[(.)\]\s*(.*)$/);
         if (!box) { new Notice("Not on a checklist item"); return; }
         const [, indent, bullet, status] = box;
@@ -128,7 +136,10 @@ export default class Schedule {
 
         const rules = plainday.DatePrompt.weekRules();
         const jump = plainday.JumpToDate;
-        plainday.DatePrompt.open("Schedule for", async (result, modal) => {
+        plainday.DatePrompt.open("Schedule for", async (result, picker) => {
+            // Closed once: Add note's question, when the notes need a note made, comes after the date (OBS-211)
+            let shut = false;
+            const modal = { close: () => { if (!shut) picker.close(); shut = true; } };
             const dest = this.destination(result, rules);
             // Into the note it's already in: nothing to move. A done or canceled line there reopens in place (rule 13).
             if (dest.path === srcFile.path) {
@@ -158,7 +169,7 @@ export default class Schedule {
             const others = found.filter((l) => l.file.path !== srcFile.path || l.sub);
             // The task's nest as the note is now: from a day, time logged under it keeps it there, and so does a
             // nested task's day [>] line (OBS-254)
-            const now = Schedule.editorLines(editor);
+            let now = Schedule.editorLines(editor);
             const weighed = Schedule.nest(now, lineNum);
             const forwarded = sourceIsDaily && status !== ">" && (weighed.time || Schedule.holdsDayLine(now, lineNum, weighed.end));
             // A day line that stays whose block ID is another task's (foreignId) gets a fresh one, so no line
@@ -175,6 +186,25 @@ export default class Schedule {
             }
             // Whether the task has time logged on any of its lines: a finished task reopens as [/] then, else [ ]
             const started = weighed.time || (!foreign && await this.started(others));
+
+            // The notes under a task whose line stays on its day go into its note (OBS-211), made first if it has
+            // none and wasn't sent from a note, the way Add note makes one, asking what it asks: stopped there,
+            // nothing is scheduled
+            /** @type {NotesPlace | null} */
+            let place = forwarded && Schedule.notesOf(now, lineNum, weighed.end).text.length ? this.notesPlace(lineText, srcFile, foreign ? [] : this.whereIs(others).sources) : null;
+            if (place?.make) {
+                modal.close();
+                const note = await plainday.AddTaskNote.noteFor(editor, srcFile, lineNum);
+                if (!note) return;
+                // Its line has the note's ⋯ now
+                lineText = editor.getLine(lineNum);
+                now = Schedule.editorLines(editor);
+                // The note Add note linked may be one Schedule doesn't write in: its notes stay then
+                place = this.notesPlace(lineText, srcFile, []);
+                if (place.make || (place.note && place.note.path !== note.path)) { new Notice("The line changed before it could be scheduled, so it wasn't"); return; }
+            }
+            const notesStay = place?.stays ?? null;
+            if (notesStay) place = null;
 
             // The note it goes to first, made if need be, so a line is never taken out with nowhere to go
             let file;
@@ -194,7 +224,7 @@ export default class Schedule {
             modal.close();
 
             // `outgoing`: the lines that go; `kept`: what's left in place of lines lineNum to `end`
-            let outgoing, kept, end, taskId = id;
+            let outgoing, kept, end, taskId = id, /** @type {string[]} */ notes = [];
             if (!periodic || status === ">") {
                 // A note that isn't a periodic note: the line stays as the trace, [>] with a forward date to where
                 // the task went at its end and the task's ID last, and its sub-tasks stay under it; the new line
@@ -229,9 +259,21 @@ export default class Schedule {
                 const lines = [...now];
                 if (taskId !== id) lines[lineNum] = `${T.withoutId(lineText).replace(/\s+$/, "")} ^${taskId}`;
                 // A [>] line left on the day names where the task went from there (OBS-354)
-                ({ outgoing, kept, end } = Schedule.leaveBehind(lines, lineNum, { daily: sourceIsDaily, started, forward: T.forwardLink(dest.linktext(), dest.label, taskId) }));
+                ({ outgoing, kept, end, notes } = Schedule.leaveBehind(lines, lineNum, { daily: sourceIsDaily, started, forward: T.forwardLink(dest.linktext(), dest.label, taskId), notes: !!place }));
             }
             const lineSurvives = kept.length > 0;
+
+            // Its notes into its note before anything moves, and off the day last, so a write that fails leaves
+            // them where they were (OBS-211)
+            if (place && notes.length) {
+                try {
+                    await this.putNotes(place, id, notes);
+                } catch (err) {
+                    console.error(err);
+                    new Notice(`Couldn't write to ${place.note.basename}, so nothing was scheduled — check console`);
+                    return;
+                }
+            }
 
             // The destination first (rule 13), so a write that fails leaves the line where it was. That day's
             // [>], done or canceled line takes the moving line's place (reopenIn); if it's gone by now, the line
@@ -301,6 +343,8 @@ export default class Schedule {
             }
             // Only when the line leaves this note, or a line reopens there: one that stays shows it was sent (Brian, 11/28)
             if (!lineSurvives || reopened) new Notice(Schedule.said({ reopened, forwarded: lineSurvives, named, label: dest.label }));
+            // Notes that couldn't go into the task's note are still on this day, and nothing here says why (OBS-211)
+            if (notesStay) new Notice(this.notesStayed(notesStay, srcFile));
         }, {
             // A week, a month or a year is its note, as for JumpToDate (OBS-96); a day, a week or a
             // month without a year is the next one
@@ -406,10 +450,25 @@ export default class Schedule {
             const staying = under.filter((k) => !go.has(k));
             const outgoing = [this.sentLine(`- [${status === "/" ? "/" : " "}] ${body} ^${taskId}`, note ?? srcFile), ...under.filter((k) => go.has(k)).map((k) => out(now[k]))];
             const stays = daily || !periodic;
-            const intoNote = note ? [T.withForward(`- [>] ${body} ^${taskId}`, fwd), ...(stays ? [] : staying.map((k) => out(now[k])))] : [];
-            const kept = stays ? [T.withForward(`${indent}${bullet}[>] ${body} ^${taskId}`, fwd), ...staying.map((k) => now[k].replace(/\r$/, ""))] : [];
+            // From a day, the notes under it leave the day (OBS-211): into its own note when it has one (its ⋯),
+            // else under its [>] line in its parent's note. Its time, and its finished nested tasks, stay.
+            const mine = daily && note ? Schedule.notesOf(now, line, end) : null;
+            const own = mine?.text.length && helper.constructor.OWN_NOTE_LINK.test(lineText) ? this.notesPlace(lineText, srcFile, []) : null;
+            const notesStay = own?.stays ?? null;
+            const moving = mine && !notesStay ? mine.at : new Set();
+            const intoNote = note ? [T.withForward(`- [>] ${body} ^${taskId}`, fwd), ...(stays ? (own?.note ? [] : staying.filter((k) => moving.has(k))) : staying).map((k) => out(now[k]))] : [];
+            const kept = stays ? [T.withForward(`${indent}${bullet}[>] ${body} ^${taskId}`, fwd), ...staying.filter((k) => !moving.has(k)).map((k) => now[k].replace(/\r$/, ""))] : [];
 
-            // The note first, then the new day, then the line here
+            // Its notes into its own note, then the note, then the new day, then the line here
+            if (own?.note && moving.size) {
+                try {
+                    await this.putNotes(own, taskId, mine.text);
+                } catch (err) {
+                    console.error(err);
+                    new Notice(`Couldn't write to ${own.note.basename}, so nothing was scheduled — check console`);
+                    return;
+                }
+            }
             if (note) {
                 try {
                     await this.rewrite(note, (t) => Schedule.intoNote(t, intoNote, { log: helper.isLog(note) }));
@@ -442,6 +501,7 @@ export default class Schedule {
             tasks.touched(srcFile);
             // Only when the line leaves this note: one that stays shows where it went (Brian, 11/28)
             if (!kept.length) new Notice(`Moved${named ? ` "${named}"` : ""} to ${dest.label}, by way of ${note?.basename}`);
+            if (notesStay) new Notice(this.notesStayed(notesStay, srcFile));
         }, {
             periods: true,
             name: (text) => jump.fromName(text, rules, { ahead: true }),
@@ -453,15 +513,144 @@ export default class Schedule {
     // or plain note in the system (TaskChange.ours). When not, it says why, naming the note, and nothing moves.
     /** @param {TFile} note @returns {boolean} */
     takes(note) {
-        if (plainday.TaskChange.ours(note)) return true;
+        const why = this.whyNot(note);
+        if (why) new Notice(`This task's note ${note.basename} ${why}, where Schedule doesn't add subtasks, so nothing was scheduled`);
+        return !why;
+    }
+
+    // Why Schedule doesn't write in `note`, a task's note, as a notice says it ("is in Archive"), or null when it
+    // does: a task note, log or plain note in the system (TaskChange.ours)
+    /** @param {TFile} note @returns {string | null} */
+    whyNot(note) {
+        if (plainday.TaskChange.ours(note)) return null;
         const tasks = plainday.TaskIds, mover = plainday.MoveToProject, { projects, inbox, archive } = tasks.folders();
-        const why = tasks.inArchive(note.path) ? `is in ${archive}`
+        return tasks.inArchive(note.path) ? `is in ${archive}`
             : !tasks.inSystem(note) ? `is outside the ${projects} and ${inbox} folders`
             : tasks.kindOf(note) !== "other" ? "is a periodic note"
             : mover.billingNote(note) ? "is an invoice or a timesheet"
             : "is a project's or area's own note";
-        new Notice(`This task's note ${note.basename} ${why}, where Schedule doesn't add subtasks, so nothing was scheduled`);
-        return false;
+    }
+
+    // Where the notes under a task go when its line, `lineText` in `from`, stays on its day as [>] (OBS-211):
+    //   - its own note, when the line has a ⋯: at the end of that note's `## Notes`. A note Schedule doesn't write in
+    //     (whyNot), or one that isn't there yet, takes none: they stay on the day (`stays`, why);
+    //   - else, for a task sent from a note, or a nested task sent through its parent's note (`sources`, its sent
+    //     lines outside the periodic notes, from whereIs): under its line there;
+    //   - else a note has to be made first, the way Add note makes one (`make`), unless its text can't name one.
+    /** @param {string} lineText @param {TFile} from @param {{ file: TFile }[]} sources @returns {NotesPlace} */
+    notesPlace(lineText, from, sources) {
+        const helper = plainday.AddTaskNote;
+        const link = helper.trailingNote(lineText, helper.constructor.OWN_NOTE_LINK);
+        if (link) {
+            const note = app.metadataCache.getFirstLinkpathDest(link, from.path);
+            if (!note) return { stays: `This task's note ${link} doesn't exist yet` };
+            const why = this.whyNot(note);
+            return why ? { stays: `This task's note ${note.basename} ${why}, where Schedule doesn't add notes` } : { note };
+        }
+        const sent = sources.find((s) => s.file.path !== from.path);
+        if (sent) return { note: sent.file, under: true };
+        // Text that can't name a note (a link, say) gets none: the task still moves, and its notes stay
+        const target = helper.target(lineText, helper.afterCheckbox(lineText));
+        return target.error || target.mode !== "text" ? { stays: "This task's text can't name a note" } : { make: true };
+    }
+
+    // What Schedule says when a task's notes couldn't go into its note (`why`, notesPlace's) and are still on `day`
+    /** @param {string} why @param {TFile} day @returns {string} */
+    notesStayed(why, day) {
+        return `${why}, so its notes stayed on ${this.labelOf(day)}`;
+    }
+
+    // Writes `notes` (lines, indent taken off) into `place` (notesPlace): at the end of the note's `## Notes`, or
+    // under the line there that ends in task `id`. Throws when that line is gone, so nothing is taken off the day.
+    /** @param {NotesPlace} place @param {string} id @param {string[]} notes @returns {Promise<void>} */
+    async putNotes(place, id, notes) {
+        let gone = false;
+        await this.rewrite(place.note, (t) => {
+            const next = place.under ? Schedule.underLine(t, id, notes) : Schedule.intoNotes(t, notes);
+            gone = next === null;
+            return next ?? t;
+        });
+        if (gone) throw new Error(`Schedule: no line ending in ^${id} in ${place.note.path}`);
+    }
+
+    // The notes under line `at` of `lines` (to `end`), which leave the day when the task's line stays there as [>]
+    // (OBS-211): every line directly under it that isn't a time entry or a nested task, with everything under it:
+    // a bullet, a line of text, a pasted image. One with time logged under it stays, since time never leaves its
+    // day. { at, text }: their line indexes, and the lines with the indent taken off. Blank lines don't travel.
+    /** @param {string[]} lines @param {number} at @param {number} end @returns {{ at: Set<number>, text: string[] }} */
+    static notesOf(lines, at, end) {
+        const tr = plainday.TimeReport;
+        const raw = lines.map((l) => l.replace(/\r$/, ""));
+        const { visible, hidden } = tr.scan(raw.slice(at, end + 1));
+        /** @type {Set<number>} */
+        const found = new Set();
+        /** @type {string[]} */
+        const text = [];
+        for (let j = at + 1; j <= end;) {
+            if (!raw[j].trim()) { j++; continue; }
+            const last = Math.min(tr.subtreeEnd(raw, j), end);
+            const entry = !hidden[j - at] && ["entry", "open", "rangeish"].includes(tr.classify(visible[j - at]).kind);
+            if (!entry && !/^\s*[-*+]\s+\[.\]/.test(raw[j]) && !Schedule.nest(raw.slice(0, last + 1), j).time) {
+                const indent = raw[j].match(/^\s*/)[0];
+                for (let k = j; k <= last; k++) {
+                    if (!raw[k].trim()) continue;
+                    found.add(k);
+                    text.push(raw[k].startsWith(indent) ? raw[k].slice(indent.length) : raw[k].trimStart());
+                }
+            }
+            j = last + 1;
+        }
+        return { at: found, text };
+    }
+
+    // `content` (a note) with `notes` at the end of its `## Notes`, before the next heading, as one list with what's
+    // there (Brian, 11/24: no dates); with no such heading, one is added at the end of the note, a blank line after
+    // it. A CRLF note keeps its line endings.
+    /** @param {string} content @param {string[]} notes @returns {string} */
+    static intoNotes(content, notes) {
+        const cr = content.includes("\r\n") ? "\r" : "";
+        const lines = content.split("\n");
+        const raw = lines.map((l) => l.replace(/\r$/, ""));
+        const { hidden } = plainday.TimeReport.scan(raw);
+        const start = plainday.CalendarSync.afterFrontmatter(lines);
+        const heading = (/** @type {number} */ i) => !hidden[i] && /^#{1,6}\s/.test(raw[i]);
+        const block = notes.map((l) => l + cr);
+        // The note's lines up to `e`, the last of them with its line break
+        const head = (/** @type {number} */ e) => lines.slice(0, e).map((l, i) => (i === e - 1 && cr && !l.endsWith(cr) ? l + cr : l));
+        const h = raw.findIndex((l, i) => i >= start && heading(i) && /^#{1,6}\s+notes\s*$/i.test(l));
+        if (h === -1) {
+            let e = lines.length;
+            while (e > start && !raw[e - 1].trim()) e--;
+            return [...head(e), ...(e > start ? [cr] : []), `## Notes${cr}`, cr, ...block, ""].join("\n");
+        }
+        let next = h + 1;
+        while (next < raw.length && !heading(next)) next++;
+        let e = next;
+        while (e > h + 1 && !raw[e - 1].trim()) e--;
+        const add = [...(e === h + 1 ? [cr] : []), ...block];
+        if (next === raw.length) return [...head(e), ...add, ""].join("\n");
+        return [...head(e), ...add, cr, ...lines.slice(next)].join("\n");
+    }
+
+    // `content` (a note) with `notes` under its checklist line ending in task `id`, after what's under it already,
+    // one level in (as its own nested lines are indented, else a tab). Null when the note has no such line.
+    /** @param {string} content @param {string} id @param {string[]} notes @returns {string | null} */
+    static underLine(content, id, notes) {
+        const T = plainday.TaskIds.constructor, want = id.toLowerCase();
+        const lines = content.split("\n");
+        const raw = lines.map((l) => l.replace(/\r$/, ""));
+        const { hidden } = plainday.TimeReport.scan(raw);
+        const at = raw.findIndex((l, i) => !hidden[i] && T.CHECKBOX.test(l) && T.idOf(l)?.toLowerCase() === want);
+        if (at === -1) return null;
+        const cr = content.includes("\r\n") ? "\r" : "";
+        const { end } = Schedule.nest(lines, at);
+        const indent = raw[at].match(/^\s*/)[0];
+        const child = raw.slice(at + 1, end + 1).find((l) => l.trim())?.match(/^\s*/)[0];
+        const inner = child && child.length > indent.length ? child : `${indent}\t`;
+        if (cr && !lines[end].endsWith(cr)) lines[end] += cr;
+        const last = end === lines.length - 1;
+        lines.splice(end + 1, 0, ...notes.map((l, i) => inner + l + (last && i === notes.length - 1 ? "" : cr)));
+        return lines.join("\n");
     }
 
     // Whether the nest under line `at` of `lines` (to `end`) holds a nested task's day [>] line (TaskIds.isDayLine,
@@ -762,7 +951,7 @@ export default class Schedule {
             const now = editor.getLine(lineNum) ?? "";
             const shown = T.idOf(now)?.toLowerCase() === id.toLowerCase() ? T.forwardOf(now) : null;
             const shows = !!shown && app.metadataCache.getFirstLinkpathDest(shown.linkpath, srcFile.path)?.path === dest.path;
-            if (!(moved.quiet && shows)) new Notice(moved.notice);
+            if (!moved.said && !(moved.quiet && shows)) new Notice(moved.notice);
         }, {
             periods: true,
             name: (text) => jump.fromName(text, rules, { ahead: true }),
@@ -869,16 +1058,39 @@ export default class Schedule {
         const destFile = app.vault.getFileByPath(dest.path);
         const there = destFile ? await this.taskLineIn(destFile, id) : null;
         if (there && " /".includes(there.task)) return refuse(`This task is already open on ${dest.label}`);
-        // A [>] line left on its day names where the task went from there (OBS-354): `forward`
+        // A [>] line left on its day names where the task went from there (OBS-354): `forward`. The notes under it
+        // go into `place`, once that's known (OBS-211).
+        /** @type {NotesPlace | null} */
+        let place = null, /** @type {string | null} */ notesStay = null;
         const taken = (/** @type {string} */ text) => {
             const ls = text.split("\n");
             const at = Schedule.taskLine(ls, id, open ? " /" : "xX-");
-            return at === -1 ? null : { at, before: ls, ...Schedule.leaveBehind(ls, at, { daily: this.isDailyNote(current.file), started, forward }) };
+            return at === -1 ? null : { at, before: ls, ...Schedule.leaveBehind(ls, at, { daily: this.isDailyNote(current.file), started, forward, notes: !!place }) };
         };
         let outgoing, moved = "forwarded", /** @type {{ at: number, before: string[] } & LeftBehind | null} */ plan = null;
         if (current) {
             plan = taken(await tasks.readNow(current.file));
             if (!plan) return refuse("The task's line changed before it could be moved, so it wasn't");
+            // Its line stays on its day with notes under it: they go into its note, made first if it has none and
+            // wasn't sent from a note, as Add note makes one, asking what it asks. Stopped there, nothing moves.
+            if (plan.moved === "forwarded" && Schedule.notesOf(plan.before, plan.at, plan.end).text.length) {
+                // A source clicked back to [ ] is its sent line still (set to [>] again below)
+                const sent = restore !== null ? [...sources, { file: srcFile }] : sources;
+                place = this.notesPlace(plan.before[plan.at].replace(/\r$/, ""), current.file, sent);
+                if (place.make) {
+                    const note = await plainday.AddTaskNote.noteForLine(current.file, plan.at);
+                    if (!note) return { ...refuse(""), said: true };
+                    // Its line has the note's ⋯ now; the note Add note linked may be one Schedule doesn't write in
+                    const again = taken(await tasks.readNow(current.file));
+                    place = again ? this.notesPlace(again.before[again.at].replace(/\r$/, ""), current.file, []) : null;
+                    if (!place || place.make || (place.note && place.note.path !== note.path)) return refuse("The task's line changed before it could be moved, so it wasn't");
+                }
+                notesStay = place.stays ? this.notesStayed(place.stays, current.file) : null;
+                if (notesStay) place = null;
+                // Planned again either way: with its notes taken out, or its line as Add note left it
+                plan = taken(await tasks.readNow(current.file));
+                if (!plan) return refuse("The task's line changed before it could be moved, so it wasn't");
+            }
             ({ outgoing, moved } = plan);
         } else {
             // A fresh copy: from a note, as a first send makes it; from a day's [>] line, that line, open.
@@ -896,6 +1108,15 @@ export default class Schedule {
         } catch (err) {
             console.error(err);
             return refuse(`Couldn't make the ${dest.kind} note, so nothing was scheduled — check console`);
+        }
+        // Its notes into its note before anything moves, and off its day last (OBS-211)
+        if (place && plan?.notes.length) {
+            try {
+                await this.putNotes(place, id, plan.notes);
+            } catch (err) {
+                console.error(err);
+                return refuse(`Couldn't write to ${place.note.basename}, so nothing was scheduled — check console`);
+            }
         }
         try {
             // Reopened there (as in invoke), or in as usual when that line is gone by now
@@ -928,7 +1149,9 @@ export default class Schedule {
             // A subtask's line under its task is its day's [>] line again, naming where it went (OBS-353, OBS-364)
             await this.reopenFinished(id, lines, [current?.file, file], forward);
             const wasDone = !!done || (!!under && "xX-".includes(under.task));
-            return { ok: !said, notice: said ?? Schedule.said({ reopened: reopened || wasDone, forwarded: moved !== "moved", named, label: dest.label }), quiet: !said && !reopened && !done, reopened: !!reopened, moved, from: current?.file ?? null };
+            // Notes that couldn't go into the task's note are still on that day, which nothing else says
+            const went = Schedule.said({ reopened: reopened || wasDone, forwarded: moved !== "moved", named, label: dest.label });
+            return { ok: !said, notice: said ?? (notesStay ? `${went}. ${notesStay}` : went), quiet: !said && !reopened && !done && !notesStay, reopened: !!reopened, moved, from: current?.file ?? null };
         } catch (err) {
             console.error(err);
             return { ok: false, notice: `Couldn't write to the ${dest.kind} note — check console`, ...none };
@@ -1054,15 +1277,17 @@ export default class Schedule {
     // moving whole reopens as [/] when the task has time logged (`started`), else [ ]; an open one keeps its box.
     // The [>] line that stays gets `forward`, the forward date to where the task went from that day (OBS-354), and
     // the line that goes carries none, since a task's open line never has one (one clicked back to [ ] by hand
-    // can't pass its date on). { lines, outgoing, moved, end, kept }: the note's lines after, the lines that go
-    // (indent taken off), "forwarded" or "moved", the nest's last line, and what's left in its place.
+    // can't pass its date on). With `notes`, the notes under a line that stays (notesOf) come off the day too, for
+    // the task's note (OBS-211). { lines, outgoing, moved, end, kept, notes }: the note's lines after, the lines
+    // that go (indent taken off), "forwarded" or "moved", the nest's last line, what's left in its place, and the
+    // notes taken out (indent taken off; none when the line moves whole, since they go with it).
     /**
      * @param {string[]} lines
      * @param {number} at
-     * @param {{ daily: boolean, started?: boolean, forward?: string | null }} options
+     * @param {{ daily: boolean, started?: boolean, forward?: string | null, notes?: boolean }} options
      * @returns {LeftBehind}
      */
-    static leaveBehind(lines, at, { daily, started = false, forward = null }) {
+    static leaveBehind(lines, at, { daily, started = false, forward = null, notes = false }) {
         const T = plainday.TaskIds.constructor;
         const line = lines[at];
         const indent = line.match(/^\s*/)[0];
@@ -1080,14 +1305,15 @@ export default class Schedule {
             const cr = line.endsWith("\r") ? "\r" : "";
             const stays = raw[at].replace(/\[(.)\]/, "[>]");
             const kept = [(forward ? T.withForward(stays, forward) : stays) + cr];
-            for (let k = at + 1; k <= w.end; k++) if (!go.has(k) && raw[k].trim()) kept.push(lines[k]);
+            const taken = notes ? Schedule.notesOf(lines, at, w.end) : { at: new Set(), text: [] };
+            for (let k = at + 1; k <= w.end; k++) if (!go.has(k) && !taken.at.has(k) && raw[k].trim()) kept.push(lines[k]);
             const copy = w.time ? "/" : finished ? (started ? "/" : " ") : box;
             const outgoing = [going(out(line)).replace(/\[(.)\]/, `[${copy}]`), ...[...go].filter((k) => raw[k].trim()).map((k) => out(lines[k]))];
-            return { lines: [...lines.slice(0, at), ...kept, ...lines.slice(w.end + 1)], outgoing, moved: "forwarded", end: w.end, kept };
+            return { lines: [...lines.slice(0, at), ...kept, ...lines.slice(w.end + 1)], outgoing, moved: "forwarded", end: w.end, kept, notes: taken.text };
         }
         const reopened = (/** @type {string} */ l) => l.replace(/\[(.)\]/, `[${finished ? (started || w.time ? "/" : " ") : box === ">" ? " " : box}]`);
         const children = lines.slice(at + 1, w.end + 1).filter((l) => l.trim());
-        return { lines: [...lines.slice(0, at), ...lines.slice(w.end + 1)], outgoing: [reopened(going(out(line))), ...children.map(out)], moved: "moved", end: w.end, kept: [] };
+        return { lines: [...lines.slice(0, at), ...lines.slice(w.end + 1)], outgoing: [reopened(going(out(line))), ...children.map(out)], moved: "moved", end: w.end, kept: [], notes: [] };
     }
 
     // `text` with the [>], done or canceled line ending in `id`, at the top of its nest, reopened: the line that
