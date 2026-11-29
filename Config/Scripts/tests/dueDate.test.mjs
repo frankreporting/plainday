@@ -126,8 +126,8 @@ scenario("DueDate on a task's day: every line by its ID and by its ⋯ gets the 
     const want = "[[2026-09-25|🚩 9/25]]";
     assert.equal(lineWith(v, day("2026-09-15"), "Copy: revisions"), `- [ ] Copy: revisions ${want} [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf`);
     assert.equal(lineWith(v, day("2026-09-14"), "Copy: revisions"), `- [>] Copy: revisions ${want} [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf`, "by its ID, the old 🚩 replaced");
-    assert.equal(lineWith(v, day("2026-09-11"), "first draft"), `- [x] Copy: first draft ${want} [[Old|⭕]] [[Write copy|⋯]]`, "by its ⋯, a done line too");
-    assert.equal(lineWith(v, OLD, "Write copy"), `- [ ] Write copy ${want} [[Write copy|⋯]]`, "its line in the project note");
+    assert.equal(lineWith(v, day("2026-09-11"), "first draft"), `- [x] Copy: first draft ${want} [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf`, "by its ⋯, a done line too, which takes the task's ID (OBS-188)");
+    assert.equal(lineWith(v, OLD, "Write copy"), `- [ ] Write copy ${want} [[Write copy|⋯]] ^w2h5nf`, "its line in the project note");
     assert.equal(dueOf(v, NOTE), "2026-09-25");
     assert.equal(v.notes()[NOTE], NOTES[NOTE].replace("due: 2026-09-18", "due: 2026-09-25"), "the note's other properties and text stay");
     // A subtask keeps its own deadline, a nested task its own 🚩, and a line of another task has none
@@ -138,7 +138,9 @@ scenario("DueDate on a task's day: every line by its ID and by its ⋯ gets the 
     assert.equal(shows(v, "2026-09-25"), 4);
     assert.deepEqual(v.notices, [], "nothing to say when it all went through");
     assert.deepEqual(v.placed(), { line: 0, ch: "- [ ] Copy".length }, "the cursor stays on the same words");
-    assert.deepEqual(v.problems(), []);
+    // The lines joined by ⋯ alone disagreed already (the project's line open beside 9/15's, 9/11 done while it's open):
+    // with the task's ID, the report sees it and lists them (OBS-188)
+    assert.deepEqual(v.problems(), ["open", "finished"]);
     // Again, from the project note's line: the same lines, one 🚩 each
     await run(v, OLD, "Write copy", "2026-09-26", 8);
     for (const [path, text] of [[OLD, "Write copy"], [day("2026-09-11"), "first draft"], [day("2026-09-14"), "Copy: revisions"], [day("2026-09-15"), "Copy: revisions"]]) {
@@ -527,6 +529,8 @@ test("planted bugs in the search's family: false paths: the scenarios catch each
         "any note outside the system ties its lines": ["&& !walked.has(own) && await this.isTaskNote(own, memo)) {", "&& !walked.has(own)) {"],
         "walked notes are the queued ones": ["if (task && !family && !walked.has(own)) {", "if (task && !family && !queued.has(own)) {"],
         "a note's own lines aren't searched": ["if (self) files.set(note.path, note);", ""],
+        // Moved here from taskChange.test.mjs's sequences, whose notes carry the backfill's IDs (OBS-188)
+        "DueDate skips the lines found by ⋯": ["if (!l.task || tr.eventKind(l.seen)", "if (!l.task || !plainday.TaskIds.constructor.idOf(l.seen) || tr.eventKind(l.seen)", "setDueDate"],
     };
     const checks = async (plant) => {
         const v = (notes) => standIn({ notes, plant });
@@ -554,9 +558,9 @@ test("planted bugs in the search's family: false paths: the scenarios catch each
         return !flags(lineWith(w, NOTE, "Write copy [[")).length;
     };
     assert.equal(await checks(null), false, "the real code passes every check");
-    for (const [name, [from, to]] of Object.entries(bugs)) {
+    for (const [name, [from, to, file = "taskChange"]] of Object.entries(bugs)) {
         const plant = (script, text) => {
-            if (script !== "taskChange") return text;
+            if (script !== file) return text;
             assert.ok(text.includes(from), `${name}: nothing to plant`);
             return text.replace(from, to);
         };

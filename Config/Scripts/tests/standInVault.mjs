@@ -195,7 +195,7 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
     const cacheText = (p) => (lag && seen ? seen.get(p) : vault.get(p));
     const flush = () => { if (editing && vault.has(editing)) disk.set(editing, vault.get(editing)); };
     const tick = () => { flush(); seen = started; started = new Map(disk); };
-    const notices = [], left = [], asked = [], menus = [], questions = [], origins = [];
+    const notices = [], left = [], asked = [], menus = [], questions = [], origins = [], trashed = [];
     // What a question covers, which it doesn't list (Brian, 2026-11-03): the days whose lines change, whose time
     // moves and whose time stops counting, as the tests check them. Set while TaskChange.ask runs.
     let covers = null;
@@ -278,6 +278,12 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
             },
         },
         fileManager: {
+            // Obsidian's trash, as the vault's Deleted files setting has it: the note leaves the vault (`trashed` lists it)
+            trashFile: async (file) => {
+                for (const map of [vault, disk, seen, started]) map?.delete(file.path);
+                files.delete(file.path);
+                trashed.push(file.path);
+            },
             renameFile: async (file, to) => {
                 if (file.children) {
                     const from = file.path;
@@ -345,7 +351,7 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
         DatePrompt: make("datePrompt", "DatePrompt"), JumpToDate: make("jumpToDate", "JumpToDate"), TimeReport: make("timeReport", "TimeReport"),
         AddTaskNote: make("addTaskNote", "AddTaskNote"), Schedule: make("schedule", "Schedule"), TaskIds: make("taskIds", "TaskIds"), DueDate: make("setDueDate", "DueDate"),
         AddProjectLink: make("addProjectLink", "AddProjectLink"), MoveToProject: make("moveToProject", "MoveToProject"),
-        TaskChange: make("taskChange", "TaskChange"), Billing: make("billing", "Billing"), SyncArea: make("syncArea", "SyncArea"),
+        TaskChange: make("taskChange", "TaskChange"), TaskBackfill: make("taskBackfill", "TaskBackfill"), Billing: make("billing", "Billing"), SyncArea: make("syncArea", "SyncArea"),
         PeriodicNotes: make("periodicNotes", "PeriodicNotes"), Plan: make("plan", "Plan"), EventLog: make("eventLog", "EventLog"),
         ProjectNotes: make("projectNotes", "ProjectNotes"), ConvertToProject: make("convertToProject", "ConvertToProject"),
         CheckOff: make("checkOff", "CheckOff"), CalendarSync: make("calendarSync", "CalendarSync"),
@@ -370,7 +376,7 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
     plainday.TaskIds.random = () => ((n = (n * 9301 + 49297) % 233280) / 233280);
     return {
         // `globals`: the context the classes run in, whose stand-ins for Obsidian a test can swap
-        app, plainday, notices, left, tick, globals: context,
+        app, plainday, notices, left, trashed, tick, globals: context,
         // Where a command last put the cursor (setCursor), or null
         placed: () => placed,
         notes: () => Object.fromEntries(vault),

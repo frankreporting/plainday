@@ -19,9 +19,11 @@ import { app, plainday } from "../host.js";
  * note or log such a line sits in, its parent, which the change doesn't take along.
  * @typedef {{ file: TFile, at: number, raw: string, seen: string, task: boolean, targets: (TFile | null)[], gone?: boolean, sub?: boolean, mine?: boolean, up?: TFile }} ChangeLine
  *
- * What a change covers (find): the notes that move with it, own notes it doesn't move, its lines, and
- * the notes the start's task's lines link (null from a note).
- * @typedef {{ notes: TFile[], stays: TFile[], lines: ChangeLine[], own?: TFile[] | null }} Found
+ * What a change covers (find): the notes that move with it, own notes it doesn't move, its lines, the
+ * notes the start's task's lines link (null from a note), the one task ID the start's task's lines carry, as
+ * written, or null for none or more than one, and its lines without it that take it when a command writes them:
+ * those whose ⋯ links only task notes (OBS-188).
+ * @typedef {{ notes: TFile[], stays: TFile[], lines: ChangeLine[], own?: TFile[] | null, taskId?: string | null, joins?: Set<ChangeLine> }} Found
  *
  * Where a change starts (find): a line ({ file, at }) or a note ({ note }).
  * @typedef {{ file?: TFile, at?: number, note?: TFile }} ChangeStart
@@ -251,17 +253,21 @@ export default class TaskChange {
     //   since a deadline is the task's alone and a subtask keeps its own (OBS-229). Its lines then include
     //   those whose ⋯ links a task note no change moves (in Archive or outside the system), which share that
     //   deadline though they can't share a project, and they don't depend on which line it starts from.
+    //   `map`: TaskIds.map() already made, for a caller that finds many tasks at once (TaskBackfill).
     /**
      * @param {ChangeStart} start
-     * @param {{ note?: TFile | null, family?: boolean }} [options]
+     * @param {{ note?: TFile | null, family?: boolean, map?: Map<string, CachedLine[]> | null }} [options]
      * @returns {Promise<Found>}
      */
-    async find(start, { note = null, family = true } = {}) {
+    async find(start, { note = null, family = true, map = null } = {}) {
         const tasks = plainday.TaskIds, T = tasks.constructor, mover = plainday.MoveToProject;
         // Every task ID's lines, one pass over the cache, made the first time a line has an ID: a line with none
         // (a task of its own) costs nothing here
         /** @type {Map<string, CachedLine[]> | null} */
-        let ids = null;
+        let ids = map;
+        // The IDs walked that are a task's (gatherMany found its lines), lowercased, to the ID as written
+        /** @type {Map<string, string>} */
+        const taskIds = new Map();
         /** @type {Map<string, Shown>} */
         const memo = new Map();
         /** @type {Found} */
@@ -295,7 +301,9 @@ export default class TaskChange {
                 const id = T.idOf(visible[at])?.toLowerCase();
                 if (id && !idsDone.has(id)) {
                     idsDone.add(id);
-                    for (const l of (await tasks.gatherMany([id], ids ??= tasks.map())).get(id) ?? []) todo.push({ file: l.file, at: l.line });
+                    const got = (await tasks.gatherMany([id], ids ??= tasks.map())).get(id);
+                    if (got) taskIds.set(id, /** @type {string} */ (T.idOf(visible[at])));
+                    for (const l of got ?? []) todo.push({ file: l.file, at: l.line });
                 }
                 for (const own of this.linked(visible[at], file.path)) {
                     if (!this.ours(own)) {
@@ -329,7 +337,29 @@ export default class TaskChange {
             }
             if (note && !found.own.includes(note)) found.own.push(note);
         }
-        if (!family) return found;
+        // The one task ID among the start's task's lines, and its lines without it that a command gives it (OBS-188): a
+        // line tied to the task by a ⋯ to a task note. A log's follow-ups, and the lines citing a plain note, are tasks
+        // of their own, and an event line never has a task's ID.
+        const settle = async () => {
+            const mine = found.lines.filter((l) => (l.task || l.mine) && !l.sub);
+            const on = new Set(mine.map((l) => T.idOf(l.seen)?.toLowerCase()).filter((id) => id && taskIds.has(id)));
+            const taskId = on.size === 1 ? taskIds.get(/** @type {string} */ ([...on][0])) : null;
+            /** @type {Set<ChangeLine>} */
+            const joins = new Set();
+            // A note holds one line of a task: never a second, beside one with the ID (a day's nested [>] line included) or
+            // another line that would take it
+            const held = new Set(found.lines.filter((l) => (l.task || l.mine) && taskId && T.idOf(l.seen)?.toLowerCase() === taskId.toLowerCase()).map((l) => l.file.path));
+            for (const l of taskId ? mine : []) {
+                if (T.idOf(l.seen) || held.has(l.file.path) || plainday.TimeReport.eventKind(l.seen) !== null) continue;
+                // One ⋯, to a task note
+                const notes = this.linked(l.seen, l.file.path);
+                if (notes.length === 1 && await this.isTaskNote(notes[0], memo)) joins.add(l);
+            }
+            const all = [...joins];
+            for (const l of all) if (all.some((o) => o !== l && o.file.path === l.file.path)) joins.delete(l);
+            return Object.assign(found, { taskId, joins });
+        };
+        if (!family) return settle();
         while (queue.length) {
             const n = /** @type {TFile} */ (queue.shift());
             // A note that moves takes its tasks along, a plain note's too; only a task note or log is a parent.
@@ -338,7 +368,21 @@ export default class TaskChange {
             const { visible, hidden } = await this.shown(n, memo);
             await walk(this.subtasks(visible, hidden).map((at) => ({ file: n, at })), false);
         }
-        return found;
+        return settle();
+    }
+
+    // `text`, line `l` of a change, with the task's ID (`found.taskId`) when it's one of the start's task's lines that
+    // find says take it (`found.joins`): a line typed by hand with a ⋯ to the task's note joins the task's ID the
+    // first time a command writes it (OBS-188).
+    /**
+     * @param {string} text
+     * @param {ChangeLine} l
+     * @param {Found} found
+     * @returns {string}
+     */
+    joined(text, l, found) {
+        if (!found.taskId || !found.joins?.has(l)) return text;
+        return plainday.TaskIds.constructor.withId(text, found.taskId);
     }
 
     // The lines of `lines` a change would leave disagreeing with themselves (rule 4): a line in a periodic note
@@ -869,7 +913,7 @@ export default class TaskChange {
                 const { missed, changed } = await this.rewrite(file, list, (text, l) => {
                     const freed = periodic && l.mine && left.size ? this.withoutFrom(text, l, left) : text;
                     const homed = periodic && home && !l.sub ? this.withProject(freed, weighed.link) : freed;
-                    return each && l.task ? each(homed, l) : homed;
+                    return this.joined(each && l.task ? each(homed, l) : homed, l, found);
                 });
                 if (missed.length) failed.push(file);
                 const homed = list.filter((l) => changing.has(l) && !missed.includes(l));
