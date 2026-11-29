@@ -126,6 +126,8 @@ export default class TaskBackfill {
         const listed = lines.map((l) => ({ path: l.file.path, line: l.at + 1, text: l.seen.trim() }));
         const leave = (/** @type {string} */ reason) => ({ reason, lines: listed });
         if (lines.some((l) => tasks.kindOf(l.file) === "other" && T.oldForward(l.seen))) return leave("an older breadcrumb, its date in front");
+        // A link to a periodic note ending its text, as some older sent lines carry their date, may be a forward date
+        if (lines.some((l) => this.oldDateAtEnd(l.seen))) return leave("a date link at the end of its text, which may be an older forward date");
         const ids = [...new Map(lines.map((l) => T.idOf(l.seen)).filter(Boolean).map((id) => [id.toLowerCase(), id])).values()];
         if (ids.length > 1) return leave("two task IDs among its lines");
         // A checklist line of another task with the same ID would join it
@@ -138,6 +140,12 @@ export default class TaskBackfill {
         if (periodic.some((p, i) => i && p.start === periodic[i - 1].start)) return leave("two of its lines in notes that start on the same day");
         const others = lines.filter((l) => tasks.kindOf(l.file) === "other");
         const joined = ids.length === 1 && lines.every((l) => T.idOf(l.seen));
+        // A line without the ID joins by its ⋯ only to a task note: a task note is one task, but a log's follow-ups, or
+        // the lines that cite a plain note, are tasks of their own (the issue: lines "whose ⋯ links the same task note")
+        for (const l of lines) {
+            if (T.idOf(l.seen)) continue;
+            for (const n of this.dotted(l)) if (!(await plainday.TaskChange.isTaskNote(n, memo))) return leave("lines joined by a ⋯ to a note that isn't a task note");
+        }
         const id = ids[0] ?? this.newId(taken);
         taken.add(id.toLowerCase());
         /** @type {Map<ChangeLine, { box: string, forward: string | null }>} */
@@ -212,6 +220,19 @@ export default class TaskBackfill {
     target(link, from) {
         const name = link.match(/^\[\[([^\]|#^]*)/)?.[1].trim();
         return name ? app.metadataCache.getFirstLinkpathDest(name, from) : null;
+    }
+
+    // Whether a line's text, before the links that end it, ends in a plain link to a daily, weekly, monthly or yearly
+    // note (`[[2026-09-21|9/21]]`), the way some sent lines carried their date before forward dates linked the
+    // task's line
+    /**
+     * @param {string} line
+     * @returns {boolean}
+     */
+    oldDateAtEnd(line) {
+        const T = plainday.TaskIds.constructor;
+        const name = T.splitRun(line).text.match(/\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]$/)?.[1];
+        return !!name && !!T.reader()(name.trim());
     }
 
     // The notes a line's ⋯ links

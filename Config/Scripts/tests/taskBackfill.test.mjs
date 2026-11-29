@@ -89,23 +89,25 @@ test("a task joined by its ID: a day's [>] line with no date gets the next day's
     assert.equal(lineOf(v, day("2026-09-10"), "Book the venue"), "- [>] Book the venue [[Acme|⭕]] ^bv5w8q", "left as it was");
 });
 
-test("left alone and listed: two IDs, a last line that's [>], two lines in one note, notes that start on the same day, two notes outside the periodic notes, no periodic line, an older breadcrumb", async () => {
+test("left alone and listed: two IDs, a last line that's [>], two lines in one note, notes that start on the same day, two notes outside the periodic notes, no periodic line, a log's follow-ups, older breadcrumbs", async () => {
     const notes = {
         [ACME]: project([
             "- [>] [[2026-09-17|9/17]] Send the invoice [[Send the invoice|⋯]]",
             "- [>] [[2026-09-18|9/18]] Call the bank",
             "- [ ] Paint the sign [[Paint the sign|⋯]]",
             "- [ ] Rent the hall [[Rent the hall|⋯]]",
+            "- [>] Hand off the files [[2026-09-15|9/15]] [[Hand off the files|⋯]]",
         ]),
+        "Projects/Work/Acme/›logs/2026-09-10 Kickoff.md": "---\ntags: [log]\n---\nWhat we agreed.\n",
         [HOME]: project(["- [ ] Paint the sign [[Paint the sign|⋯]]", "- [ ] Rent the hall [[Rent the hall|⋯]]"]),
         [day("2026-09-13")]: "- [ ] Plan the picnic [[Home|⭕]] [[Plan the picnic|⋯]]\n",
         [`${PLANNER}/weeks/2026w38.md`]: "- [ ] Plan the picnic [[Home|⭕]] [[Plan the picnic|⋯]]\n",
         [day("2026-09-14")]: "- [ ] Pack the van [[Acme|⭕]] [[Pack the van|⋯]] ^pv1aaa\n- [x] Fix the gate [[Home|⭕]] [[Fix the gate|⋯]]\n- [x] Sort the mail [[Home|⭕]] [[Sort the mail|⋯]]\n- [ ] Sort the mail [[Home|⭕]] [[Sort the mail|⋯]]\n- [ ] Paint the sign [[Home|⭕]] [[Paint the sign|⋯]]\n",
-        [day("2026-09-15")]: "- [ ] Pack the van [[Acme|⭕]] [[Pack the van|⋯]] ^pv2bbb\n",
-        [day("2026-09-16")]: "- [>] Fix the gate [[Home|⭕]] [[Fix the gate|⋯]]\n",
+        [day("2026-09-15")]: "- [ ] Pack the van [[Acme|⭕]] [[Pack the van|⋯]] ^pv2bbb\n- [x] Hand off the files [[Acme|⭕]] [[Hand off the files|⋯]]\n- [x] Send the minutes [[Acme|⭕]] [[2026-09-10 Kickoff|⋯]]\n",
+        [day("2026-09-16")]: "- [>] Fix the gate [[Home|⭕]] [[Fix the gate|⋯]]\n- [ ] Book the next room [[Acme|⭕]] [[2026-09-10 Kickoff|⋯]]\n",
         [day("2026-09-17")]: "- [ ] Send the invoice [[Acme|⭕]] [[Send the invoice|⋯]]\n",
     };
-    for (const name of ["Send the invoice", "Paint the sign", "Rent the hall", "Plan the picnic", "Pack the van", "Fix the gate", "Sort the mail"]) notes[note(name)] = taskNote("Acme");
+    for (const name of ["Send the invoice", "Paint the sign", "Rent the hall", "Plan the picnic", "Pack the van", "Fix the gate", "Sort the mail", "Hand off the files"]) notes[note(name)] = taskNote("Acme");
     const v = standIn({ today: "2026-09-20", notes });
     const dry = await run(v);
     const why = {};
@@ -119,10 +121,12 @@ test("left alone and listed: two IDs, a last line that's [>], two lines in one n
         "two of its lines in notes that start on the same day": [`${PLANNER}/weeks/2026w38.md:1`, `${day("2026-09-13")}:1`],
         "lines in two notes outside the periodic notes": [`${ACME}:8`, `${HOME}:6`, `${day("2026-09-14")}:5`].sort(),
         "no line in a daily, weekly, monthly or yearly note": [`${ACME}:9`, `${HOME}:7`],
+        "a date link at the end of its text, which may be an older forward date": [`${ACME}:10`, `${day("2026-09-15")}:2`],
+        "lines joined by a ⋯ to a note that isn't a task note": [`${day("2026-09-15")}:3`, `${day("2026-09-16")}:2`],
     };
     for (const k of Object.keys(want)) want[k].sort();
     assert.deepEqual(why, want);
-    assert.equal(dry.left.length, 8, "the older breadcrumb with nothing joined to it is listed on its own");
+    assert.equal(dry.left.length, 10, "the older breadcrumb with nothing joined to it is listed on its own");
     assert.deepEqual(dry.left.find((x) => x.lines[0].text.includes("Call the bank")).reason, "an older breadcrumb, its date in front");
     const before = v.notes();
     const done = await run(v, true);
