@@ -198,7 +198,18 @@ scenario("review round 1: a source clicked back to [ ] gets the notes under it a
     await v.schedule("2026-09-21");
     assert.equal(v.notes()[REF], "# Shoot prep\n");
     assert.ok(v.notes()[D].endsWith("\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n"), v.notes()[D]);
-    assert.match(v.notes()[day("2026-09-21")], /- \[\/\] Shoot prep/);
+    assert.equal(v.notes()[day("2026-09-21")].trim(), "- [/] Shoot prep [[Kestrel|⭕]] [[Shoot prep|⋯]] ^abc123");
+    assert.equal(v.notes()[D], "- [>] Shoot prep [[2026-09-21#^abc123|9/21]] [[Kestrel|⭕]] [[Shoot prep|⋯]] ^abc123\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n", "one open line, not two (review round 2)");
+    assert.match(v.notices.at(-1), /so its notes stayed on Fri 9\/18$/);
+    assert.deepEqual(v.check(), []);
+
+    // A nested task whose text is a link needs no note of its own: its notes go under its line in its parent's note (round 2)
+    const HOME = "Projects/Freelance/Kestrel/Homepage build.md";
+    v = standIn({ notes: { ...NOTES, [HOME]: "---\ntags: [task]\nparent: \"[[Kestrel]]\"\n---\n", [D]: "- [ ] Homepage build [[Kestrel|⭕]] [[Homepage build|⋯]]\n\t- [ ] [[Kestrel]]\n\t\t- nested note\n" }, open: D, at: 1, lag });
+    await v.schedule("2026-09-21");
+    assert.deepEqual(v.notices, []);
+    assert.ok(v.notes()[HOME].endsWith("\n\t- nested note\n"), v.notes()[HOME]);
+    assert.equal(v.notes()[D].includes("nested note"), false);
 });
 
 test("notesOf: every line directly under the task that isn't a time entry or a nested task, with what's under it; one with time under it stays", () => {

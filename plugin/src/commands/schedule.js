@@ -453,7 +453,7 @@ export default class Schedule {
             // From a day, the notes under it leave the day (OBS-211): into its own note when it has one (its ⋯),
             // else under its [>] line in its parent's note. Its time, and its finished nested tasks, stay.
             const mine = daily && note ? Schedule.notesOf(now, line, end) : null;
-            const own = mine?.text.length ? this.notesPlace(lineText, srcFile, []) : null;
+            const own = mine?.text.length && helper.constructor.OWN_NOTE_LINK.test(lineText) ? this.notesPlace(lineText, srcFile, []) : null;
             const notesStay = own?.stays ?? null;
             const moving = mine && !notesStay ? mine.at : new Set();
             const intoNote = note ? [T.withForward(`- [>] ${body} ^${taskId}`, fwd), ...(stays ? (own?.note ? [] : staying.filter((k) => moving.has(k))) : staying).map((k) => out(now[k]))] : [];
@@ -1087,7 +1087,8 @@ export default class Schedule {
                 }
                 notesStay = place.stays ? this.notesStayed(place.stays, current.file) : null;
                 if (notesStay) place = null;
-                else plan = taken(await tasks.readNow(current.file));
+                // Planned again either way: with its notes taken out, or its line as Add note left it
+                plan = taken(await tasks.readNow(current.file));
                 if (!plan) return refuse("The task's line changed before it could be moved, so it wasn't");
             }
             ({ outgoing, moved } = plan);
