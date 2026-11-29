@@ -166,6 +166,41 @@ scenario("a nested task with a note of its own, sent from a day: its notes go in
     assert.match(v.notes()[HOME], /- \[>\] Write the category blurbs \[\[2026-09-18#\^[a-z0-9]{6}\|9\/18\]\] \[\[Write the category blurbs\|⋯\]\] \^[a-z0-9]{6}\n$/);
 });
 
+scenario("review round 1: a source clicked back to [ ] gets the notes under it and is [>] again; text that can't name a note still forwards, its notes staying; a note Add note links that Schedule doesn't write in takes none", async ({ lag }) => {
+    // The sent line in the task note, clicked back to [ ]
+    let v = standIn({ notes: { ...NOTES, [COPY]: NOTES[COPY].replace("- [>] Send final", "- [ ] Send final") }, open: COPY, at: 7, lag });
+    let count = Object.keys(v.notes()).length;
+    await v.schedule("2026-09-18");
+    assert.equal(Object.keys(v.notes()).length, count + 1, "only the new day's note");
+    assert.ok(v.notes()[COPY].includes("- [>] Send final copy to Rafe [[2026-09-18#^p7d2qe|9/18]] ^p7d2qe\n\t- Rafe wants a PDF and the Word file\n"), v.notes()[COPY]);
+    assert.deepEqual(v.check(), []);
+
+    // A task whose text is only a link
+    const D = day("2026-09-18");
+    v = standIn({ notes: { ...NOTES, [D]: "- [ ] [[Kestrel]]\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n" }, open: D, at: 0, lag });
+    count = Object.keys(v.notes()).length;
+    await v.schedule("2026-09-21");
+    assert.equal(Object.keys(v.notes()).length, count + 1, "only the new day's note");
+    assert.match(v.notes()[D], /^- \[>\] \[\[Kestrel\]\] \[\[2026-09-21#\^[a-z0-9]{6}\|9\/21\]\] \^[a-z0-9]{6}\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n$/);
+    assert.deepEqual(JSON.parse(JSON.stringify(v.notices)), ["This task's text can't name a note, so its notes stayed on Fri 9/18"]);
+
+    // A task named like a note outside the system: Add note links it, and Schedule writes nothing in it
+    const REF = "Reference/Shoot prep.md";
+    v = standIn({ notes: { ...NOTES, [REF]: "# Shoot prep\n", [D]: "- [ ] Shoot prep [[Kestrel|⭕]]\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n" }, open: D, at: 0, lag });
+    await v.schedule("2026-09-21");
+    assert.equal(v.notes()[REF], "# Shoot prep\n");
+    assert.ok(v.notes()[D].endsWith("\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n"), v.notes()[D]);
+    assert.match(v.notes()[day("2026-09-21")], /- \[\/\] Shoot prep/);
+    assert.match(v.notices.at(-1), /^This task's note Shoot prep is outside the Projects and Inbox folders, where Schedule doesn't add notes, so its notes stayed on Fri 9\/18$/);
+
+    // The same from an earlier day's [>] line, the open line in a note that isn't open
+    v = standIn({ notes: { ...NOTES, [REF]: "# Shoot prep\n", [day("2026-09-15")]: "- [>] Shoot prep [[2026-09-18#^abc123|9/18]] [[Kestrel|⭕]] ^abc123\n", [D]: "- [ ] Shoot prep [[Kestrel|⭕]] ^abc123\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n" }, open: day("2026-09-15"), at: 0, lag });
+    await v.schedule("2026-09-21");
+    assert.equal(v.notes()[REF], "# Shoot prep\n");
+    assert.ok(v.notes()[D].endsWith("\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n"), v.notes()[D]);
+    assert.match(v.notes()[day("2026-09-21")], /- \[\/\] Shoot prep/);
+});
+
 test("notesOf: every line directly under the task that isn't a time entry or a nested task, with what's under it; one with time under it stays", () => {
     const S = Schedule();
     const lines = ["- [ ] T", "\t- 9:00am - 9:30am", "\t\t- under the entry", "\t- a note", "\t\t- under it", "", "\t- [x] done", "\t\t- under done", "\tplain text", "\t- ![[shot.png]]", "\t- timed", "\t\t- 1:00pm - 1:30pm", "- [ ] next"];

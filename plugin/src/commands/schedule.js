@@ -199,8 +199,9 @@ export default class Schedule {
                 // Its line has the note's ⋯ now
                 lineText = editor.getLine(lineNum);
                 now = Schedule.editorLines(editor);
+                // The note Add note linked may be one Schedule doesn't write in: its notes stay then
                 place = this.notesPlace(lineText, srcFile, []);
-                if (place.note?.path !== note.path) { new Notice("The line changed before it could be scheduled, so it wasn't"); return; }
+                if (place.make || (place.note && place.note.path !== note.path)) { new Notice("The line changed before it could be scheduled, so it wasn't"); return; }
             }
             const notesStay = place?.stays ?? null;
             if (notesStay) place = null;
@@ -535,7 +536,7 @@ export default class Schedule {
     //     (whyNot), or one that isn't there yet, takes none: they stay on the day (`stays`, why);
     //   - else, for a task sent from a note, or a nested task sent through its parent's note (`sources`, its sent
     //     lines outside the periodic notes, from whereIs): under its line there;
-    //   - else a note has to be made first, the way Add note makes one (`make`).
+    //   - else a note has to be made first, the way Add note makes one (`make`), unless its text can't name one.
     /** @param {string} lineText @param {TFile} from @param {{ file: TFile }[]} sources @returns {NotesPlace} */
     notesPlace(lineText, from, sources) {
         const helper = plainday.AddTaskNote;
@@ -547,7 +548,10 @@ export default class Schedule {
             return why ? { stays: `This task's note ${note.basename} ${why}, where Schedule doesn't add notes` } : { note };
         }
         const sent = sources.find((s) => s.file.path !== from.path);
-        return sent ? { note: sent.file, under: true } : { make: true };
+        if (sent) return { note: sent.file, under: true };
+        // Text that can't name a note (a link, say) gets none: the task still moves, and its notes stay
+        const target = helper.target(lineText, helper.afterCheckbox(lineText));
+        return target.error || target.mode !== "text" ? { stays: "This task's text can't name a note" } : { make: true };
     }
 
     // What Schedule says when a task's notes couldn't go into its note (`why`, notesPlace's) and are still on `day`
@@ -1070,11 +1074,16 @@ export default class Schedule {
             // Its line stays on its day with notes under it: they go into its note, made first if it has none and
             // wasn't sent from a note, as Add note makes one, asking what it asks. Stopped there, nothing moves.
             if (plan.moved === "forwarded" && Schedule.notesOf(plan.before, plan.at, plan.end).text.length) {
-                place = this.notesPlace(plan.before[plan.at].replace(/\r$/, ""), current.file, sources);
+                // A source clicked back to [ ] is its sent line still (set to [>] again below)
+                const sent = restore !== null ? [...sources, { file: srcFile }] : sources;
+                place = this.notesPlace(plan.before[plan.at].replace(/\r$/, ""), current.file, sent);
                 if (place.make) {
                     const note = await plainday.AddTaskNote.noteForLine(current.file, plan.at);
                     if (!note) return { ...refuse(""), said: true };
-                    place = { note };
+                    // Its line has the note's ⋯ now; the note Add note linked may be one Schedule doesn't write in
+                    const again = taken(await tasks.readNow(current.file));
+                    place = again ? this.notesPlace(again.before[again.at].replace(/\r$/, ""), current.file, []) : null;
+                    if (!place || place.make || (place.note && place.note.path !== note.path)) return refuse("The task's line changed before it could be moved, so it wasn't");
                 }
                 notesStay = place.stays ? this.notesStayed(place.stays, current.file) : null;
                 if (notesStay) place = null;
