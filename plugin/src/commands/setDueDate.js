@@ -4,7 +4,7 @@ import { app, plainday } from "../host.js";
 /** @import { TFile } from "obsidian" */
 /** @import { Moment } from "moment" */
 /** @import { FoldView, MomentFn } from "../host.js" */
-/** @import { ChangeLine, Found, LineAt } from "../shared/taskChange.js" */
+/** @import { ChangeLine, Found, LineAt, Shown } from "../shared/taskChange.js" */
 /** @import { NameReader } from "../shared/taskIds.js" */
 /**
  * Where the due link goes on a line, and the text that goes there (placement).
@@ -281,7 +281,7 @@ export default class DueDate {
             const dueOf = async (/** @type {TFile} */ n) => tr.dueIn(await tasks.readNow(n));
             const date = await dueOf(note);
             if (!date) return;
-            const memo = new Map(), /** @type {Map<string, ChangeLine>} */ held = new Map();
+            const /** @type {Map<string, Shown>} */ memo = new Map(), /** @type {Map<string, ChangeLine>} */ held = new Map();
             const take = async (/** @type {TFile} */ file, /** @type {number} */ at) => {
                 const key = `${file.path}:${at}`;
                 if (held.has(key) || tasks.ignored(file) || !tasks.inSystem(file)) return;
