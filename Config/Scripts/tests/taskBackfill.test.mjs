@@ -171,6 +171,45 @@ test("an older date, in front or at the end, that names a note holding a later l
     assert.deepEqual(plain(done.again.tasks), [], "a second run finds nothing to change");
 });
 
+test("a link to a day or week ending a line's text whose label is words, or that has none, is the title's and stays", async () => {
+    const notes = {
+        [ACME]: project(["- [ ] Write up the notes from [[2026-09-14]] [[Write-up|⋯]]"]),
+        [day("2026-09-10")]: "- [x] Prep for [[2026-09-14|Monday]] [[Acme|⭕]] [[Prep|⋯]]\n",
+        [day("2026-09-11")]: "- [x] Plan [[2026w38|next week]] [[Acme|⭕]] [[Plan|⋯]]\n",
+        [day("2026-09-12")]: "- [x] Prep: slides [[Acme|⭕]] [[Prep|⋯]]\n",
+        [day("2026-09-14")]: "- [ ] Prep: final run-through [[Acme|⭕]] [[Prep|⋯]]\n- [x] Write-up: draft [[Acme|⭕]] [[Write-up|⋯]]\n",
+        [day("2026-09-15")]: "- [ ] Write-up: send [[Acme|⭕]] [[Write-up|⋯]]\n",
+        [`${PLANNER}/weeks/2026w38.md`]: "- [ ] Plan: book the rooms [[Acme|⭕]] [[Plan|⋯]]\n",
+    };
+    for (const name of ["Prep", "Plan", "Write-up"]) notes[note(name)] = taskNote("Acme");
+    const v = standIn({ today: "2026-09-20", notes });
+    await run(v, true);
+    assert.match(lineOf(v, day("2026-09-10"), "Prep for"), /^- \[>\] Prep for \[\[2026-09-14\|Monday\]\] \[\[2026-09-12#\^\w+\|9\/12\]\]/);
+    assert.match(lineOf(v, day("2026-09-11"), "Plan"), /^- \[>\] Plan \[\[2026w38\|next week\]\] \[\[2026w38#\^\w+\|Wk of 9\/13\]\]/);
+    assert.match(lineOf(v, ACME, "Write up"), /^- \[>\] Write up the notes from \[\[2026-09-14\]\] \[\[2026-09-15#\^\w+\|9\/15\]\]/);
+});
+
+test("a task is one task whatever order the notes come in: the search starts from a line with an ID, which reaches a day's nested [>] line and its ⋯", async () => {
+    const files = {
+        [day("2026-09-08")]: "- [x] Call the printer: find the number [[Acme|⭕]] [[Call the printer|⋯]]\n",
+        [day("2026-09-09")]: "- [x] Call the printer: first try [[Acme|⭕]] [[Call the printer|⋯]]\n",
+        [day("2026-09-12")]: "- [ ] Draft the brief [[Acme|⭕]] ^db0r1f\n\t- [>] Call the printer [[2026-09-13#^cp1x4z|9/13]] [[Call the printer|⋯]] ^cp1x4z\n",
+        [day("2026-09-13")]: "- [ ] Call the printer [[Acme|⭕]] ^cp1x4z\n",
+    };
+    for (const order of [Object.keys(files), Object.keys(files).reverse()]) {
+        const notes = { [ACME]: project(), [note("Call the printer")]: taskNote("Acme") };
+        for (const p of order) notes[p] = files[p];
+        const v = standIn({ today: "2026-09-20", notes });
+        const dry = await run(v);
+        assert.equal(dry.tasks.length, 1, order[0]);
+        const done = await run(v, true);
+        assert.deepEqual(plain(done.missed), []);
+        assert.equal(lineOf(v, day("2026-09-08"), "find the number"), "- [>] Call the printer: find the number [[2026-09-09#^cp1x4z|9/9]] [[Acme|⭕]] [[Call the printer|⋯]] ^cp1x4z");
+        assert.equal(lineOf(v, day("2026-09-09"), "first try"), "- [>] Call the printer: first try [[2026-09-12#^cp1x4z|9/12]] [[Acme|⭕]] [[Call the printer|⋯]] ^cp1x4z");
+        assert.deepEqual(plain(done.again.tasks), []);
+    }
+});
+
 test("never written: an event line, a nested line and a line in Archive whose ⋯ links the same note, and a task on one line gets no ID", async () => {
     const archived = "Archive/Old/Old.md";
     const v = standIn({ today: "2026-09-20", notes: {

@@ -56,6 +56,9 @@ export default class TaskBackfill {
     // The box a line takes when its task is finished: done or canceled
     static FINISHED = "xX-";
 
+    // A date as Schedule labels one, as in a forward date (TaskIds.FORWARD): "9/21", "Wk of 9/13", "Oct. 2026", "2027"
+    static DATE_LABEL = /^(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})$/u;
+
     /**
      * @param {{ write?: boolean }} [options]
      * @returns {Promise<Backfill>}
@@ -82,7 +85,7 @@ export default class TaskBackfill {
         const memo = new Map();
         /** @type {Backfill} */
         const out = { tasks: [], removed: [], left: [], unjoined: 0 };
-        /** @type {{ file: TFile, at: number }[]} */
+        /** @type {{ file: TFile, at: number, id: boolean }[]} */
         const seeds = [];
         // Lines sent before OBS-181, their date in front: on their own, nothing says which line they meant, so they stay
         // as they are and are only listed (Brian, 2026-11-28)
@@ -95,7 +98,7 @@ export default class TaskBackfill {
             visible.forEach((text, at) => {
                 if (hidden[at] || !T.CHECKBOX.test(text) || !T.isTop(visible, at) || tr.eventKind(text) !== null) return;
                 if (!periodic && T.oldForward(text)) breadcrumbs.push({ path: file.path, line: at + 1, text: text.trim() });
-                if (T.idOf(text) || T.hasOwnNote(text)) seeds.push({ file, at });
+                if (T.idOf(text) || T.hasOwnNote(text)) seeds.push({ file, at, id: !!T.idOf(text) });
                 // Nothing but its words ties it to a later line, and matching by wording is a guess
                 else if (periodic && text.match(T.CHECKBOX)?.[1] === ">") out.unjoined++;
             });
@@ -105,12 +108,25 @@ export default class TaskBackfill {
         const key = (/** @type {{ file: TFile, at: number }} */ l) => `${l.file.path}:${l.at}`;
         /** @type {Set<string>} */
         const taken = new Set();
+        // The lines of each task settled or listed so far
+        /** @type {Set<string>} */
+        const claimed = new Set();
+        // A line with an ID first: the search from a task's ID reaches all its lines, a day's nested [>] line and the ⋯
+        // it carries included, where one from a ⋯ alone finds only the top-level lines that share it, so the order of
+        // the notes can't split a task (the sort keeps it otherwise)
+        seeds.sort((a, b) => Number(b.id) - Number(a.id));
         for (const seed of seeds) {
             if (held.has(key(seed))) continue;
-            const found = await change.find(seed, { family: false, map });
+            const found = await change.find({ file: seed.file, at: seed.at }, { family: false, map });
             const lines = found.lines.filter((l) => tr.eventKind(l.seen) === null);
             for (const l of lines) held.add(key(l));
             if (lines.length < 2) continue;
+            // A line already in another task's would be written twice
+            if (lines.some((l) => claimed.has(key(l)))) {
+                out.left.push({ reason: "a line it shares with another task", lines: lines.map((l) => ({ path: l.file.path, line: l.at + 1, text: l.seen.trim() })) });
+                continue;
+            }
+            for (const l of lines) claimed.add(key(l));
             const settled = await this.settle(lines, { map, taken, memo });
             if ("reason" in settled) out.left.push(settled);
             else {
@@ -266,8 +282,9 @@ export default class TaskBackfill {
         const front = tasks.kindOf(l.file) === "other" ? T.oldForward(l.seen) : null;
         if (front) return { linkpath: front.linkpath, line: front.line };
         const { text } = T.splitRun(l.seen);
-        const m = text.match(/\s\[\[([^\]|#]+)(?:\|([^\]]*))?\]\]$/);
-        if (!m || /^\s*🚩/u.test(m[2] ?? "") || !T.reader()(m[1].trim())) return null;
+        // Labeled with a date as Schedule writes one: a link whose label is words, or that has none, is the title's
+        const m = text.match(/\s\[\[([^\]|#]+)\|([^\]]*)\]\]$/);
+        if (!m || !TaskBackfill.DATE_LABEL.test(m[2].trim()) || !T.reader()(m[1].trim())) return null;
         const rest = text.slice(0, m.index);
         // A line whose words are only that link keeps it: it's the title
         if (!rest.replace(T.CHECKBOX, "").trim()) return null;
