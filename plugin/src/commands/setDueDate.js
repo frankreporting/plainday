@@ -263,7 +263,8 @@ export default class DueDate {
 
     // The lines of `note`'s task that have no 🚩 get one for the note's `due`, where placement puts it (OBS-66):
     // how Schedule and Add note give a line the deadline its note holds. `note`: the task note a line links with
-    // its ⋯, in the system, whose `due` is a day; any other note does nothing. A task's lines are spread's. A line
+    // its ⋯, in the system, whose `due` is a day; any other note does nothing. A task's lines are spread's that link
+    // `note` or share an ID with one that does. A line
     // with a 🚩 keeps it, and the note's `due` is never written. A task whose deadlines already differ (a 🚩 for
     // another day on one of its lines, or another of its task notes due another day) is left as it is, for the
     // time report to list. Says nothing when it all went through, and never throws.
@@ -287,7 +288,13 @@ export default class DueDate {
                 const theirs = await dueOf(other);
                 if (theirs && theirs !== date) return;
             }
-            const lines = found.lines.filter((l) => l.task && !tr.eventKind(l.seen));
+            // Only the lines that link `note` themselves, and those with their ID: a line that links a second note
+            // would bring in the lines of every task that links that one
+            const T = tasks.constructor, helper = plainday.AddTaskNote;
+            const idOf = (/** @type {ChangeLine} */ l) => T.idOf(l.seen)?.toLowerCase() ?? null;
+            const links = (/** @type {ChangeLine} */ l) => change.linked(l.seen, l.file.path).some((n) => helper.isSameNote(n, note));
+            const ids = new Set(found.lines.filter(links).map(idOf).filter(Boolean));
+            const lines = found.lines.filter((l) => l.task && !tr.eventKind(l.seen) && (links(l) || ids.has(idOf(l))));
             if (lines.some((l) => DueDate.flagged(l.seen) && plainday.AddTaskNote.flagDay(l.seen) !== date)) return;
             const dueLink = this.dueLink(/** @type {MomentFn} */ (moment)(date, "YYYY-MM-DD", true));
             /** @type {Map<string, ChangeLine[]>} */

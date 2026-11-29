@@ -236,3 +236,14 @@ test("Add note: the note's own ⋯ on the task's other lines (spread) fills in t
     assert.deepEqual(flags(line(day("2026-09-15"), "Order the toner")), [D]);
     assert.deepEqual(flags(line(day("2026-09-16"), "Order the toner")), [D]);
 });
+
+test("Schedule: a line that also links a second note leaves the other tasks linking that note without a 🚩", async () => {
+    const both = `- [ ] Order the toner ${OWN} [[Vendor notes|⋯]]`;
+    const v = standIn({ notes: small({ days: { "2026-09-14": "- [x] Call the vendor [[Hawk Ledger|⭕]] [[Vendor notes|⋯]]", "2026-09-15": "- [ ] Ask about paper [[Hawk Ledger|⭕]] [[Vendor notes|⋯]]", "2026-09-16": both }, extra: { "Projects/Hawk Ledger/Vendor notes.md": "---\ntags: [reference]\n---\nWho to call.\n" } }) });
+    const { line, go } = on(v);
+    go(day("2026-09-16"), "Order the toner");
+    await v.schedule("2026-09-18");
+    assert.deepEqual(flags(line(day("2026-09-18"), "Order the toner")), [D]);
+    assert.deepEqual(flags(line(day("2026-09-14"), "Call the vendor")), []);
+    assert.deepEqual(flags(line(day("2026-09-15"), "Ask about paper")), []);
+});
