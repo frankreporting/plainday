@@ -193,7 +193,7 @@ scenario("Task Status setting today's own [>] line to done finishes the task on 
 
 // ------------------------------------------------------------------ rule 3: a click on a [>] box asks
 
-const ASKED = { title: "This task is scheduled for Thu 9/17. What would you like to do?", name: "Send final copy to Rafe", buttons: ["Do nothing", "Cancel it", "Mark done"], cta: "Mark done" };
+const ASKED = { title: "This task is scheduled for Thu 9/17. What would you like to do?", buttons: ["Do nothing", "Cancel it", "Mark done"], cta: "Mark done" };
 
 scenario("a click on the source's [>] box asks done or canceled, and Do nothing or Esc changes nothing", async ({ lag }) => {
     for (const answer of ["Do nothing", null]) {
@@ -233,7 +233,7 @@ scenario("a click on an earlier day's [>] line asks with that task's day, and Ma
     const open18 = "- [/] Book the studio [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d\n\t- [ ] Ask for the corner room\n";
     const v = standIn({ notes: notes({ [COPY]: copyNote(`${SOURCE}\n${s}`), [day("2026-09-15")]: `${worked}\n\t- 9:00am - 9:30am\n`, [day("2026-09-18")]: open18 }), open: day("2026-09-15"), at: 0, lag });
     const asked = await v.click({ answer: "Mark done" });
-    assert.deepEqual(plain(asked), { title: "This task is scheduled for Fri 9/18.", words: DAY_WORDS, name: "Book the studio", buttons: ASKED.buttons, cta: "Mark done" });
+    assert.deepEqual(plain(asked), { title: "This task is scheduled for Fri 9/18.", words: DAY_WORDS, buttons: ASKED.buttons, cta: "Mark done" });
     assert.equal(v.notes()[day("2026-09-15")], "- [x] Book the studio [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d\n\t- 9:00am - 9:30am\n\t- [ ] Ask for the corner room\n", "its date comes off, and the open step comes back under it");
     assert.deepEqual(idLines(v, day("2026-09-18"), "b5st0d"), []);
     assert.equal(lineOf(v, COPY, "Book the studio"), "- [x] Book the studio [[2026-09-15#^b5st0d|9/15]] ^b5st0d");
@@ -301,7 +301,7 @@ scenario("a click on an earlier day's [>] line of a finished task asks Do nothin
     const v = standIn({ notes: WIRE_NOTES(), open: day("2026-09-14"), at: 0, lag });
     const before = v.notes();
     const asked = await v.click({ answer: "Do nothing" });
-    assert.deepEqual(plain(asked), { title: "This task was completed on Tue 9/15. What would you like to do?", name: "Draft homepage wireframes", buttons: ["Do nothing", "Reopen today"], cta: "Do nothing" });
+    assert.deepEqual(plain(asked), { title: "This task was completed on Tue 9/15. What would you like to do?", buttons: ["Do nothing", "Reopen today"], cta: "Do nothing" });
     assert.deepEqual(v.notes(), before);
 });
 
@@ -657,7 +657,7 @@ scenario("reading view: an earlier day's [>] line of a finished task asks Do not
     const v = reading(WIRE_NOTES(), day("2026-09-14"), 0, lag);
     const before = v.notes();
     const { asked } = await v.readClick({ answer: "Do nothing" });
-    assert.deepEqual(plain(asked), { title: "This task was completed on Tue 9/15. What would you like to do?", name: "Draft homepage wireframes", buttons: ["Do nothing", "Reopen today"], cta: "Do nothing" });
+    assert.deepEqual(plain(asked), { title: "This task was completed on Tue 9/15. What would you like to do?", buttons: ["Do nothing", "Reopen today"], cta: "Do nothing" });
     assert.deepEqual(v.notes(), before);
     await v.readClick({ answer: "Reopen today" });
     assert.equal(v.notes()[TODAY], `- [ ] Water the plants\n- [/] ${WIRE}\n`);

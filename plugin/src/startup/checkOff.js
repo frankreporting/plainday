@@ -741,7 +741,6 @@ export default class CheckOff {
         const id = T.idOf(text);
         const lines = await this.linesOf(id, text, file);
         const at = this.where(lines);
-        const name = S.nameOf(text);
         const finished = (/** @type {TaskLine} */ l) => (l.task === "-" ? "canceled" : "completed");
         // Only whether you meant done or canceled: moving a task is Schedule's (Brian, 11/8). A finished task
         // reopens on today, never on a past day that later days have moved on from.
@@ -762,7 +761,7 @@ export default class CheckOff {
             await this.setBox(file, line, text, want);
             return;
         }
-        const choice = await this.choose({ ...spec, name });
+        const choice = await this.choose(spec);
         if (!choice || choice === "Do nothing") return;
         // A line that changed while the question was up, or a task that moved or was finished meanwhile, gets
         // nothing written
@@ -794,14 +793,14 @@ export default class CheckOff {
         plainday.TaskIds.touched(file);
     }
 
-    // The question: `title`, the task's name highlighted, `words` under it when there are any, and `buttons`
-    // left to right, `cta` highlighted and focused. Enter takes the focused button (the highlighted one unless you tabbed away).
-    // Resolves to the button's text, or null for Esc.
+    // The question: `title`, `words` under it when there are any, and `buttons` left to right, `cta` highlighted
+    // and focused. No line naming the task: you just clicked it (Brian, OBS-353). Enter takes the focused button
+    // (the highlighted one unless you tabbed away). Resolves to the button's text, or null for Esc.
     /**
-     * @param {{ title: string, name: string, words?: string | null, buttons: string[], cta: string }} spec
+     * @param {{ title: string, words?: string | null, buttons: string[], cta: string }} spec
      * @returns {Promise<string | null>}
      */
-    choose({ title, name, words = null, buttons, cta }) {
+    choose({ title, words = null, buttons, cta }) {
         return new Promise((resolve) => {
             let /** @type {string | null} */ choice = null, /** @type {ButtonComponent | null} */ focus = null, typed = false;
             /** @type {{ button: ButtonComponent, label: string }[]} */
@@ -820,9 +819,6 @@ export default class CheckOff {
             })(app);
             const pick = (/** @type {string} */ c) => { choice = c; modal.close(); };
             modal.titleEl.setText(title);
-            const mark = modal.contentEl.createEl("p").createEl("mark", { cls: "plainday-task-name" });
-            mark.createEl("strong", { text: "Task:" });
-            mark.appendText(` ${name}`);
             if (words) modal.contentEl.createEl("p", { text: words });
             const row = modal.contentEl.createDiv({ cls: "modal-button-container" });
             for (const b of buttons) {

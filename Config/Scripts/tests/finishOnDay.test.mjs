@@ -6,7 +6,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { standIn, PLANNER } from "./standInVault.mjs";
+import { loadClass, withWindow } from "../../../plugin/classShape.mjs";
 
 const root = new URL("../../../", import.meta.url).pathname;
 const read = (dir, out = {}) => {
@@ -45,7 +47,7 @@ scenario("OBS-353's QA steps on the demo, in order", async ({ lag }) => {
     go(D17, "pick the typefaces");
     const before = v.notes();
     const asked = await v.click({ answer: "Do nothing" });
-    assert.deepEqual(plain(asked), { title: "This task is scheduled for Sat 9/19.", words: WORDS, name: "Block party poster: pick the typefaces", buttons: BUTTONS, cta: "Mark done" });
+    assert.deepEqual(plain(asked), { title: "This task is scheduled for Sat 9/19.", words: WORDS, buttons: BUTTONS, cta: "Mark done" });
     assert.deepEqual(v.notes(), before, "Do nothing changes nothing");
     go(D17, "pick the typefaces");
     await v.click({ answer: "Mark done" });
@@ -66,7 +68,7 @@ scenario("OBS-353's QA steps on the demo, in order", async ({ lag }) => {
     v.tick();
     go(D17, "Order the poster prints");
     const warned = await v.click({ answer: "Cancel it" });
-    assert.deepEqual(plain(warned), { title: "This task is scheduled for Mon 9/21.", words: `Time is logged on it as late as Mon 9/21. ${WORDS}`, name: "Order the poster prints", buttons: BUTTONS, cta: "Do nothing" });
+    assert.deepEqual(plain(warned), { title: "This task is scheduled for Mon 9/21.", words: `Time is logged on it as late as Mon 9/21. ${WORDS}`, buttons: BUTTONS, cta: "Do nothing" });
     assert.ok(v.notes()[D17].endsWith(`${order("-")}\n\t- 6:00am - 6:30am\n\t- [ ] Ask the print shop for a proof\n`), v.notes()[D17]);
     assert.ok(v.notes()[day("2026-09-18")].endsWith(`${order(">", "2026-09-21")}\n\t- 6:00am - 6:45am\n`), "9/18 keeps its line, still naming 9/21");
     assert.equal(v.notes()[day("2026-09-21")], `${order(">", "2026-09-17")}\n\t- 7:00am - 7:30am\n`, "9/21 keeps a [>] line with its time, naming 9/17");
@@ -108,7 +110,7 @@ scenario("OBS-353's QA steps on the demo, in order", async ({ lag }) => {
     // 7. A [>] line in a note keeps its question, and Mark done there finishes the task where it is
     go(GARDEN, "Collect member photos for the October issue");
     const note = await v.click({ answer: "Mark done" });
-    assert.deepEqual(plain(note), { title: "This task is scheduled for Sep. 2026. What would you like to do?", name: "Collect member photos for the October issue", buttons: BUTTONS, cta: "Mark done" });
+    assert.deepEqual(plain(note), { title: "This task is scheduled for Sep. 2026. What would you like to do?", buttons: BUTTONS, cta: "Mark done" });
     assert.match(line(MONTH, "Collect member photos"), /^- \[x\] /);
     assert.match(line(GARDEN, "Collect member photos"), /^- \[x\] .*\[\[2026-09#\^\w+\|Sep\. 2026\]\] \^\w+$/);
 
@@ -166,7 +168,7 @@ scenario("a [>] line on a week keeps the question as it was, and Mark done finis
     const notes = { [KITE]: "---\ntags: [project]\n---\n", [WEEK]: `${kite(">", "[[2026-09-18#^k1t3sp|9/18]] ")}\n`, [day("2026-09-18")]: `${kite(" ")}\n` };
     const v = standIn({ notes, open: WEEK, at: 0, lag });
     const asked = await v.click({ answer: "Mark done" });
-    assert.deepEqual(plain(asked), { title: "This task is scheduled for Fri 9/18. What would you like to do?", name: "Glue the kite spars", buttons: BUTTONS, cta: "Mark done" });
+    assert.deepEqual(plain(asked), { title: "This task is scheduled for Fri 9/18. What would you like to do?", buttons: BUTTONS, cta: "Mark done" });
     assert.equal(v.notes()[WEEK], notes[WEEK]);
     assert.equal(v.notes()[day("2026-09-18")], `${kite("x")}\n`);
 });
@@ -303,4 +305,43 @@ test("withFree adds 🆓 before the links, or takes it out of the text and the l
     // Its indent and a link in its text stay as they are (review)
     assert.equal(C.withFree("    - [x] Redo the crop 🆓 [[Kestrel|⭕]] ^r3d0cr", false), "    - [x] Redo the crop [[Kestrel|⭕]] ^r3d0cr");
     assert.equal(C.withFree("- [x] Ask about the [[🆓 tier]] 🆓 [[Kestrel|⭕]] ^r3d0cr", false), "- [x] Ask about the [[🆓 tier]] [[Kestrel|⭕]] ^r3d0cr");
+});
+
+// ------------------------------------------------------------------ the question itself
+
+test("the question shows its title, its words and its buttons, with no line naming the task (Brian, OBS-353)", async () => {
+    const shown = [];
+    const el = () => ({
+        createEl(tag, o = {}) { shown.push([tag, o.text ?? null]); return el(); },
+        createDiv() { shown.push(["div", null]); return el(); },
+        appendText(t) { shown.push(["text", t]); },
+    });
+    let opened = null;
+    class Modal {
+        constructor() {
+            this.titleEl = { setText: (t) => shown.push(["title", t]) };
+            this.contentEl = el();
+            this.containerEl = { addEventListener() {}, ownerDocument: {} };
+            this.scope = { register() {} };
+        }
+        open() { opened = this; this.onOpen(); }
+        close() { this.onClose(); }
+    }
+    class ButtonComponent {
+        constructor() { this.buttonEl = { focus() {} }; }
+        setButtonText(t) { this.label = t; shown.push(["button", t]); return this; }
+        setCta() { shown.push(["cta", this.label]); return this; }
+        onClick(fn) { this.press = fn; return this; }
+    }
+    const ctx = withWindow(vm.createContext({
+        app: {}, plainday: {}, Notice: class {}, moment: () => ({}), Modal, ButtonComponent, editorInfoField: {},
+        EditorView: {}, EditorState: {}, StateEffect: { define: () => ({ of: () => ({}) }) }, Transaction: {},
+        requestAnimationFrame() {}, setTimeout: (fn) => fn(),
+    }));
+    const CheckOff = loadClass("checkOff.js", ctx);
+    const answer = new CheckOff().choose({ title: "This task is scheduled for Sat 9/19.", words: WORDS, buttons: BUTTONS, cta: "Mark done" });
+    assert.ok(opened, "the question opened");
+    assert.deepEqual(shown, [["title", "This task is scheduled for Sat 9/19."], ["p", WORDS], ["div", null], ["button", "Do nothing"], ["button", "Cancel it"], ["button", "Mark done"], ["cta", "Mark done"]]);
+    opened.close();
+    assert.equal(await answer, null);
 });

@@ -546,7 +546,7 @@ A task sent out of a note has two lines: its source line, `[>]` in the note it w
 - **Canceling** (`[-]`) either line works the same way.
 - **Unticking puts both back.** Unticking the open line sets the source back to `[>]`. Unticking the source line sets it back to `[>]` and opens the done line again where it is: `[/]` when the task has time logged on any of its lines, `[ ]` when it has none.
 - **No notice:** changing the task's other line says nothing, since it's what you asked for. A notice appears only when a line moves (*Reopen today*, below) or when a write can't be made.
-- **A click on a `[>]` box asks first.** A click turns any mark but a space into `[ ]`, which would leave the task open in two places. So a click on the `[>]` box of a task that's still open on another line asks whether you meant done or canceled, with the box held at `[>]` while it does. ⌘⏎, and Task Status setting *to-do* or *incomplete*, ask the same way. The question says where the task is scheduled, in *Schedule*'s words ("This task is scheduled for Thu 9/17. What would you like to do?", "… for Sep. 2026. …"), and shows the task's name under it. On a day's `[>]` line it says what finishing it there does (*Finishing on an earlier day*, below). Its buttons, left to right:
+- **A click on a `[>]` box asks first.** A click turns any mark but a space into `[ ]`, which would leave the task open in two places. So a click on the `[>]` box of a task that's still open on another line asks whether you meant done or canceled, with the box held at `[>]` while it does. ⌘⏎, and Task Status setting *to-do* or *incomplete*, ask the same way. The question says where the task is scheduled, in *Schedule*'s words ("This task is scheduled for Thu 9/17. What would you like to do?", "… for Sep. 2026. …"). On a day's `[>]` line it says what finishing it there does (*Finishing on an earlier day*, below). Its buttons, left to right:
 	- **Do nothing** (or Esc): nothing changes.
 	- **Cancel it:** cancels the task, as canceling the source line does.
 	- **Mark done** (highlighted, so Enter): checks off the task, as ticking the source line does. Clicked on a day's `[>]` line, the task is finished on that day (below).
@@ -582,7 +582,7 @@ After, 9/17:
 9/19: the line is gone.
 ```
 
-- **The question** on a day's `[>]` line: "This task is scheduled for Sat 9/19.", the task's name, then "Marking it canceled or done here will also unschedule it from future dates. What would you like to do?"
+- **The question** on a day's `[>]` line: "This task is scheduled for Sat 9/19.", then "Marking it canceled or done here will also unschedule it from future dates. What would you like to do?"
 - **Time logged on a later day:** the question starts its sentence with "Time is logged on it as late as Mon 9/21.", naming the latest such day, and *Do nothing* is highlighted instead, since that day may be the one to finish it on. Time under a nested line doesn't count.
 - **The line you clicked** takes the later line's wording, 🚩, ⭕ and ⋯, as when *Schedule* brings a task back, and keeps its time and its own 🆓 or none, so that day's time bills as it did. Its forward date comes off.
 - **The later day** loses its line, and what's nested under it comes under the line you clicked. With time logged there, it keeps a `[>]` line naming the day you clicked, with its time, finished nested tasks and notes, as *Schedule* leaves a day you worked on, and only its open nested tasks come. Days in between keep their `[>]` lines and time.
