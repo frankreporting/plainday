@@ -247,3 +247,34 @@ test("Schedule: a line that also links a second note leaves the other tasks link
     assert.deepEqual(flags(line(day("2026-09-14"), "Call the vendor")), []);
     assert.deepEqual(flags(line(day("2026-09-15"), "Ask about paper")), []);
 });
+
+test("Schedule: a line that also links a second note takes no ID from, and isn't stopped by, the other tasks linking that note", async () => {
+    const VENDOR = "Projects/Hawk Ledger/Vendor notes.md", CALL = "Projects/Hawk Ledger/Call the vendor.md";
+    const v = standIn({ notes: small({
+        days: {
+            "2026-09-12": `- [x] Order the toner: get quotes ${OWN}`,
+            "2026-09-14": "- [>] Call the vendor [[2026-09-15#^vvv111|9/15]] [[Hawk Ledger|⭕]] [[Call the vendor|⋯]] [[Vendor notes|⋯]] ^vvv111",
+            "2026-09-15": "- [x] Call the vendor [[Hawk Ledger|⭕]] [[Call the vendor|⋯]] [[Vendor notes|⋯]] ^vvv111",
+            "2026-09-16": `- [ ] Order the toner ${OWN} [[Vendor notes|⋯]]`,
+        },
+        extra: { [VENDOR]: "---\ntags: [reference]\n---\nWho to call.\n", [CALL]: "---\ntags: [task]\ndue: 2026-10-09\n---\n" },
+    }) });
+    const { line, go } = on(v);
+    go(day("2026-09-16"), "Order the toner");
+    await v.schedule("2026-09-18");
+    assert.equal(line(day("2026-09-12"), "get quotes").trimEnd(), `- [x] Order the toner: get quotes ${D} ${OWN}`, "filled in, with no ID of another task's");
+    assert.deepEqual(flags(line(day("2026-09-18"), "Order the toner")), [D]);
+    assert.deepEqual(flags(line(day("2026-09-14"), "Call the vendor")), []);
+    assert.deepEqual(flags(line(day("2026-09-15"), "Call the vendor")), []);
+});
+
+test("Add note: a due that holds anything, a real day or not, is never replaced by the line's 🚩", async () => {
+    for (const due of ["due: 2026-02-30", "due: next week", "due: 2026-10-02"]) {
+        const v = standIn({ notes: small({ due, days: { "2026-09-16": "- [ ] Order the toner [[2026-10-09|🚩 10/9]] [[Hawk Ledger|⭕]]" } }) });
+        const { go } = on(v);
+        const before = v.notes()[NOTE];
+        go(day("2026-09-16"), "Order the toner");
+        await v.addTaskNote();
+        assert.equal(v.notes()[NOTE], before, due);
+    }
+});

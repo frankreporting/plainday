@@ -378,7 +378,7 @@ export default class AddTaskNote {
         try {
             if (!due || !change.ours(note) || !(await change.isTaskNote(note))) return;
             const flag = this.flagDay(lineText);
-            if (flag && !plainday.TimeReport.dueIn(await plainday.TaskIds.readNow(note))) await due.setDue(note, flag);
+            if (flag && due.constructor.dueEmpty(await plainday.TaskIds.readNow(note))) await due.setDue(note, flag);
             await due.fill(note);
         } catch (e) {
             console.error(`AddTaskNote: couldn't settle the deadline of ${note.path}`, e);
