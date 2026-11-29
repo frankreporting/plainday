@@ -25,12 +25,13 @@ import { app, plainday } from "../host.js";
  * What a run found: the tasks it changes, each a list of the lines it changes; the task notes it removes; the
  * tasks it leaves alone; the day's [>] lines with no ID and no ⋯, only counted; and with a dry run, what the report
  * would read afterwards: the hours that would move, project by project, and the task Problems it would list
- * that it doesn't now. A write adds what a second run found (`again`).
+ * that it doesn't now. A write adds the notes it couldn't write (`failed`), the lines that changed meanwhile
+ * (`missed`), and what a second run found (`again`), whose `tasks` and `removed` are empty once it's all written.
  * @typedef {{ minutes: number, before: number, after: number, project: string }} Hours
  * @typedef {{ path: string, line: number, rule: string, message: string }} NewProblem
  * @typedef {{
  *   tasks: Filled[][], removed: Removed[], left: Left[], unjoined: number,
- *   hours?: Hours[], problems?: NewProblem[], again?: Backfill,
+ *   hours?: Hours[], problems?: NewProblem[], failed?: string[], missed?: ListedLine[], again?: Backfill,
  * }} Backfill
  */
 export default class TaskBackfill {
@@ -60,8 +61,8 @@ export default class TaskBackfill {
     async run({ write = false } = {}) {
         const found = await this.find();
         if (!write) return { ...found, ...(await this.reading(found)) };
-        await this.write(found);
-        return { ...found, again: await this.find() };
+        const { failed, missed } = await this.write(found);
+        return { ...found, failed, missed, again: await this.find() };
     }
 
     // What a run would change, read without writing anything (Backfill, without the report's reading)
@@ -139,11 +140,16 @@ export default class TaskBackfill {
         periodic.sort((a, b) => a.start.localeCompare(b.start));
         if (periodic.some((p, i) => i && p.start === periodic[i - 1].start)) return leave("two of its lines in notes that start on the same day");
         const others = lines.filter((l) => tasks.kindOf(l.file) === "other");
-        const joined = ids.length === 1 && lines.every((l) => T.idOf(l.seen));
-        // A line without the ID joins by its ⋯ only to a task note: a task note is one task, but a log's follow-ups, or
-        // the lines that cite a plain note, are tasks of their own (the issue: lines "whose ⋯ links the same task note")
+        // A task's ID is one that a sent line carries (rule 2): lines that only share a block ID of their own are joined
+        // by their ⋯, and take the whole rule, keeping that ID
+        const carry = lines.filter((l) => T.idOf(l.seen));
+        const byId = ids.length === 1 && T.isTask(carry.map((l) => ({ task: l.seen.match(T.CHECKBOX)?.[1], text: l.seen })));
+        const joined = byId && carry.length === lines.length;
+        // A line not joined by the task's ID joins by its ⋯ only to a task note: a task note is one task, but a log's
+        // follow-ups, or the lines that cite a plain note, are tasks of their own (the issue: lines "whose ⋯ links the
+        // same task note")
         for (const l of lines) {
-            if (T.idOf(l.seen)) continue;
+            if (byId && T.idOf(l.seen)) continue;
             for (const n of this.dotted(l)) if (!(await plainday.TaskChange.isTaskNote(n, memo))) return leave("lines joined by a ⋯ to a note that isn't a task note");
         }
         const id = ids[0] ?? this.newId(taken);
@@ -312,47 +318,65 @@ export default class TaskBackfill {
         }
     }
 
-    // Writes what `found` says, each note through its editor when it's open (TaskChange.rewrite, which refreshes a
-    // daily note's fold snapshot), then trashes each task note it removes once every line that linked it is
-    // written. Resolves to the notes it couldn't write.
+    // Writes what `found` says in two passes, each note through its editor when it's open (TaskChange.rewrite, which
+    // refreshes a daily note's fold snapshot). First every line's box, forward date and ID, its ⋯ kept, so a run cut
+    // short leaves lines still tied by their ⋯, and the next run finishes. Then, for each task note it removes, once
+    // every line of its task went through, the ⋯ comes off those lines and the note goes to the trash. Resolves to the
+    // notes it couldn't write and the lines that changed meanwhile, which stay as they are for the next run.
     /**
      * @param {Backfill} found
-     * @returns {Promise<TFile[]>}
+     * @returns {Promise<{ failed: string[], missed: ListedLine[] }>}
      */
     async write(found) {
-        const change = plainday.TaskChange;
-        /** @type {Map<string, Filled[]>} */
-        const byFile = new Map();
-        for (const f of found.tasks.flat()) {
-            if (!byFile.has(f.l.file.path)) byFile.set(f.l.file.path, []);
-            byFile.get(f.l.file.path).push(f);
-        }
-        /** @type {TFile[]} */
-        const failed = [];
+        /** @type {Set<string>} */
+        const failed = new Set();
         /** @type {Set<ChangeLine>} */
         const missed = new Set();
-        for (const list of byFile.values()) {
-            const { file } = list[0].l;
-            const of = new Map(list.map((f) => [f.l, f]));
-            try {
-                const done = await change.rewrite(file, list.map((f) => f.l), (text, l) => this.next(text, /** @type {Filled} */ (of.get(l))));
-                for (const l of done.missed) missed.add(l);
-            } catch (e) {
-                console.error(`TaskBackfill: couldn't write ${file.path}`, e);
-                failed.push(file);
-                for (const f of list) missed.add(f.l);
-            }
-        }
-        for (const { note } of found.removed) {
+        await this.writeLines(found.tasks.flat(), { drop: false, failed, missed });
+        const removing = found.removed.filter(({ note }) => {
+            const task = found.tasks.find((t) => t.some((f) => f.drop.includes(note))) ?? [];
+            return task.every((f) => !missed.has(f.l));
+        });
+        const go = new Set(removing.map((r) => r.note));
+        await this.writeLines(found.tasks.flat().filter((f) => f.drop.some((n) => go.has(n))), { drop: true, failed, missed });
+        for (const { note } of removing) {
             if (found.tasks.flat().some((f) => f.drop.includes(note) && missed.has(f.l))) continue;
             try {
                 await app.fileManager.trashFile(note);
             } catch (e) {
                 console.error(`TaskBackfill: couldn't remove ${note.path}`, e);
-                failed.push(note);
+                failed.add(note.path);
             }
         }
-        return failed;
+        return { failed: [...failed], missed: [...missed].map((l) => ({ path: l.file.path, line: l.at + 1, text: l.raw })) };
+    }
+
+    // Writes `list`, note by note: with `drop`, the whole of each line's change, else all but taking its ⋯ off. A note
+    // that can't be written goes in `failed` with its lines in `missed`, as does a line that changed meanwhile.
+    /**
+     * @param {Filled[]} list
+     * @param {{ drop: boolean, failed: Set<string>, missed: Set<ChangeLine> }} into
+     * @returns {Promise<void>}
+     */
+    async writeLines(list, { drop, failed, missed }) {
+        /** @type {Map<string, Filled[]>} */
+        const byFile = new Map();
+        for (const f of list) {
+            if (!byFile.has(f.l.file.path)) byFile.set(f.l.file.path, []);
+            byFile.get(f.l.file.path).push(f);
+        }
+        for (const batch of byFile.values()) {
+            const { file } = batch[0].l;
+            const of = new Map(batch.map((f) => [f.l, drop ? f : { ...f, drop: [] }]));
+            try {
+                const done = await plainday.TaskChange.rewrite(file, batch.map((f) => f.l), (text, l) => this.next(text, /** @type {Filled} */ (of.get(l))));
+                for (const l of done.missed) missed.add(l);
+            } catch (e) {
+                console.error(`TaskBackfill: couldn't write ${file.path}`, e);
+                failed.add(file.path);
+                for (const f of batch) missed.add(f.l);
+            }
+        }
     }
 
     // What the report would read once `found` is written, from the notes as they are now with its lines changed and

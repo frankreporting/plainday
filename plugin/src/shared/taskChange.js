@@ -20,9 +20,10 @@ import { app, plainday } from "../host.js";
  * @typedef {{ file: TFile, at: number, raw: string, seen: string, task: boolean, targets: (TFile | null)[], gone?: boolean, sub?: boolean, mine?: boolean, up?: TFile }} ChangeLine
  *
  * What a change covers (find): the notes that move with it, own notes it doesn't move, its lines, the
- * notes the start's task's lines link (null from a note), and the one task ID the start's task's lines carry,
- * as written, or null for none or more than one (OBS-188).
- * @typedef {{ notes: TFile[], stays: TFile[], lines: ChangeLine[], own?: TFile[] | null, taskId?: string | null }} Found
+ * notes the start's task's lines link (null from a note), the one task ID the start's task's lines carry, as
+ * written, or null for none or more than one, and its lines without it that take it when a command writes them:
+ * those whose ⋯ links only task notes (OBS-188).
+ * @typedef {{ notes: TFile[], stays: TFile[], lines: ChangeLine[], own?: TFile[] | null, taskId?: string | null, joins?: Set<ChangeLine> }} Found
  *
  * Where a change starts (find): a line ({ file, at }) or a note ({ note }).
  * @typedef {{ file?: TFile, at?: number, note?: TFile }} ChangeStart
@@ -336,12 +337,25 @@ export default class TaskChange {
             }
             if (note && !found.own.includes(note)) found.own.push(note);
         }
-        // The one task ID among the start's task's lines, for the lines a command writes without it (OBS-188)
-        const taskId = () => {
-            const on = new Set(found.lines.filter((l) => (l.task || l.mine) && !l.sub).map((l) => T.idOf(l.seen)?.toLowerCase()).filter((id) => id && taskIds.has(id)));
-            return on.size === 1 ? taskIds.get(/** @type {string} */ ([...on][0])) : null;
+        // The one task ID among the start's task's lines, and its lines without it that a command gives it (OBS-188): a
+        // line tied to the task by a ⋯ to a task note. A log's follow-ups, and the lines citing a plain note, are tasks
+        // of their own, and an event line never has a task's ID.
+        const settle = async () => {
+            const mine = found.lines.filter((l) => (l.task || l.mine) && !l.sub);
+            const on = new Set(mine.map((l) => T.idOf(l.seen)?.toLowerCase()).filter((id) => id && taskIds.has(id)));
+            const taskId = on.size === 1 ? taskIds.get(/** @type {string} */ ([...on][0])) : null;
+            /** @type {Set<ChangeLine>} */
+            const joins = new Set();
+            for (const l of taskId ? mine : []) {
+                if (T.idOf(l.seen) || plainday.TimeReport.eventKind(l.seen) !== null) continue;
+                const notes = this.linked(l.seen, l.file.path);
+                let tasky = notes.length > 0;
+                for (const n of notes) tasky &&= await this.isTaskNote(n, memo);
+                if (tasky) joins.add(l);
+            }
+            return Object.assign(found, { taskId, joins });
         };
-        if (!family) return Object.assign(found, { taskId: taskId() });
+        if (!family) return settle();
         while (queue.length) {
             const n = /** @type {TFile} */ (queue.shift());
             // A note that moves takes its tasks along, a plain note's too; only a task note or log is a parent.
@@ -350,12 +364,12 @@ export default class TaskChange {
             const { visible, hidden } = await this.shown(n, memo);
             await walk(this.subtasks(visible, hidden).map((at) => ({ file: n, at })), false);
         }
-        return Object.assign(found, { taskId: taskId() });
+        return settle();
     }
 
-    // `text`, line `l` of a change, with the task's ID (`found.taskId`) when it's one of the start's task's lines at
-    // the top of its nest and has no block ID: a line typed by hand with a ⋯ to the task's note joins the task's ID
-    // the first time a command writes it (OBS-188). An event line never gets one.
+    // `text`, line `l` of a change, with the task's ID (`found.taskId`) when it's one of the start's task's lines that
+    // find says take it (`found.joins`): a line typed by hand with a ⋯ to the task's note joins the task's ID the
+    // first time a command writes it (OBS-188).
     /**
      * @param {string} text
      * @param {ChangeLine} l
@@ -363,7 +377,7 @@ export default class TaskChange {
      * @returns {string}
      */
     joined(text, l, found) {
-        if (!found.taskId || !(l.task || l.mine) || l.sub || plainday.TimeReport.eventKind(text) !== null) return text;
+        if (!found.taskId || !found.joins?.has(l)) return text;
         return plainday.TaskIds.constructor.withId(text, found.taskId);
     }
 

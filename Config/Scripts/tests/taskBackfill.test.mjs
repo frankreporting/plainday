@@ -188,6 +188,41 @@ test("a task note with nothing below its properties loses the ⋯ on its task's 
     assert.deepEqual(listed(done.again), nothing);
 });
 
+test("a write cut short by a line that changed meanwhile keeps every ⋯ and the note, says so, and the next run finishes", async () => {
+    const v = standIn({ today: "2026-09-20", notes: {
+        [ACME]: project(["- [ ] Bar [[Bar|⋯]]"]),
+        [note("Bar")]: `---\ntags:\n- task\nparent: "[[Acme]]"\n---\n`,
+        [day("2026-09-14")]: "- [x] Bar [[Acme|⭕]] [[Bar|⋯]]\n",
+        [day("2026-09-16")]: "- [ ] Bar [[Acme|⭕]] [[Bar|⋯]]\n",
+    } });
+    const B = v.plainday.TaskBackfill;
+    const found = await B.find();
+    assert.equal(found.removed.length, 1);
+    await v.app.vault.process(v.file(ACME), (t) => t.replace("- [ ] Bar [[Bar|⋯]]", "- [ ] Bar, soon [[Bar|⋯]]"));
+    const { failed, missed } = await B.write(found);
+    assert.deepEqual(plain({ failed, missed }), { failed: [], missed: [{ path: ACME, line: 6, text: "- [ ] Bar [[Bar|⋯]]" }] });
+    assert.match(lineOf(v, day("2026-09-14"), "Bar"), /^- \[>\] Bar \[\[2026-09-16#\^[a-z0-9]{6}\|9\/16\]\] \[\[Acme\|⭕\]\] \[\[Bar\|⋯\]\] \^[a-z0-9]{6}$/, "its ⋯ kept");
+    assert.ok(v.notes()[note("Bar")], "the note stays");
+    const done = await run(v, true);
+    const id = idOf(lineOf(v, day("2026-09-16"), "Bar"));
+    assert.equal(lineOf(v, ACME, "Bar"), `- [>] Bar, soon [[2026-09-16#^${id}|9/16]] ^${id}`);
+    assert.equal(lineOf(v, day("2026-09-14"), "Bar"), `- [>] Bar [[2026-09-16#^${id}|9/16]] [[Acme|⭕]] ^${id}`);
+    assert.deepEqual(plain(v.trashed), [note("Bar")]);
+    assert.deepEqual(listed(done.again), nothing);
+});
+
+test("lines that share a block ID of their own, joined by their ⋯, take the whole rule and keep that ID", async () => {
+    const v = standIn({ today: "2026-09-20", notes: {
+        [ACME]: project(), [note("Foo")]: taskNote("Acme"),
+        [day("2026-09-14")]: "- [x] Foo [[Acme|⭕]] [[Foo|⋯]] ^abc123\n",
+        [day("2026-09-16")]: "- [ ] Foo [[Acme|⭕]] [[Foo|⋯]] ^abc123\n",
+    } });
+    const done = await run(v, true);
+    assert.equal(lineOf(v, day("2026-09-14"), "Foo"), "- [>] Foo [[2026-09-16#^abc123|9/16]] [[Acme|⭕]] [[Foo|⋯]] ^abc123");
+    assert.deepEqual(listed(done.again), nothing);
+    assert.deepEqual(v.problems(), []);
+});
+
 test("the dry run reads the report as it would be: time that would move, and a Problem joining the lines would show", async () => {
     const v = standIn({ today: "2026-09-20", notes: {
         [ACME]: project(), [BOLT]: project(),
@@ -251,6 +286,35 @@ for (const lag of [false, true]) {
         await v.addTaskNote();
         assert.equal(lineOf(v, day("2026-09-15"), "Draft the brief"), "- [ ] Draft the brief [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f");
         assert.equal(lineOf(v, day("2026-09-12"), "outline"), "- [x] Draft the brief: outline [[Acme|⭕]] [[Draft the brief|⋯]] ^db0r1f");
+    });
+}
+
+for (const [kind, other] of [["a log", "Projects/Work/Acme/›logs/2026-09-10 Kickoff.md"], ["a plain note", "Projects/Work/Acme/Venue list.md"]]) {
+    test(`a line joined only by a ⋯ to ${kind} is a task of its own: no command gives it the task's ID`, async () => {
+        const name = other.split("/").pop().replace(/\.md$/, "");
+        const notes = () => ({
+            [ACME]: project(), [BOLT]: project(),
+            [other]: `---\ntags: [${kind === "a log" ? "log" : "reading"}]\n---\nWhat we agreed.\n`,
+            [day("2026-09-11")]: `- [>] Send the recap [[2026-09-12#^sr1x2y|9/12]] [[Acme|⭕]] [[${name}|⋯]] ^sr1x2y\n`,
+            [day("2026-09-12")]: `- [ ] Send the recap [[Acme|⭕]] [[${name}|⋯]] ^sr1x2y\n- [ ] Book the room [[Acme|⭕]] [[${name}|⋯]]\n`,
+        });
+        const room = (v) => lineOf(v, day("2026-09-12"), "Book the room");
+        let v = standIn({ today: "2026-09-20", notes: notes() });
+        v.open(day("2026-09-12"), 0);
+        await v.dueDate("2026-09-19");
+        assert.ok(!idOf(room(v)), `DueDate: ${room(v)}`);
+        v = standIn({ today: "2026-09-20", notes: notes() });
+        v.open(day("2026-09-12"), 0);
+        await v.addProjectLink(BOLT);
+        assert.ok(!idOf(room(v)), `AddProjectLink: ${room(v)}`);
+        v = standIn({ today: "2026-09-20", notes: notes() });
+        v.open(other, 0);
+        await v.moveToProject(BOLT);
+        assert.ok(!idOf(room(v)), `MoveToProject: ${room(v)}`);
+        v = standIn({ today: "2026-09-20", notes: notes() });
+        v.open(day("2026-09-12"), 0);
+        await v.addTaskNote();
+        assert.ok(!idOf(room(v)), `AddTaskNote: ${room(v)}`);
     });
 }
 
