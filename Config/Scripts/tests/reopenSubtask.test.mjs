@@ -296,6 +296,29 @@ scenario("a project change on a subtask open under its task moves it out as a ta
     assert.match(lines(v, D17).find((l) => l.includes(HERO)), new RegExp(`^- \\[ \\] ${HERO} \\[\\[Pinecrest\\|⭕\\]\\].* \\^${id}$`), "at the left edge, in its new project");
 });
 
+// From the review: a block ID of your own, never sent, repeated on another day (a checklist copied with its ID)
+scenario("a block ID of your own on nested lines on two days ties nothing together: Schedule on one sends it as any nested task, and the other day is left alone", async ({ lag }) => {
+    const routine = "- [ ] Morning routine [[Kestrel Outfitters 2026|⭕]]\n\t- [ ] Stretch ^step01\n";
+    const D18 = day("2026-09-18");
+    const v = standIn({ notes: { [KES]: NOTES[KES], [D17]: routine, [D18]: routine }, open: D17, at: 1, lag });
+    assert.equal(await v.schedule("2026-09-21"), "Schedule for");
+    assert.equal(v.notes()[D18], routine);
+    const id = idOf(lines(v, D17)[1]);
+    assert.notEqual(id, "step01", "an ID another note has gives way to a new one");
+    assert.equal(lines(v, D17)[1], `\t- [>] Stretch [[2026-09-21#^${id}|9/21]] ^${id}`);
+    assert.equal(v.notes()[day("2026-09-21")].trim(), `- [ ] Stretch [[Kestrel Outfitters 2026|⭕]] [[Morning routine#^${id}|↗]] ^${id}`);
+});
+
+scenario("Schedule on a task at the left edge leaves a nested line on another day with the same block ID alone, open or finished, while that ID was never sent", async ({ lag }) => {
+    for (const box of [" ", "x"]) {
+        const D18 = day("2026-09-18"), other = `- [ ] Morning routine [[Kestrel Outfitters 2026|⭕]]\n\t- [${box}] Stretch ^step01\n`;
+        const v = standIn({ notes: { [KES]: NOTES[KES], [D17]: "- [ ] Stretch [[Kestrel Outfitters 2026|⭕]] ^step01\n", [D18]: other }, open: D17, at: 0, lag });
+        await v.schedule("2026-09-21");
+        assert.equal(v.notes()[D18], other, JSON.stringify(box));
+        assert.equal(v.notes()[day("2026-09-21")].trim(), "- [ ] Stretch [[Kestrel Outfitters 2026|⭕]] ^step01");
+    }
+});
+
 test("TaskIds.reopenIn: with a forward date, a nested line on a day ending in the ID becomes [>] with it, open or finished; without one, only top-level done lines", () => {
     const v = standIn({ notes: {} });
     const T = v.plainday.TaskIds.constructor;

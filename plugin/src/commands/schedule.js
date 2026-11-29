@@ -363,7 +363,7 @@ export default class Schedule {
                 if (T.isTask(lines)) return this.reschedule({ editor, srcFile, lineNum: at, lineText, id, lines, named });
             }
             const fwd = T.forwardOf(lineText);
-            const known = await tasks.gather(id, [fwd ? app.metadataCache.getFirstLinkpathDest(fwd.linkpath, srcFile.path) : null]);
+            const known = daily ? [] : await tasks.gather(id, [fwd ? app.metadataCache.getFirstLinkpathDest(fwd.linkpath, srcFile.path) : null]);
             if (known.some((l) => l.file.path !== srcFile.path && tasks.kindOf(l.file) !== "other")) return this.reschedule({ editor, srcFile, lineNum: at, lineText, id, lines: known, restore: statusCh, named });
         }
         const parentText = editor.getLine(parent);
@@ -990,11 +990,13 @@ export default class Schedule {
      */
     async reopenFinished(id, lines, skip = [], forward = null) {
         const tasks = plainday.TaskIds, T = tasks.constructor;
-        const ours = (/** @type {TaskLine} */ l) => (l.sub ? !!forward && l.task !== ">" : "xX-".includes(l.task));
+        // Only a task's ID: a block ID of your own on nested lines that were never sent ties nothing together
+        const sent = !!forward && T.isTask(lines);
+        const ours = (/** @type {TaskLine} */ l) => (l.sub ? sent && l.task !== ">" : "xX-".includes(l.task));
         const files = new Map(lines.filter((l) => ours(l) && tasks.kindOf(l.file) !== "other" && !skip.some((f) => f?.path === l.file.path)).map((l) => [l.file.path, l.file]));
         for (const f of files.values()) {
             try {
-                await this.rewrite(f, (t) => T.reopenIn(t, id, { forward: this.isDailyNote(f) ? forward : null }).text);
+                await this.rewrite(f, (t) => T.reopenIn(t, id, { forward: sent && this.isDailyNote(f) ? forward : null }).text);
             } catch (e) {
                 console.error(`Schedule: couldn't reopen the task's line in ${f.path}`, e);
             }
