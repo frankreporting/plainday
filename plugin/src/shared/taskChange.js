@@ -346,8 +346,9 @@ export default class TaskChange {
             const taskId = on.size === 1 ? taskIds.get(/** @type {string} */ ([...on][0])) : null;
             /** @type {Set<ChangeLine>} */
             const joins = new Set();
-            // A note holds one line of a task: never a second, beside one with the ID or another line that would take it
-            const held = new Set(mine.filter((l) => T.idOf(l.seen)?.toLowerCase() === taskId?.toLowerCase()).map((l) => l.file.path));
+            // A note holds one line of a task: never a second, beside one with the ID (a day's nested [>] line included) or
+            // another line that would take it
+            const held = new Set(found.lines.filter((l) => (l.task || l.mine) && taskId && T.idOf(l.seen)?.toLowerCase() === taskId.toLowerCase()).map((l) => l.file.path));
             for (const l of taskId ? mine : []) {
                 if (T.idOf(l.seen) || held.has(l.file.path) || plainday.TimeReport.eventKind(l.seen) !== null) continue;
                 // One ⋯, to a task note

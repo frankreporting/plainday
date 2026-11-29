@@ -332,6 +332,18 @@ test("going forward, a note holds one line of the task: a second line there, or 
     assert.deepEqual(v.check(), []);
 });
 
+test("going forward, a day's nested [>] line of the task counts as its line in that note", async () => {
+    const v = standIn({ today: "2026-09-20", notes: {
+        [ACME]: project(), [note("Call the printer")]: taskNote("Acme"),
+        [day("2026-09-12")]: "- [ ] Draft the brief [[Acme|⭕]] ^db0r1f\n\t- [>] Call the printer [[2026-09-13#^cp1x4z|9/13]] ^cp1x4z\n- [x] Call the printer: find the number [[Acme|⭕]] [[Call the printer|⋯]]\n",
+        [day("2026-09-13")]: "- [ ] Call the printer [[Acme|⭕]] [[Call the printer|⋯]] ^cp1x4z\n",
+    } });
+    v.open(day("2026-09-13"), 0);
+    await v.dueDate("2026-09-19");
+    assert.ok(!idOf(lineOf(v, day("2026-09-12"), "find the number")));
+    assert.deepEqual(v.check(), []);
+});
+
 test("lines that link two different task notes with ⋯ are left alone and listed: they may be two tasks", async () => {
     const v = standIn({ today: "2026-09-20", notes: {
         [ACME]: project(), [note("Alpha")]: taskNote("Acme", ""), [note("Beta")]: taskNote("Acme", ""),
