@@ -496,9 +496,9 @@ test("after the backfill, the wireframes' To Do line follows CheckOff: Reopen to
     v.open(day("2026-09-14"), v.lineOf(day("2026-09-14"), "Draft homepage wireframes"));
     const asked = await v.click({ answer: "Reopen today" });
     assert.equal(asked.title, "This task was completed on Tue 9/15. What would you like to do?");
-    assert.match(lineOf(v, KESTREL, "Draft homepage wireframes"), /^- \[>\] Draft homepage wireframes \[\[2026-09-20#\^w2h5nf\|9\/20\]\] \[\[Draft homepage wireframes\|⋯\]\] \^w2h5nf$/);
+    assert.match(lineOf(v, KESTREL, "Draft homepage wireframes"), /^- \[>\] Draft homepage wireframes \[\[2026-09-18\|🚩 9\/18\]\] \[\[2026-09-20#\^w2h5nf\|9\/20\]\] \[\[Draft homepage wireframes\|⋯\]\] \^w2h5nf$/, "with its note's due, which a move fills in (OBS-66)");
     v.open(today, v.lineOf(today, "Draft homepage wireframes"));
     await v.box("x");
-    assert.equal(lineOf(v, KESTREL, "Draft homepage wireframes"), "- [x] Draft homepage wireframes [[2026-09-20#^w2h5nf|9/20]] [[Draft homepage wireframes|⋯]] ^w2h5nf");
+    assert.equal(lineOf(v, KESTREL, "Draft homepage wireframes"), "- [x] Draft homepage wireframes [[2026-09-18|🚩 9/18]] [[2026-09-20#^w2h5nf|9/20]] [[Draft homepage wireframes|⋯]] ^w2h5nf");
     assert.deepEqual(v.check(), []);
 });

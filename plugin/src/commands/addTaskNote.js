@@ -294,8 +294,10 @@ export default class AddTaskNote {
             return this.withOwn(named, `[[${this.linktextFor(note, paths)}|${AddTaskNote.NOTE_MARK}]]`);
         };
         let /** @type {boolean | undefined} */ done, /** @type {TFile | null} */ note = null;
-        if (existing) done = await this.attach(line, existing, found, each(existing, existing.path), name);
-        else {
+        if (existing) {
+            done = await this.attach(line, existing, found, each(existing, existing.path), name);
+            if (done) await this.meetDeadline(existing, lineText);
+        } else {
             const home = this.homeOf(line, found);
             // createTaskNote takes the dates off the title for the note's name and keeps the last as its `due`,
             // unless the line has a 🚩
@@ -361,6 +363,28 @@ export default class AddTaskNote {
         return !!(await change.run(found, home ?? noteHome, { stale, each, name, adds, start })).done;
     }
 
+    // A line and the note it now links meet on a deadline (OBS-66), `note` a task note in the system that was there
+    // already and `lineText` the line Add note ran on: a `due` that's empty takes the day of the line's 🚩, and
+    // every line of the task without a 🚩 gets the note's `due` (DueDate.fill). Where the line's 🚩 and the `due`
+    // name different days, neither changes, and the time report lists the task. No notice either way: a `due`
+    // written in a way Due date doesn't change is left as it is.
+    /**
+     * @param {TFile} note
+     * @param {string} lineText
+     * @returns {Promise<void>}
+     */
+    async meetDeadline(note, lineText) {
+        const change = plainday.TaskChange, due = plainday.DueDate;
+        try {
+            if (!due || !change.ours(note) || !(await change.isTaskNote(note))) return;
+            const flag = this.flagDay(lineText);
+            if (flag && due.constructor.dueEmpty(await plainday.TaskIds.readNow(note))) await due.setDue(note, flag);
+            await due.fill(note);
+        } catch (e) {
+            console.error(`AddTaskNote: couldn't settle the deadline of ${note.path}`, e);
+        }
+    }
+
     // The project a line says, as projectOfLine reads it, or when it names none, the one its task's other
     // lines agree on
     /**
@@ -403,6 +427,7 @@ export default class AddTaskNote {
         const result = await change.run(scope, home, { each, name: note.basename, stale: () => editor.getLine(at) !== lineText, adds: note });
         // A failed write has said so, and to run it again
         if (!result.done || result.failed.length) return;
+        await this.meetDeadline(note, lineText);
         // One line put in the note's project says so too, as more lines or a moved note already do (said)
         if (result.wrote === 1 && !result.moved.length) new Notice(plainday.MoveToProject.linesNow(1, home));
         if (missing.length) new Notice(`Linked ${note.basename} on ${missing.length === 1 ? "1 more line" : `${missing.length} more lines`} of this task`);

@@ -158,6 +158,7 @@ export default class Schedule {
                     await this.followForward(id, dest, this.whereIs(others).sources, { reopen: true });
                     await this.reopenFinished(id, others, [srcFile], T.forwardLink(dest.linktext(), dest.label, id));
                 }
+                await this.fillDeadline(lineText, srcFile);
                 new Notice(Schedule.said({ reopened: true, named, label: dest.label }));
                 return;
             }
@@ -343,6 +344,7 @@ export default class Schedule {
             } catch (err) {
                 console.error(err);
             }
+            await this.fillDeadline(outgoing[0], file);
             // Only when the line leaves this note, or a line reopens there: one that stays shows it was sent (Brian, 11/28)
             if (!lineSurvives || reopened) new Notice(Schedule.said({ reopened, forwarded: lineSurvives, named, label: dest.label }));
             // Notes that couldn't go into the task's note are still on this day, and nothing here says why (OBS-211)
@@ -354,6 +356,20 @@ export default class Schedule {
             name: (text) => jump.fromName(text, rules, { ahead: true }),
             label: (r) => (r.unit === "week" ? jump.periodName(r, rules) : null),
         });
+    }
+
+    // A task that has moved shows its deadline (OBS-66): when `lineText`, one of its lines, read from `from`, links a
+    // task note with its ⋯ and that note has a `due`, every line of the task without a 🚩 gets one (DueDate.fill),
+    // the line on its new day and the days before it. A line with a 🚩 keeps it; a subtask sent from its task's
+    // note (↗, no ⋯ of its own) gets none, since that `due` is the task's. No notice.
+    /**
+     * @param {string | null | undefined} lineText
+     * @param {TFile} from
+     * @returns {Promise<void>}
+     */
+    async fillDeadline(lineText, from) {
+        const note = lineText ? plainday.AddTaskNote.ownNoteOf(lineText.replace(/\r$/, ""), from.path) : null;
+        if (note) await plainday.DueDate?.fill?.(note);
     }
 
     // What Schedule says once it's done: "Moved to 9/18", "Forwarded to Wk of 9/20", "Reopened on 9/16", with
@@ -504,6 +520,7 @@ export default class Schedule {
             else if (end + 1 < editor.lineCount()) editor.replaceRange("", { line, ch: 0 }, { line: end + 1, ch: 0 }, Schedule.ORIGIN);
             else editor.replaceRange("", { line: line - 1, ch: editor.getLine(line - 1).length }, { line: end, ch: editor.getLine(end).length }, Schedule.ORIGIN);
             tasks.touched(srcFile);
+            await this.fillDeadline(outgoing[0], srcFile);
             // Only when the line leaves this note: one that stays shows where it went (Brian, 11/28)
             if (!kept.length) new Notice(`Moved${named ? ` "${named}"` : ""} to ${dest.label}, by way of ${note?.basename}`);
             if (notesStay) new Notice(this.notesStayed(notesStay, srcFile));
@@ -1050,6 +1067,7 @@ export default class Schedule {
                 });
                 await this.followForward(id, dest, sent, { reopen: true });
                 await this.reopenFinished(id, lines, [done.file], forward);
+                await this.fillDeadline(done.text, done.file);
                 return { ok: true, notice: Schedule.said({ reopened: true, named, label: dest.label }), ...none, reopened: true };
             }
             await this.followForward(id, dest, sent);
@@ -1153,6 +1171,7 @@ export default class Schedule {
             if (current && moved === "moved" && !said) await this.followDay(id, dest, current.file, kept);
             // A subtask's line under its task is its day's [>] line again, naming where it went (OBS-353, OBS-364)
             await this.reopenFinished(id, lines, [current?.file, file], forward);
+            await this.fillDeadline(outgoing[0], file);
             const wasDone = !!done || (!!under && "xX-".includes(under.task));
             // Notes that couldn't go into the task's note are still on that day, which nothing else says
             const went = Schedule.said({ reopened: reopened || wasDone, forwarded: moved !== "moved", named, label: dest.label });

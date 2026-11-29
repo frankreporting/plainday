@@ -1,10 +1,10 @@
-import { getFrontMatterInfo, MarkdownView, Notice, parseYaml } from "obsidian";
+import { getFrontMatterInfo, MarkdownView, moment, Notice, parseYaml } from "obsidian";
 import { app, plainday } from "../host.js";
 
 /** @import { TFile } from "obsidian" */
 /** @import { Moment } from "moment" */
-/** @import { FoldView } from "../host.js" */
-/** @import { ChangeLine, Found, LineAt } from "../shared/taskChange.js" */
+/** @import { FoldView, MomentFn } from "../host.js" */
+/** @import { ChangeLine, Found, LineAt, Shown } from "../shared/taskChange.js" */
 /** @import { NameReader } from "../shared/taskIds.js" */
 /**
  * Where the due link goes on a line, and the text that goes there (placement).
@@ -250,6 +250,97 @@ export default class DueDate {
             }
         }
         for (const text of this.said({ missed, failed, kept, unread, odd })) new Notice(text);
+    }
+
+    // Whether `lineText` has a 🚩 (DUE_LINK)
+    /**
+     * @param {string} lineText
+     * @returns {boolean}
+     */
+    static flagged(lineText) {
+        return lineText.search(DueDate.DUE_LINK) !== -1;
+    }
+
+    // The lines of `note`'s task that have no 🚩 get one for the note's `due`, where placement puts it (OBS-66):
+    // how Schedule and Add note give a line the deadline its note holds. `note`: the task note a line links with
+    // its ⋯, in the system, whose `due` is a day; any other note does nothing. Its task's lines are the lines that
+    // link it with their ⋯ and the lines that share a task ID with one of those, and nothing further: a second
+    // note one of them links ties in no other task's lines, and no line is given an ID. A line with a 🚩 keeps
+    // it, and the note's `due` is never written. A task whose deadlines already differ (a 🚩 for another day on
+    // one of those lines, or another task note they link due another day) is left as it is, for the time report
+    // to list. An event's line gets none. Says nothing when it all went through, and never throws.
+    /**
+     * @param {TFile | null} note
+     * @returns {Promise<void>}
+     */
+    async fill(note) {
+        const change = plainday.TaskChange, tr = plainday.TimeReport, tasks = plainday.TaskIds, T = tasks.constructor;
+        const missed = [], failed = [];
+        try {
+            if (!note || !change.ours(note) || !(await change.isTaskNote(note))) return;
+            const dueOf = async (/** @type {TFile} */ n) => tr.dueIn(await tasks.readNow(n));
+            const date = await dueOf(note);
+            if (!date) return;
+            const /** @type {Map<string, Shown>} */ memo = new Map(), /** @type {Map<string, ChangeLine>} */ held = new Map();
+            const take = async (/** @type {TFile} */ file, /** @type {number} */ at) => {
+                const key = `${file.path}:${at}`;
+                if (held.has(key) || tasks.ignored(file) || !tasks.inSystem(file)) return;
+                const { raw, visible, hidden } = await change.shown(file, memo);
+                if (hidden[at] || visible[at] === undefined || tr.eventKind(visible[at])) return;
+                held.set(key, { file, at, raw: raw[at], seen: visible[at], task: true, targets: change.targetsOf(raw[at], file.path) });
+            };
+            for (const l of await change.linking(note, memo, { self: true })) await take(l.file, l.at);
+            const ids = [...new Set([...held.values()].map((l) => T.idOf(l.seen)?.toLowerCase()).filter(Boolean))];
+            if (ids.length) for (const got of (await tasks.gatherMany(ids, tasks.map())).values()) for (const l of got ?? []) await take(l.file, l.line);
+            const lines = [...held.values()];
+            // Deadlines that differ already are the report's to list: no line takes a side
+            if (lines.some((l) => DueDate.flagged(l.seen) && plainday.AddTaskNote.flagDay(l.seen) !== date)) return;
+            for (const l of lines) {
+                for (const other of change.linked(l.seen, l.file.path)) {
+                    if (plainday.AddTaskNote.isSameNote(other, note) || !(await change.isTaskNote(other))) continue;
+                    const theirs = await dueOf(other);
+                    if (theirs && theirs !== date) return;
+                }
+            }
+            const dueLink = this.dueLink(/** @type {MomentFn} */ (moment)(date, "YYYY-MM-DD", true));
+            /** @type {Map<string, ChangeLine[]>} */
+            const byFile = new Map();
+            for (const l of lines) {
+                if (DueDate.flagged(l.seen)) continue;
+                if (!byFile.has(l.file.path)) byFile.set(l.file.path, []);
+                byFile.get(l.file.path).push(l);
+            }
+            for (const list of byFile.values()) {
+                const { file } = list[0];
+                try {
+                    // Read again as it's written: a line that got a 🚩 meanwhile keeps it
+                    const done = await change.rewrite(file, list, (text) => (DueDate.flagged(text) ? text : this.placed(text, dueLink)));
+                    missed.push(...done.missed);
+                } catch (e) {
+                    console.error(`DueDate: couldn't write ${file.path}`, e);
+                    failed.push(file);
+                }
+            }
+        } catch (e) {
+            console.error("DueDate: couldn't fill in the task's deadline", e);
+            return;
+        }
+        for (const text of this.said({ missed, failed })) new Notice(text);
+    }
+
+    // Whether `text` (a note) has no `due` to lose: no `due` key at all, or one plain `due:` line with nothing
+    // after it. A `due` that holds anything, a day or not, isn't empty (OBS-66: Add note fills only an empty one).
+    /**
+     * @param {string} text
+     * @returns {boolean}
+     */
+    static dueEmpty(text) {
+        const lines = text.split("\n").map((l) => l.replace(/\r$/, ""));
+        if (!/^---[ \t]*$/.test((lines[0] ?? "").replace(/^\uFEFF/, ""))) return false;
+        const end = lines.findIndex((l, i) => i > 0 && /^---[ \t]*$/.test(l));
+        if (end === -1) return false;
+        const keys = lines.slice(1, end).filter((l) => /^\s*["']?due["']?\s*:/.test(l));
+        return !keys.length || (keys.length === 1 && /^due:\s*$/.test(keys[0]));
     }
 
     // Sets `note`'s `due` to `date` ("YYYY-MM-DD"), as the Task template writes it: `due: 2026-09-25`. Resolves to
