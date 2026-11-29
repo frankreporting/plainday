@@ -245,14 +245,41 @@ scenario("DueDate leaves an event line among a task's lines without a 🚩, and 
     assert.deepEqual(v.notices, []);
 });
 
-scenario("DueDate on a nested task writes the task at the top of its nest, on every line, and the nested task keeps its own 🚩", async ({ lag }) => {
+scenario("DueDate on a nested task sets its own deadline, and its task's lines and note keep theirs; on its task, the nested task keeps its own (OBS-194)", async ({ lag }) => {
     const v = standIn({ notes: NOTES, lag });
     await run(v, day("2026-09-11"), "Find the brief", "2026-09-25");
-    // On a nested task, the deadline is the task's: the line at the top of the nest, and every line of that task
-    assert.equal(lineWith(v, day("2026-09-11"), "Find the brief"), "\t- [ ] Find the brief [[2026-09-30|🚩 9/30]]", "the nested task's own 🚩 stays");
-    assert.deepEqual(flags(lineWith(v, day("2026-09-11"), "first draft")), ["[[2026-09-25|🚩 9/25]]"]);
-    assert.deepEqual(flags(lineWith(v, day("2026-09-15"), "Copy: revisions")), ["[[2026-09-25|🚩 9/25]]"]);
-    assert.equal(dueOf(v, NOTE), "2026-09-25");
+    assert.equal(lineWith(v, day("2026-09-11"), "Find the brief"), "\t- [ ] Find the brief [[2026-09-25|🚩 9/25]]");
+    assert.deepEqual(flags(lineWith(v, day("2026-09-11"), "first draft")), [], "its task has none");
+    assert.deepEqual(flags(lineWith(v, day("2026-09-15"), "Copy: revisions")), ["[[2026-09-18|🚩 9/18]]"]);
+    assert.equal(dueOf(v, NOTE), "2026-09-18");
+    assert.deepEqual(v.notices, []);
+    await run(v, day("2026-09-11"), "first draft", "2026-09-28");
+    assert.equal(lineWith(v, day("2026-09-11"), "Find the brief"), "\t- [ ] Find the brief [[2026-09-25|🚩 9/25]]", "a task's deadline leaves its nested task's alone");
+    assert.deepEqual(flags(lineWith(v, day("2026-09-15"), "Copy: revisions")), ["[[2026-09-28|🚩 9/28]]"]);
+    assert.equal(dueOf(v, NOTE), "2026-09-28");
+});
+
+scenario("DueDate on a nested task with a note of its own sets that note's due, and the 🚩 on every line that links the note, nested or not (OBS-194)", async ({ lag }) => {
+    const BRIEF = "Projects/Old/Find the brief.md";
+    const notes = {
+        ...NOTES,
+        [BRIEF]: `---\n${NOTE_FM}---\n`,
+        [day("2026-09-11")]: "- [x] Copy: first draft [[Old|⭕]] [[Write copy|⋯]]\n\t- [ ] Find the brief [[2026-09-30|🚩 9/30]] [[Find the brief|⋯]]\n\t\t- it's in the shared folder\n",
+        [day("2026-09-12")]: "- [ ] Ask for the brief [[Old|⭕]] [[Find the brief|⋯]]\n",
+    };
+    const v = standIn({ notes, lag });
+    // From the bullet under it: the nearest task line above
+    await run(v, day("2026-09-11"), "shared folder", "2026-09-25");
+    assert.equal(lineWith(v, day("2026-09-11"), "Find the brief"), "\t- [ ] Find the brief [[2026-09-25|🚩 9/25]] [[Find the brief|⋯]]");
+    assert.equal(lineWith(v, day("2026-09-12"), "Ask for the brief"), "- [ ] Ask for the brief [[2026-09-25|🚩 9/25]] [[Old|⭕]] [[Find the brief|⋯]]");
+    assert.equal(dueOf(v, BRIEF), "2026-09-25");
+    assert.equal(dueOf(v, NOTE), "2026-09-18", "its task's note keeps its own");
+    assert.deepEqual(flags(lineWith(v, day("2026-09-11"), "first draft")), []);
+    assert.deepEqual(v.notices, []);
+    // And from the line at the left edge that links the same note, the nested line follows
+    await run(v, day("2026-09-12"), "Ask for the brief", "2026-09-27");
+    assert.equal(lineWith(v, day("2026-09-11"), "Find the brief"), "\t- [ ] Find the brief [[2026-09-27|🚩 9/27]] [[Find the brief|⋯]]");
+    assert.equal(dueOf(v, BRIEF), "2026-09-27");
 });
 
 scenario("DueDate: a line that changes between the search and the write keeps its old 🚩, is named, and running again finishes", async ({ lag }) => {

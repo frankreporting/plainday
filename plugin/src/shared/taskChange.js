@@ -143,9 +143,10 @@ export default class TaskChange {
             .map((l) => app.metadataCache.getFirstLinkpathDest(l.target, from)).filter(Boolean);
     }
 
-    // The top-level lines in the system whose ⋯ links `note`, or whose title is wrapped in a link to it:
-    // [{ file, at }], through its backlinks, and every note the cache may be behind on. With `self`, a line in
-    // `note` itself that links it counts too (DueDate's search, OBS-229).
+    // The task and event lines in the system whose ⋯ links `note`, or whose title is wrapped in a link to it:
+    // [{ file, at }], through its backlinks, and every note the cache may be behind on. A nested task's line
+    // counts like one at the left edge: its note is its own (OBS-194). With `self`, a line in `note` itself
+    // that links it counts too (DueDate's search, OBS-229).
     /**
      * @param {TFile} note
      * @param {Map<string, Shown>} memo
@@ -163,9 +164,40 @@ export default class TaskChange {
             if (tasks.ignored(file) || (file.path === note.path && !self)) continue;
             const { visible, hidden } = await this.shown(file, memo);
             visible.forEach((text, at) => {
-                if (hidden[at] || !text.includes("[[") || !(T.CHECKBOX.test(text) || tr.eventKind(text)) || !T.isTop(visible, at)) return;
+                if (hidden[at] || !text.includes("[[") || !(T.CHECKBOX.test(text) || tr.eventKind(text)) || !this.inNest(visible, at)) return;
                 if (this.linked(text, file.path).some((n) => helper.isSameNote(n, note))) out.push({ file, at });
             });
+        }
+        return out;
+    }
+
+    // Whether line `at` can link a note of its own: the top of its nest, as before, or nested under a task or
+    // event at the left edge (OBS-194)
+    /**
+     * @param {string[]} visible
+     * @param {number} at
+     * @returns {boolean}
+     */
+    inNest(visible, at) {
+        const tr = plainday.TimeReport, top = tr.nestTop((n) => visible[n], at);
+        return top === at || tr.indentWidth(visible[top]) === 0;
+    }
+
+    // The notes the nested tasks under line `at` link with their ⋯, a change can move (ours): a nested task's note
+    // is filed in its task's project, and goes where its task goes (OBS-194)
+    /**
+     * @param {TFile} file
+     * @param {Shown} shown
+     * @param {number} at
+     * @returns {{ note: TFile, at: number }[]}
+     */
+    under(file, { visible, hidden }, at) {
+        const tr = plainday.TimeReport, T = plainday.TaskIds.constructor;
+        /** @type {{ note: TFile, at: number }[]} */
+        const out = [];
+        for (let j = at + 1, end = tr.subtreeEnd(visible, at); j <= end; j++) {
+            if (hidden[j] || !visible[j].includes("[[") || !T.CHECKBOX.test(visible[j])) continue;
+            for (const note of this.linked(visible[j], file.path)) if (this.ours(note)) out.push({ note, at: j });
         }
         return out;
     }
@@ -247,8 +279,10 @@ export default class TaskChange {
     //   of it when it goes to another project. Those lines are `mine`: from a line, the start's task's; from a
     //   note, the lines that link it and their lines by ID. A change started from the parent still takes
     //   everything under it.
-    //   Nothing else ties: a ↗ alone, a link in a line's text, a nested line, or a plain, project or periodic
-    //   note as a parent. A note in Archive or outside the system, or an invoice or timesheet, never moves.
+    //   And downward (OBS-194): the note a nested task under any of those lines links with its ⋯ moves too, with
+    //   every line that links it. Such a nested line ties nothing above it: its parent is the line it's under.
+    //   Nothing else ties: a ↗ alone, a link in a line's text, a nested line without a ⋯, or a plain, project or
+    //   periodic note as a parent. A note in Archive or outside the system, or an invoice or timesheet, never moves.
     //   With `family: false`, it stops at the start's task: its lines, `own` and `stays` are all DueDate reads,
     //   since a deadline is the task's alone and a subtask keeps its own (OBS-229). Its lines then include
     //   those whose ⋯ links a task note no change moves (in Archive or outside the system), which share that
@@ -322,9 +356,14 @@ export default class TaskChange {
                     if (task && !found.own.includes(own)) found.own.push(own);
                     addNote(own);
                 }
+                if (family) {
+                    for (const down of this.under(file, { raw, visible, hidden }, at)) addNote(down.note);
+                }
                 if (await this.holds(file, memo)) {
                     if (mine) line.up = file;
-                    else addNote(file);
+                    // A nested line found by its ⋯ ties nothing above it: its parent is the line it's under (OBS-194).
+                    // One Schedule sent, found by its subtask's ID, ties its note as before.
+                    else if (!sub || T.idOf(visible[at])) addNote(file);
                 }
             }
         };
@@ -643,10 +682,10 @@ export default class TaskChange {
     /**
      * @param {Weighed} weighed
      * @param {TFile} home
-     * @param {{ leave?: TFile | null, name?: string | null, matched?: TFile | null, alt?: Weighed | null }} [options]
+     * @param {{ leave?: TFile | null, name?: string | null, matched?: TFile | null, alt?: Weighed | null, below?: boolean }} [options]
      * @returns {Promise<"move" | "leave" | null>}
      */
-    async ask(weighed, home, { leave = null, name = null, matched = null, alt = null } = {}) {
+    async ask(weighed, home, { leave = null, name = null, matched = null, alt = null, below = false } = {}) {
         if (!weighed.leaving.length && !weighed.parents.length && !leave) return "move";
         const parentsOf = (/** @type {Weighed | null} */ w) => (w?.parents ?? []).map((n) => n.basename).join(", ");
         const helper = plainday.AddTaskNote;
@@ -695,6 +734,9 @@ export default class TaskChange {
             return asking("Move subtask?", "Subtask of", parentsOf(weighed), [...words, ...stops]);
         }
         if (!step) return asking("Change project?", "Task", names, [`It will now link ${to}.`, ...stops]);
+        // Move task? names nothing (Brian, 2026-11-29): it says only what moves. That's one task note moving, or
+        // only the notes of tasks nested under the task the command ran on.
+        if (below || (steps.length === 1 && kind === "Task")) return asking("Move task?", "", "", [`Any subtasks and task notes will also move to ${to}.`, ...stops]);
         return asking(steps.length > 1 ? `Move ${steps.length} notes?` : `Move ${kind.toLowerCase()}?`, kind, names, [`${subject} will also move to ${to}.`, ...stops]);
     }
 
@@ -1105,7 +1147,9 @@ export default class TaskChange {
         }
         const alt = leave ? await this.weigh(found, leave, { adds }) : null;
         // Leave it isn't offered when it couldn't be done: a note of that name where it would go
-        const answer = await this.ask(weighed, home, { leave: alt?.clash ? null : leave, name, matched: leave, alt });
+        // No note that moves is the start's task's own: each is a nested task's, under one of its lines (OBS-194)
+        const below = !!found.own && weighed.moves.length > 0 && !weighed.moves.some((s) => /** @type {TFile[]} */ (found.own).includes(s.note));
+        const answer = await this.ask(weighed, home, { leave: alt?.clash ? null : leave, name, matched: leave, alt, below });
         if (!answer) {
             new Notice("Nothing changed");
             return { cancelled: true };

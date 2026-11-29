@@ -118,7 +118,9 @@ export default class TaskBackfill {
         for (const seed of seeds) {
             if (held.has(key(seed))) continue;
             const found = await change.find({ file: seed.file, at: seed.at }, { family: false, map });
-            const lines = found.lines.filter((l) => tr.eventKind(l.seen) === null);
+            // A nested task's line that links the note with its own ⋯ isn't a line of the task (OBS-194): only a day's
+            // nested [>] line, by the task's ID, is
+            const lines = found.lines.filter((l) => tr.eventKind(l.seen) === null && !(l.sub && !T.idOf(l.seen)));
             for (const l of lines) held.add(key(l));
             if (lines.length < 2) continue;
             // A line already in another task's would be written twice

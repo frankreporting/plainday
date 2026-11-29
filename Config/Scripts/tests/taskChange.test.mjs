@@ -231,7 +231,7 @@ scenario("AddProjectLink on a task with a note: it asks once, then the note, eve
     const [q] = plain(v.asked);
     assert.equal(q.title, "Move task?");
     assert.deepEqual([q.note, q.from, q.to], ["Write copy", "Old", "New"]);
-    assert.deepEqual([q.label, q.name], ["Task", "Write copy"]);
+    assert.deepEqual([q.label, q.name], ["", ""], "Move task? names no note");
     assert.deepEqual(q.words, ["Any subtasks and task notes will also move to ⭕ New."]);
     assert.equal(q.lines, "9/11, 9/15, 9/17");
     const moved = "Projects/New/Write copy.md";
@@ -1475,4 +1475,114 @@ test("planted bugs in DueDate: the sequences catch each one", async () => {
         for (let seed = 1; seed <= 40 && !caught; seed++) caught = (await sequence(seed * 97, { lag: false, plant })).problems.length > 0;
         assert.ok(caught, name);
     }
+});
+
+// ------------------------------------------------------------------ a nested task's own note (OBS-194)
+
+const HERO = "Projects/Old/Pick a hero image.md";
+const asked = (v) => plain(v.asked.splice(0)).map((q) => [q.title, `${q.label}: ${q.name}`, ...q.words]);
+
+scenario("a project change on a task takes its nested tasks' notes along, two deep too, and the nested lines stay as they are (OBS-194)", async ({ lag }) => {
+    const DEEP = "Projects/Old/Crop it.md";
+    const D = day("2026-09-17");
+    const text = "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[Pick a hero image|⋯]]\n\t\t- [ ] Crop it [[Crop it|⋯]]\n\t- [ ] Write the blurbs\n";
+    const v = standIn({ notes: { ...base, [HERO]: taskNote(), [DEEP]: taskNote(), [D]: text }, open: D, at: 0, lag });
+    await v.addProjectLink(NEW);
+    assert.deepEqual(asked(v), [["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ New."]]);
+    assert.equal(v.notes()[D], text.replace("[[Old|⭕]]", "[[New|⭕]]"));
+    assert.ok(v.notes()["Projects/New/Pick a hero image.md"] && v.notes()["Projects/New/Crop it.md"] && !v.notes()[HERO] && !v.notes()[DEEP]);
+    assert.deepEqual(v.problems(), []);
+});
+
+scenario("MoveToProject on a task note takes along the notes of the tasks nested under its subtasks (OBS-194)", async ({ lag }) => {
+    const v = standIn({ notes: { ...base, [NOTE]: taskNote("- [ ] First draft\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n"), [HERO]: taskNote() }, open: NOTE, at: 0, lag });
+    await v.moveToProject(NEW);
+    assert.equal(v.asked.length, 1);
+    assert.ok(v.notes()["Projects/New/Write copy.md"] && v.notes()["Projects/New/Pick a hero image.md"]);
+    assert.equal(lineOf(v, "Projects/New/Write copy.md", "Pick a hero"), "\t- [ ] Pick a hero image [[Pick a hero image|⋯]]");
+});
+
+scenario("a subtask that leaves its task note takes the notes of the tasks nested under it, and the task note stays (OBS-194)", async ({ lag }) => {
+    const notes = {
+        ...base, [HERO]: taskNote(),
+        [NOTE]: taskNote("- [x] First draft\n- [>] Send final copy [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n"),
+        [day("2026-09-17")]: "- [ ] Send final copy [[Old|⭕]] [[Write copy#^p7d2qe|↗]] ^p7d2qe\n",
+    };
+    const v = standIn({ notes, open: day("2026-09-17"), at: 0, lag });
+    await v.addProjectLink(NEW);
+    assert.deepEqual(asked(v), [["Move subtask?", "Subtask of: Write copy", "Moving this subtask to ⭕ New will remove it from its parent note.", "Any subtasks and task notes will also move to ⭕ New."]]);
+    assert.equal(v.notes()[NOTE], taskNote("- [x] First draft\n"), "the parent stays where it is");
+    assert.equal(v.notes()[NEW], `${PROJECT}## To Do\n\n- [>] Send final copy [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n`);
+    assert.ok(v.notes()["Projects/New/Pick a hero image.md"] && !v.notes()[HERO]);
+});
+
+scenario("MoveToProject on a nested task's own note, into another project than its task's: on a day the line moves out of its nest and takes the ⭕; in a project's note or a task note it asks Move subtask? and goes to the new To Do (OBS-194)", async ({ lag }) => {
+    const D = day("2026-09-17");
+    let v = standIn({ notes: { ...base, [HERO]: taskNote(), [D]: "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n\t\t- from the shoot\n\t- [ ] Write the blurbs\n" }, open: HERO, at: 0, lag });
+    await v.moveToProject(NEW);
+    assert.deepEqual(asked(v), [["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ New."]]);
+    assert.equal(v.notes()[D], "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Write the blurbs\n- [ ] Pick a hero image [[New|⭕]] [[Pick a hero image|⋯]]\n\t- from the shoot\n");
+    assert.ok(v.notes()["Projects/New/Pick a hero image.md"]);
+    assert.deepEqual(v.problems(), []);
+    // Into its task's own project, from somewhere else: the line stays nested
+    const AWAY = "Projects/New/Pick a hero image.md";
+    v = standIn({ notes: { ...base, [AWAY]: taskNote(), [D]: "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n" }, open: AWAY, at: 0, lag });
+    await v.moveToProject(OLD);
+    assert.equal(v.notes()[D], "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n");
+    assert.ok(v.notes()[HERO]);
+    for (const [path, body] of [[OLD, `${PROJECT}## To Do\n\n`], [NOTE, taskNote()]]) {
+        const nest = "- [ ] Homepage build\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n";
+        v = standIn({ notes: { ...base, [HERO]: taskNote(), [path]: body + nest }, open: HERO, at: 0, lag });
+        await v.moveToProject(NEW);
+        const [q] = asked(v);
+        assert.deepEqual(q.slice(0, 3), ["Move subtask?", `Subtask of: ${path === OLD ? "Old" : "Write copy"}`, "Moving this subtask to ⭕ New will remove it from its parent note."], path);
+        assert.equal(v.notes()[path], `${body}- [ ] Homepage build\n`, path);
+        assert.equal(v.notes()[NEW], `${PROJECT}## To Do\n\n- [ ] Pick a hero image [[Pick a hero image|⋯]]\n`, path);
+        assert.deepEqual(v.notices.splice(0), ["Moving Pick a hero image to New…"], "the question said the rest: no notice after");
+    }
+});
+
+scenario("AddTaskNote on a nested task whose name is a note filed in another project: Leave it makes it a task of its own in the note's project; with no project on its task, it goes there without a question (OBS-194)", async ({ lag }) => {
+    const AWAY = "Projects/New/Pick a hero image.md", D = day("2026-09-17");
+    const away = "---\ntags: [task]\nparent: \"[[New]]\"\n---\n";
+    let v = standIn({ notes: { ...base, [AWAY]: away, [D]: "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image\n\t- [ ] Write the blurbs\n" }, open: D, at: 1, lag });
+    v.open(D, 1, 9);
+    await v.addTaskNote("leave");
+    assert.equal(asked(v)[0][0], "A note with this name already exists");
+    assert.equal(v.notes()[D], "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Write the blurbs\n- [ ] Pick a hero image [[New|⭕]] [[Pick a hero image|⋯]]\n");
+    assert.ok(v.notes()[AWAY]);
+    // Move: the note comes to its task's project, and the line stays nested
+    v = standIn({ notes: { ...base, [AWAY]: away, [D]: "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image\n" }, open: D, at: 1, lag });
+    v.open(D, 1, 9);
+    await v.addTaskNote("move");
+    assert.equal(v.notes()[D], "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n");
+    assert.ok(v.notes()[HERO] && !v.notes()[AWAY]);
+    v = standIn({ notes: { ...base, [AWAY]: away, [D]: "- [ ] Homepage build\n\t- [ ] Pick a hero image\n" }, open: D, at: 1, lag });
+    v.open(D, 1, 9);
+    await v.addTaskNote();
+    assert.deepEqual(asked(v), []);
+    assert.equal(v.notes()[D], "- [ ] Homepage build\n- [ ] Pick a hero image [[New|⭕]] [[Pick a hero image|⋯]]\n");
+});
+
+scenario("Schedule carries a nested task's 🚩 and ⋯ with its task, as text; DueDate on a nested task whose note is in Archive says its due wasn't changed (OBS-194)", async ({ lag }) => {
+    const D = day("2026-09-17");
+    let v = standIn({ notes: { ...base, [HERO]: taskNote(), [D]: "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[Pick a hero image|⋯]]\n" }, open: D, at: 0, today: "2026-09-17", lag });
+    await v.schedule("2026-09-19");
+    assert.match(v.notes()[day("2026-09-19")], /^- \[ \] Homepage build \[\[Old\|⭕\]\]\n\t- \[ \] Pick a hero image \[\[2026-09-25\|🚩 9\/25\]\] \[\[Pick a hero image\|⋯\]\]$/m);
+    const GONE = "Archive/Old stuff/Pick a hero image.md";
+    v = standIn({ notes: { ...base, [GONE]: "---\ntags: [task]\ndue: 2026-09-20\n---\n", [D]: "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n" }, open: D, at: 1, lag });
+    await v.dueDate("2026-09-25");
+    assert.equal(lineOf(v, D, "Pick a hero"), "\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[Pick a hero image|⋯]]");
+    assert.match(v.notes()[GONE], /due: 2026-09-20/);
+    assert.deepEqual(v.notices, ["Pick a hero image is in Archive, so its due wasn't changed"]);
+});
+
+scenario("a nested line that links a note ties nothing above it: a task note it sits in stays when that note moves from elsewhere (OBS-194, review)", async ({ lag }) => {
+    const OTHER = "Projects/Old/Other task.md", D = day("2026-09-17");
+    const other = taskNote("- [ ] Unrelated\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n- [ ] Keep me\n");
+    const v = standIn({ notes: { ...base, [HERO]: taskNote(), [OTHER]: other, [D]: "- [ ] Homepage build [[Old|⭕]]\n\t- [ ] Pick a hero image [[Pick a hero image|⋯]]\n" }, open: D, at: 0, lag });
+    await v.addProjectLink(NEW);
+    assert.deepEqual(asked(v), [["Move task?", ": ", "Any subtasks and task notes will also move to ⭕ New."]]);
+    assert.equal(v.notes()[OTHER], other, "the other task note stays, as it is");
+    assert.ok(v.notes()["Projects/New/Pick a hero image.md"]);
 });

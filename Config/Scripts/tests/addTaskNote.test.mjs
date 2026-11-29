@@ -324,6 +324,12 @@ test("confirmMove: the note to decide about, highlighted with what it is, then w
     keys.Enter();
     assert.equal(await task, "move");
 
+    // An empty label names nothing: only what follows is said (OBS-194)
+    const bare = helper.confirmMove({ basename: "Renew online", ...TASK }, { basename: "Household" }, { basename: "Garden Club Newsletter" }, { title: "Move task?", label: "", name: "", words: ["Any subtasks and task notes will also move."], cancel: "Cancel" });
+    assert.deepEqual(opened.contentEl.children.filter((c) => c.tag === "p").map((c) => [c.text, c.children.length]), [["Any subtasks and task notes will also move.", 0]]);
+    keys.Enter();
+    assert.equal(await bare, "move");
+
     const log = helper.confirmMove({ basename: "2026-09-18 Printer call", parent: { name: "›logs" } }, { basename: "Garden Club Newsletter" }, { basename: "Household" });
     assert.equal(opened.title, "Move log?");
     assert.deepEqual(shown(), ["mark", "Log: 2026-09-18 Printer call"]);

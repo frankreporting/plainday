@@ -16,7 +16,7 @@ const day = (d) => `${PLANNER}/days/${d}.md`;
 const week = (w) => `${PLANNER}/weeks/${w}.md`;
 const PROJECT = "---\ntags: [project]\n---\n";
 const KES = "Projects/Freelance/Kestrel/Kestrel.md", PINE = "Projects/Freelance/Pinecrest/Pinecrest.md", HOME = "Projects/Personal/Household/Household.md";
-const RULES = ["stray", "subtaskProject", "deadline"];
+const RULES = ["stray", "subtaskProject", "deadline", "nestedNote"];
 
 // What the report lists for `notes`, both ways: [kind, where, path, line, rule, projects], a Problem on a day by its
 // date ("today" when it's today's, which the two ways read from different clocks), one on a project by the project
@@ -370,4 +370,71 @@ test("the error log names each new check, and a task whose deadlines differ once
     assert.deepEqual(kinds(SUBTASK("- [ ] Send final copy [[Kestrel|⭕]] [[Write copy#^p7d2qe|↗]] ^p7d2qe")), [["Subtask in another project than its note", "2026-09-17", 1]]);
     assert.deepEqual(kinds({ [KES]: `${PROJECT}- [ ] Proposal [[Pinecrest|⭕]]\n`, [PINE]: PROJECT }), [["⭕ outside a periodic note", "Kestrel", 1]]);
     for (const kind of ["⭕ outside a periodic note", "Subtask in another project than its note", "Two deadlines on one task"]) assert.ok(ErrorLog.KINDS.includes(kind), kind);
+});
+
+// ------------------------------------------------------------------ a nested task's own deadline and note (OBS-194)
+
+const HERO = "Projects/Freelance/Kestrel/Pick a hero image.md";
+const heroNote = (due = "2026-09-25") => `---\ntags: [task]\ndue: ${due}\n---\n`;
+const NESTED = (line, extra = {}) => ({
+    [KES]: PROJECT, [PINE]: PROJECT,
+    [day("2026-09-17")]: `- [ ] Homepage build [[2026-09-30|🚩 9/30]] [[Kestrel|⭕]]\n${line}\n`,
+    ...extra,
+});
+
+test("a nested task's deadline is its own: compared with its note's due and the other lines that link the note, never with its task's (OBS-194)", () => {
+    const line = "\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[Pick a hero image|⋯]]";
+    assert.deepEqual(run(NESTED(line, { [HERO]: heroNote() })).rows, [], "due after or before its task's: nothing compares them");
+    const differs = run(NESTED(line, { [HERO]: heroNote("2026-09-27") }));
+    assert.deepEqual(differs.rows, [["day", "2026-09-17", day("2026-09-17"), 2, "deadline", [KES]]]);
+    assert.match(messages(differs.model, "deadline")[0], /deadlines differ, 9\/25\/26 and 9\/27\/26: run DueDate on any of its lines to give it one$/);
+    // A line at the left edge elsewhere that links the same note is the same task's
+    const two = run(NESTED(line, { [HERO]: heroNote(), [day("2026-09-18")]: "- [ ] Ask about the hero image [[2026-09-26|🚩 9/26]] [[Kestrel|⭕]] [[Pick a hero image|⋯]]\n" }));
+    assert.deepEqual(two.rows.map((r) => r.slice(0, 4)), [["day", "2026-09-17", day("2026-09-17"), 2], ["day", "2026-09-18", day("2026-09-18"), 1]]);
+    // Two 🚩 on a nested line; and under an event, in a project note, two deep
+    assert.equal(run(NESTED("\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[2026-09-26|🚩 9/26]]")).rows.length, 1);
+    assert.deepEqual(run({ [KES]: PROJECT, [HERO]: heroNote("2026-09-27"), [day("2026-09-17")]: `- [<] 9:00am\tStandup [[Kestrel|⭕]]\n${line}\n` }).rows, [["day", "2026-09-17", day("2026-09-17"), 2, "deadline", [KES]]]);
+    assert.deepEqual(run({ [KES]: `${PROJECT}- [ ] Homepage build\n\t- [ ] Layout\n\t${line}\n`, [HERO]: heroNote("2026-09-27") }).rows, [["project", KES, KES, 6, "deadline"]]);
+    // A checklist line indented under plain text isn't a nested task
+    assert.deepEqual(run({ [KES]: PROJECT, [HERO]: heroNote("2026-09-27"), [day("2026-09-17")]: `Some text\n${line}\n` }).rows, []);
+});
+
+test("a nested task's note filed in another project than its task, or waiting in the Inbox, is listed on both projects, with MoveToProject as the fix (OBS-194)", () => {
+    const line = "\t- [ ] Pick a hero image [[Pick a hero image|⋯]]";
+    assert.deepEqual(run(NESTED(line, { [HERO]: heroNote() })).rows, [], "in its task's project");
+    const AWAY = "Projects/Freelance/Pinecrest/Pick a hero image.md";
+    const away = run(NESTED(line, { [AWAY]: heroNote() }));
+    assert.deepEqual(away.rows, [["day", "2026-09-17", day("2026-09-17"), 2, "nestedNote", [KES, PINE].sort()]]);
+    assert.deepEqual(messages(away.model, "nestedNote"), ["is nested under a task in [[Kestrel]], but its note [[Pick a hero image]] is filed in [[Pinecrest]]. Run MoveToProject on the note and pick [[Kestrel]]"]);
+    const p = away.model.problems.find((x) => x.rule === "nestedNote");
+    assert.deepEqual([p.lead, p.title, away.tr.changesBilling(p)], ["Project disagreement on", "Pick a hero image", false]);
+    const ErrorLog = vm.runInContext(classScript("errorLog.js") + "\n;ErrorLog", vm.createContext({}));
+    assert.deepEqual(plain(new ErrorLog().fromModel({ ...away.model, billing: null }, (x) => x).map((g) => [g.kind, g.name, g.count])), [["Nested task's note in another project", "2026-09-17", 1]]);
+    assert.ok(ErrorLog.KINDS.includes("Nested task's note in another project"));
+    const waiting = run(NESTED(line, { "Inbox/Pick a hero image.md": heroNote() }));
+    assert.deepEqual(waiting.rows, [["day", "2026-09-17", day("2026-09-17"), 2, "nestedNote", [KES]]]);
+    assert.match(messages(waiting.model, "nestedNote")[0], /^is nested under a task in \[\[Kestrel\]\], but its note \[\[Pick a hero image\]\] waits in the Inbox\. Run MoveToProject on the note and pick \[\[Kestrel\]\]$/);
+    // In a project's own note, the task's project is that note's
+    const inNote = run({ [KES]: `${PROJECT}- [ ] Homepage build\n${line}\n`, [PINE]: PROJECT, [AWAY]: heroNote() });
+    assert.deepEqual(inNote.rows, [["project", KES, KES, 5, "nestedNote"], ["project", PINE, KES, 5, "nestedNote"]]);
+    // A note in Archive is moved by hand
+    const OLD = "Archive/Freelance/Old/Old.md", GONE = "Archive/Freelance/Old/Pick a hero image.md";
+    const archived = run(NESTED(line, { [OLD]: PROJECT, [GONE]: heroNote() }));
+    assert.match(messages(archived.model, "nestedNote")[0], /is filed in \[\[Old\]\]\. Move the note by hand: it's in Archive, where no command works$/);
+});
+
+test("a nested task's note isn't compared when its task has no project, when the note is a plain reference outside the system, or on the line Schedule left behind (OBS-194)", () => {
+    const line = "\t- [ ] Pick a hero image [[Pick a hero image|⋯]]";
+    const AWAY = "Projects/Freelance/Pinecrest/Pick a hero image.md";
+    assert.deepEqual(run({ [KES]: PROJECT, [PINE]: PROJECT, [AWAY]: heroNote(), [day("2026-09-17")]: `- [ ] Homepage build\n${line}\n` }).rows, [], "no project on its task: like a line at the left edge with a ⋯ and none");
+    assert.deepEqual(run(NESTED(line, { "Clippings/Pick a hero image.md": "Text.\n" })).rows, []);
+    assert.deepEqual(run(NESTED("\t- [ ] Pick a hero image [[Pinecrest|⋯]]")).rows, [], "a project's own note is a reference");
+    // A nested task Schedule sent on its own stays as [>] with its subtask's ID: that subtask's line, compared as one
+    const sent = run({
+        [KES]: PROJECT, [PINE]: PROJECT, [AWAY]: heroNote(),
+        "Projects/Freelance/Kestrel/Homepage build.md": "---\ntags: [task]\n---\n- [>] Pick a hero image [[2026-09-18#^h3r0aa|9/18]] [[Pick a hero image|⋯]] ^h3r0aa\n",
+        [day("2026-09-17")]: "- [ ] Homepage build [[Kestrel|⭕]] [[Homepage build|⋯]]\n\t- [>] Pick a hero image [[2026-09-18#^h3r0aa|9/18]] [[Pick a hero image|⋯]] ^h3r0aa\n",
+        [day("2026-09-18")]: "- [ ] Pick a hero image [[Kestrel|⭕]] [[Pick a hero image|⋯]] [[Homepage build#^h3r0aa|↗]] ^h3r0aa\n",
+    });
+    assert.deepEqual(sent.rows.filter((r) => r[2] === day("2026-09-17")), []);
 });

@@ -365,12 +365,13 @@ test("the error log's kinds cover everything this issue lists, and every map's v
 
 const marked = (text, path = DAY) => plain(tr.subTaskProblems([{ path, text }], TaskIds));
 
-test("subTaskProblems: every mark on a sub-task, in any note, each with its fix", () => {
+test("subTaskProblems: every mark on a nested task that counts for nothing, in any note, each with its fix; its 🚩 and ⋯ are its own (OBS-194)", () => {
     const text = "- [ ] Task [[Kestrel|⭕]]\n\t- [ ] Pick the fields [[Pinecrest|⭕]] [[Pick fonts|⋯]]\n\t\t- 11:00am - 11:30am";
     const [p] = marked(text);
     assert.equal(p.line, 1);
-    assert.equal(p.message, "is nested, so its ⭕ and ⋯ count for nothing: only a task at the left edge can carry them; outdent it, or take them off");
-    assert.match(marked("- [ ] Shoot\n\t- [ ] Charge batteries [[2026-09-23|🚩 9/23]]", KES)[0].message, /its 🚩 counts for nothing/);
+    assert.equal(p.message, "is nested, so its ⭕ counts for nothing: only a task at the left edge can carry it; outdent it, or take it off");
+    assert.deepEqual(marked("- [ ] Shoot\n\t- [ ] Charge batteries [[2026-09-23|🚩 9/23]] [[Pick fonts|⋯]]", KES), [], "a nested task's own deadline and note");
+    assert.deepEqual(marked("- [<] 9:00am\tCall [[Kestrel|⭕]]\n\t- [ ] Send the notes [[2026-09-23|🚩 9/23]] [[Pick fonts|⋯]]"), [], "under an event too");
     assert.match(marked("- [ ] Task\n\t- [ ] Sub [[Household|🗃️]]")[0].message, /its 🗃️ counts/);
     assert.match(marked("- [ ] Task\n\t- [ ] Sub [[Pick fonts|↗]]")[0].message, /its ↗ counts/);
     assert.match(marked("- [ ] Task\n\t- Notes\n\t\t- [ ] Sub [[Kestrel|⭕]]")[0].message, /its ⭕ counts/, "plain bullets in between");
@@ -441,7 +442,7 @@ test("a task's lines in two notes say it's the same task and give both fixes; pr
 test("addTaskProblems: the new checks are placed where a task's are, and a mark on a sub-task changes nothing billed", () => {
     const text = "- [ ] Task [[Kestrel|⭕]]\n\t- [ ] Sub [[Pinecrest|⭕]]";
     const model = { problems: [], projectProblems: [], entries: [], billing: null };
-    tr.addTaskProblems(model, index, [{ path: DAY, kind: "day", date: "2026-09-17", text }, { path: FONTS, kind: "other", text: "- [ ] Step\n\t- [ ] Sub [[2026-09-20|🚩 9/20]]" }, { path: LAMP, kind: "other", text: "- [ ] Step\n\t- [ ] Sub [[2026-09-20|🚩 9/20]]" }], TaskIds);
+    tr.addTaskProblems(model, index, [{ path: DAY, kind: "day", date: "2026-09-17", text }, { path: FONTS, kind: "other", text: "- [ ] Step\n\t- [ ] Sub [[Fonts|↗]]" }, { path: LAMP, kind: "other", text: "- [ ] Step\n\t- [ ] Sub [[Fonts|↗]]" }], TaskIds);
     const day = model.problems.find((p) => p.path === DAY);
     assert.deepEqual(plain([day.kind, day.line, day.projects, tr.changesBilling(day)]), ["subtask", 2, [KES], false]);
     const onProject = model.projectProblems.find((p) => p.path === FONTS);
