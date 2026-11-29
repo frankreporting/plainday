@@ -1,9 +1,9 @@
-import { getFrontMatterInfo, MarkdownView, Notice, parseYaml } from "obsidian";
+import { getFrontMatterInfo, MarkdownView, moment, Notice, parseYaml } from "obsidian";
 import { app, plainday } from "../host.js";
 
 /** @import { TFile } from "obsidian" */
 /** @import { Moment } from "moment" */
-/** @import { FoldView } from "../host.js" */
+/** @import { FoldView, MomentFn } from "../host.js" */
 /** @import { ChangeLine, Found, LineAt } from "../shared/taskChange.js" */
 /** @import { NameReader } from "../shared/taskIds.js" */
 /**
@@ -250,6 +250,69 @@ export default class DueDate {
             }
         }
         for (const text of this.said({ missed, failed, kept, unread, odd })) new Notice(text);
+    }
+
+    // Whether `lineText` has a 🚩 (DUE_LINK)
+    /**
+     * @param {string} lineText
+     * @returns {boolean}
+     */
+    static flagged(lineText) {
+        return lineText.search(DueDate.DUE_LINK) !== -1;
+    }
+
+    // The lines of `note`'s task that have no 🚩 get one for the note's `due`, where placement puts it (OBS-66):
+    // how Schedule and Add note give a line the deadline its note holds. `note`: the task note a line links with
+    // its ⋯, in the system, whose `due` is a day; any other note does nothing. A task's lines are spread's. A line
+    // with a 🚩 keeps it, and the note's `due` is never written. A task whose deadlines already differ (a 🚩 for
+    // another day on one of its lines, or another of its task notes due another day) is left as it is, for the
+    // time report to list. Says nothing when it all went through, and never throws.
+    /**
+     * @param {TFile | null} note
+     * @returns {Promise<void>}
+     */
+    async fill(note) {
+        const change = plainday.TaskChange, tr = plainday.TimeReport, tasks = plainday.TaskIds;
+        const missed = [], failed = [];
+        try {
+            if (!note || !change.ours(note) || !(await change.isTaskNote(note))) return;
+            const dueOf = async (/** @type {TFile} */ n) => tr.dueIn(await tasks.readNow(n));
+            const date = await dueOf(note);
+            if (!date) return;
+            const first = (await change.linking(note, new Map(), { self: true }))[0];
+            if (!first) return;
+            const found = await change.find(first, { family: false });
+            for (const other of [...(found.own ?? []), ...found.stays]) {
+                if (other === note || !(await change.isTaskNote(other))) continue;
+                const theirs = await dueOf(other);
+                if (theirs && theirs !== date) return;
+            }
+            const lines = found.lines.filter((l) => l.task && !tr.eventKind(l.seen));
+            if (lines.some((l) => DueDate.flagged(l.seen) && plainday.AddTaskNote.flagDay(l.seen) !== date)) return;
+            const dueLink = this.dueLink(/** @type {MomentFn} */ (moment)(date, "YYYY-MM-DD", true));
+            /** @type {Map<string, ChangeLine[]>} */
+            const byFile = new Map();
+            for (const l of lines) {
+                if (DueDate.flagged(l.seen)) continue;
+                if (!byFile.has(l.file.path)) byFile.set(l.file.path, []);
+                byFile.get(l.file.path).push(l);
+            }
+            for (const list of byFile.values()) {
+                const { file } = list[0];
+                try {
+                    // Read again as it's written: a line that got a 🚩 meanwhile keeps it
+                    const done = await change.rewrite(file, list, (text, l) => (DueDate.flagged(text) ? text : change.joined(this.placed(text, dueLink), l, found)));
+                    missed.push(...done.missed);
+                } catch (e) {
+                    console.error(`DueDate: couldn't write ${file.path}`, e);
+                    failed.push(file);
+                }
+            }
+        } catch (e) {
+            console.error("DueDate: couldn't fill in the task's deadline", e);
+            return;
+        }
+        for (const text of this.said({ missed, failed })) new Notice(text);
     }
 
     // Sets `note`'s `due` to `date` ("YYYY-MM-DD"), as the Task template writes it: `due: 2026-09-25`. Resolves to

@@ -162,7 +162,8 @@ for (const lag of [false, true]) {
             "This task will link to that note. Move the note to ⭕ Garden Club Newsletter with this task, or leave it where it is and give this task ⭕ Kestrel Fall Catalog?",
             "For a separate note, press Esc and give this task a different name.", "Leave it"]);
         assert.ok(v.notes()[SHOT]);
-        assert.equal(line(day("2026-09-18"), "Shot list for catalog"), "- [ ] Shot list for catalog [[Kestrel Fall Catalog|⭕]] [[Shot list for catalog|⋯]]");
+        // The line takes the note's due, since it had no 🚩 (OBS-66)
+        assert.equal(line(day("2026-09-18"), "Shot list for catalog"), "- [ ] Shot list for catalog [[2026-09-23|🚩 9/23]] [[Kestrel Fall Catalog|⭕]] [[Shot list for catalog|⋯]]");
 
         // A subtask gets a note of its own
         go(SHOT, "Confirm the product list with Imogen");
