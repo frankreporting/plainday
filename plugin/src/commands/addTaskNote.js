@@ -285,17 +285,15 @@ export default class AddTaskNote {
         const keep = lineText.slice(0, span.to);
         /**
          * @param {NoteName} note
-         * @param {string | null} [oldPath]
          * @returns {(t: string, l: ChangeLine) => string}
          */
-        const each = (note, oldPath = null) => (t, l) => {
-            const paths = app.vault.getMarkdownFiles().map((f) => f.path).filter((p) => p !== oldPath);
+        const each = (note) => (t, l) => {
             const named = l === start && t.startsWith(keep) ? retitled.slice(0, span.from + name.length) + t.slice(span.to) : t;
-            return this.withOwn(named, `[[${this.linktextFor(note, paths)}|${AddTaskNote.NOTE_MARK}]]`);
+            return this.withOwn(named, `[[${this.linktextFor(note)}|${AddTaskNote.NOTE_MARK}]]`);
         };
         let /** @type {boolean | undefined} */ done, /** @type {TFile | null} */ note = null;
         if (existing) {
-            done = await this.attach(line, existing, found, each(existing, existing.path), name);
+            done = await this.attach(line, existing, found, each(existing), name);
             if (done) await this.meetDeadline(existing, lineText);
         } else {
             const home = this.homeOf(line, found);
@@ -414,7 +412,7 @@ export default class AddTaskNote {
         const T = plainday.TaskIds.constructor;
         const found = await change.find({ file: source, at });
         const missing = found.lines.filter((l) => l.task && !T.hasOwnNote(l.seen));
-        const linktext = this.linktextFor(note, app.vault.getMarkdownFiles().map((f) => f.path));
+        const linktext = this.linktextFor(note);
         const each = (/** @type {string} */ t) => this.withOwn(t, `[[${linktext}|${AddTaskNote.NOTE_MARK}]]`);
         // A note in the system takes the task to its project, and one waiting in the Inbox is filed where the
         // task's lines say; any other note is only linked. Run again after a failed write, it finishes.
@@ -502,17 +500,18 @@ export default class AddTaskNote {
         return app.vault.getMarkdownFiles().find((f) => f.basename.toLowerCase() === lower && !this.inArchive(f)) ?? first;
     }
 
-    // A name for a fresh note that no other note has: `name (Project)`, or with a number after it
+    // A name for a fresh note that no other note has: `name (Project)`, or with a number after it. A name is
+    // taken when a link by it finds a note, anywhere in the vault
     /**
      * @param {string} name
      * @param {TFile | null} home
      * @returns {string}
      */
     freshName(name, home) {
-        const taken = new Set(app.vault.getMarkdownFiles().map((f) => f.basename.toLowerCase()));
+        const taken = (/** @type {string} */ n) => !!app.metadataCache.getFirstLinkpathDest(n, "");
         const base = home ? `${name} (${home.basename})` : name;
-        if (!taken.has(base.toLowerCase())) return base;
-        for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
+        if (!taken(base)) return base;
+        for (let n = 2; ; n++) if (!taken(`${base} ${n}`)) return `${base} ${n}`;
     }
 
     // The fresh note an earlier run made for a task named like a note in Archive, by any name freshName gives
@@ -700,19 +699,19 @@ export default class AddTaskNote {
         return !!file && (file === note || file.path === note.path);
     }
 
-    // The link text for a task note: its name, or its path (without .md) when another note in `paths`
-    // has the same name. Decided from the vault's file list, which is current the moment a note is made,
-    // moved or trashed. Obsidian's own shortest-link lookup once wrote a full path for a note whose
-    // name was unique, seconds after a cancelled attempt had trashed a note of that name.
+    // The link text for a note, as Obsidian writes a new link to it, by its New link format setting (OBS-343).
+    // With the default, its name, or its path (without .md) when another note has the same name; with
+    // either path setting, its full path. A note not made yet, such as a day ahead, by its name, or by its
+    // path when a note of that name exists, as when you type one. Obsidian's name lookup is current the
+    // moment a note is made, moved or trashed.
     /**
      * @param {{ path: string, basename: string }} note
-     * @param {string[]} paths
      * @returns {string}
      */
-    linktextFor(note, paths) {
-        const name = note.basename.toLowerCase();
-        const clash = paths.some((p) => p !== note.path && p.split("/").pop().replace(/\.md$/, "").toLowerCase() === name);
-        return clash ? note.path.replace(/\.md$/, "") : note.basename;
+    linktextFor(note) {
+        const file = app.vault.getFileByPath(note.path);
+        if (file) return app.metadataCache.fileToLinktext(file, "", true);
+        return app.metadataCache.getFirstLinkpathDest(note.basename, "") ? note.path.replace(/\.md$/, "") : note.basename;
     }
 
     /** @returns {null} */
@@ -1022,8 +1021,7 @@ export default class AddTaskNote {
             new Notice("No task text to name the note");
             return null;
         }
-        const lower = name.toLowerCase();
-        if (app.vault.getMarkdownFiles().some((f) => f.basename.toLowerCase() === lower)) {
+        if (app.metadataCache.getFirstLinkpathDest(name, "")) {
             new Notice(`A note named "${name}" already exists, so no task note was made: open that one, or give this one another name`, 10000);
             return null;
         }
@@ -1304,11 +1302,7 @@ export default class AddTaskNote {
         }
         if (!change.ready()) return;
         const found = await change.find({ file: source, at }, { note: existing });
-        const oldPath = existing.path;
-        const each = (/** @type {string} */ t) => {
-            const paths = app.vault.getMarkdownFiles().map((f) => f.path).filter((p) => p !== oldPath);
-            return this.withOwn(t, `[[${this.linktextFor(existing, paths)}|${AddTaskNote.NOTE_MARK}]]`);
-        };
+        const each = (/** @type {string} */ t) => this.withOwn(t, `[[${this.linktextFor(existing)}|${AddTaskNote.NOTE_MARK}]]`);
         if (await this.attach(line, existing, found, each, name)) this.keepCursor(editor, cursor, at, lineText);
     }
 

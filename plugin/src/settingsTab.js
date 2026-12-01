@@ -37,7 +37,7 @@
 // and kept only in this device's secret storage (Settings.storeLink): never in a setting, a notice or
 // the console. A link that fails isn't added, and the dialog says why, by the problem alone.
 import { AbstractInputSuggest, ButtonComponent, Modal, moment, Notice, PluginSettingTab, requireApiVersion, setIcon, Setting, SettingGroup, TextAreaComponent, TextComponent } from "obsidian";
-import { plainday } from "./host.js";
+import { app, plainday } from "./host.js";
 
 /** @typedef {ReturnType<import("./shared/settings.js").default["defaults"]>} Values */
 /** @typedef {Values["calendars"]["list"][number]} Calendar */
@@ -918,8 +918,8 @@ export default class PlaindaySettingTab extends PluginSettingTab {
         /** @param {string} path */
         const spelledNote = (path) => {
             if (!path) return path;
-            const there = this.app.vault.getMarkdownFiles().find((f) => f.path.toLowerCase() === path.toLowerCase());
-            if (there) return there.path;
+            const there = /** @type {TFile | null} */ (app.vault.getAbstractFileByPathInsensitive?.(path) ?? app.vault.getFileByPath(path));
+            if (there?.extension === "md") return there.path;
             const at = path.lastIndexOf("/");
             return at < 0 ? path : `${spelled(path.slice(0, at))}${path.slice(at)}`;
         };

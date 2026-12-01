@@ -781,7 +781,6 @@ export default class TaskIds {
         const helper = plainday.AddTaskNote;
         const tr = plainday.TimeReport;
         const index = tr.appIndex();
-        const paths = app.vault.getMarkdownFiles().map((f) => f.path);
         /** @type {Map<string, string[]>} */
         const texts = new Map();
         const textOf = async (/** @type {TFile} */ file) => {
@@ -842,7 +841,7 @@ export default class TaskIds {
                 const ownHome = own.some((t) => { const n = t && app.metadataCache.getFirstLinkpathDest(t, file.path); return n && tr.projectOfNote(n.path, index); });
                 if (back && periodic && /^[-*+] \[.\]/.test(before) && !run.some((x) => /\|\s*(?:⭕|🗃)/u.test(x)) && !ownHome) {
                     home = helper.filedIn(back);
-                    if (home) after = helper.withHome(after, helper.homeLink(home, helper.linktextFor(home, paths)));
+                    if (home) after = helper.withHome(after, helper.homeLink(home, helper.linktextFor(home)));
                 }
                 found.push({ path: file.path, line: i + 1, before, after, dots, mark: back ? "↗" : "⋯", note: back?.path ?? null, byText, review, home: home?.path ?? null, moves: [] });
             }

@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 import { loadClass } from "../classShape.mjs";
+import { obsidianLinks } from "../../Config/Scripts/tests/obsidianLinks.mjs";
 
 const require = createRequire(import.meta.url);
 const moment = require("moment");
@@ -66,7 +67,7 @@ function vault({ paths = [], daily = { folder: "", format: "YYYY-MM-DD" }, navig
             process: async (f, fn) => { f.text = fn(f.text); return f.text; },
         },
         workspace: { getLeavesOfType: () => [] },
-        metadataCache: { getFileCache: () => null },
+        metadataCache: { getFileCache: () => null, ...obsidianLinks(() => [...files.values()]) },
         loadLocalStorage: () => null,
         saveLocalStorage: () => {},
     };

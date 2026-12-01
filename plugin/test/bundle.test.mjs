@@ -619,8 +619,11 @@ test("Settings → Plainday → Folders and Note templates: the folders as set, 
     const mine = { path: "Reference/Notes.md" }, oldLog = { path: "Logs/Old log.md" }, empty = { path: "Logs/Empty.md" };
     const linkless = { path: "Templates/Week [new].md" };
     const files = new Map([[template.path, template], [mine.path, mine], [oldLog.path, oldLog], [empty.path, empty], [linkless.path, linkless]]);
+    for (const f of files.values()) f.extension = "md";
     plugin.app.vault.getFileByPath = (p) => files.get(p) ?? null;
     plugin.app.vault.getMarkdownFiles = () => [...files.values()];
+    // Obsidian's lookup of a path in any case (OBS-343)
+    plugin.app.vault.getAbstractFileByPathInsensitive = (p) => files.get(p) ?? [...files.values()].find((f) => f.path.toLowerCase() === p.toLowerCase()) ?? null;
     plugin.app.metadataCache.getFileCache = (f) => (f === template ? { frontmatter: { date: "x", tags: ["week"] } } : f === oldLog ? { headings: [{ heading: "Time report", level: 2 }] }
         : f === mine ? { headings: [{ heading: "Ideas", level: 2 }] } : f === empty ? { frontmatter: { id: "1" } } : null);
     await plugin.onload();

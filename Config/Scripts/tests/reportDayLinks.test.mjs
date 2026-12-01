@@ -9,6 +9,7 @@ import vm from "node:vm";
 import { loadClass } from "../../../plugin/classShape.mjs";
 import { compactTable } from "./tables.mjs";
 import { otherNames } from "./dayNames.mjs";
+import { obsidianLinks } from "./obsidianLinks.mjs";
 
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const DAYS = "Reference/Planner/days";
@@ -25,7 +26,15 @@ const otherVault = (files = []) => {
         reader: () => otherNames,
         where: (unit, date) => ({ unit, date, name: dmy(date), path: `${DAYS}/${dmy(date)}.md` }),
     };
-    const app = { vault: { getMarkdownFiles: () => { counted++; return all; }, getFileByPath: (p) => all.find((f) => f.path === p) ?? null } };
+    // Obsidian's lookups, counted: one per day a writer links, however many notes the vault has (OBS-343)
+    const links = obsidianLinks(() => all);
+    const app = {
+        vault: { getFileByPath: (p) => all.find((f) => f.path === p) ?? null },
+        metadataCache: {
+            fileToLinktext: (f, from, omitMd) => { counted++; return links.fileToLinktext(f, from, omitMd); },
+            getFirstLinkpathDest: (name, from) => { counted++; return links.getFirstLinkpathDest(name, from); },
+        },
+    };
     const TimeReport = loadClass("timeReport.js", vm.createContext({ plainday: { PeriodicNotes }, app }));
     return { tr: new TimeReport(), counted: () => counted };
 };
@@ -59,7 +68,8 @@ test("dayLinks: the day note's real name, its path when another note has that na
     assert.equal(day("2026-09-11"), "11-09-2026");
     assert.equal(day("2026-09-12"), `${DAYS}/12-09-2026`, "another note has that name, so the link can't land on it");
     assert.equal(day("2026-09-13"), "13-09-2026", "a day with no note yet: its name, which makes it when clicked");
-    assert.equal(counted(), 1, "the vault's names are counted once for all of a writer's links");
+    assert.equal(day("2026-09-11"), "11-09-2026");
+    assert.equal(counted(), 3, "Obsidian is asked once for each day, however often a writer links it");
     // A run's namer serves every writer in the run
     tr.runName = day;
     assert.equal(tr.dayLinks(), day);

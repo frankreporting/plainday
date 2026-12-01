@@ -98,7 +98,7 @@ export default class DueDate {
     dueLink(m) {
         const path = plainday.Schedule.dailyNotePath(m);
         const name = path.split("/").pop().replace(/\.md$/, "");
-        return DueDate.link(m, plainday.AddTaskNote.linktextFor({ path, basename: name }, app.vault.getMarkdownFiles().map((f) => f.path)));
+        return DueDate.link(m, plainday.AddTaskNote.linktextFor({ path, basename: name }));
     }
 
     // `read`, or Plainday's reader of periodic note names (PeriodicNotes.reader)

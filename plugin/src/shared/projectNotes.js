@@ -81,7 +81,7 @@ export default class ProjectNotes {
         const period = plainday.PeriodicNotes.periodOfName(name);
         if (period) return `“${name}” is how ${ProjectNotes.PERIODS[period.unit]} notes are named, so links to it would be mixed up. Give this one another name.`;
         const lower = name.toLowerCase();
-        if (app.vault.getMarkdownFiles().some((f) => f.basename.toLowerCase() === lower)) return `A note named “${name}” already exists. Give this one another name.`;
+        if (app.metadataCache.getFirstLinkpathDest(name, "")) return `A note named “${name}” already exists. Give this one another name.`;
         const projects = plainday.Settings.folders().projects;
         const there = (app.vault.getFolderByPath(projects)?.children ?? []).find((c) => c.name.toLowerCase() === lower);
         if (there) return `${there.children ? "A folder" : "A file"} named “${there.name}” is already in ${projects}. Give this one another name.`;
