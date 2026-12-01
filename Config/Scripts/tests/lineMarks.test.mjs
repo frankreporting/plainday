@@ -286,3 +286,27 @@ test("a change reads only a line's ⋯ for its own note; its ↗ joins nothing, 
     assert.deepEqual(own("- [ ] A [[B|⭕]] [[Src|↗]] [[Own|⋯]]"), ["Own"]);
     assert.deepEqual(own("- [ ] A [[B|⭕]] [[Src|↗]]"), []);
 });
+
+// ---------------------------------------------------------------- Obsidian's New link format (OBS-343)
+
+test("Schedule with Obsidian's New link format set to a path: a forward date to a day that exists is its full path, and Schedule reads it back", async () => {
+    const v = standIn({ notes: {
+        [KES]: PROJECT,
+        [day("2026-09-15")]: "- [ ] Pick fonts [[Kestrel|⭕]]\n\t- 9:00am - 10:00am\n",
+        [day("2026-09-17")]: "- [x] Reply to Rafe [[Kestrel|⭕]]\n",
+    }, open: day("2026-09-15"), at: 0 });
+    v.app.linkFormat = "absolute";
+    await v.schedule("2026-09-17");
+    const sent = v.notes()[day("2026-09-15")].split("\n")[0];
+    const id = sent.match(/\^(\w+)$/)?.[1];
+    assert.ok(id, sent);
+    assert.equal(sent, `- [>] Pick fonts [[${PLANNER}/days/2026-09-17#^${id}|9/17]] [[Kestrel|⭕]] ^${id}`);
+    assert.deepEqual(v.problems(), []);
+    // On again from 9/17, where it wasn't worked on: it moves to 9/18, and 9/15's forward date, read by its path, follows it
+    v.open(day("2026-09-17"), v.lineOf(day("2026-09-17"), "Pick fonts"));
+    await v.schedule("2026-09-18");
+    assert.equal(v.notes()[day("2026-09-17")], "- [x] Reply to Rafe [[Kestrel|⭕]]\n");
+    assert.equal(v.notes()[day("2026-09-15")].split("\n")[0], `- [>] Pick fonts [[${PLANNER}/days/2026-09-18#^${id}|9/18]] [[Kestrel|⭕]] ^${id}`);
+    assert.equal(v.notes()[day("2026-09-18")], `- [/] Pick fonts [[Kestrel|⭕]] ^${id}\n`);
+    assert.deepEqual(v.problems(), []);
+});

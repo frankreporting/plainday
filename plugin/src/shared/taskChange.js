@@ -557,7 +557,7 @@ export default class TaskChange {
     async weigh(found, home, { adds = null } = {}) {
         const tr = plainday.TimeReport, helper = plainday.AddTaskNote, mover = plainday.MoveToProject, schedule = plainday.Schedule;
         const index = tr.appIndex();
-        const link = home ? helper.homeLink(home, helper.linktextFor(home, app.vault.getMarkdownFiles().map((f) => f.path))) : null;
+        const link = home ? helper.homeLink(home, helper.linktextFor(home)) : null;
         /** @type {Weighed} */
         const weighed = { link, moves: [], leaving: [], clash: null, lines: [], stops: [], checked: [], stopped: [], toDo: [], out: [], left: [], parents: [], breaks: [] };
         for (const step of home ? mover.plan(found.notes.map((n) => mover.itemFor(n)), home.parent.path, (p) => mover.exists(p), helper.logsFolder(home)) : []) {

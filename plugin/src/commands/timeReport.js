@@ -2358,22 +2358,30 @@ export default class TimeReport {
         if (!notes?.where) return (date) => date;
         /** @type {Map<string, string>} */
         const seen = new Map();
-        /** @type {Map<string, number> | null} */
-        let names = null;
         return (date) => {
             let out = seen.get(date);
             if (out === undefined) {
                 const { path, name } = notes.where("day", date);
-                if (!names) {
-                    names = new Map();
-                    for (const f of app.vault.getMarkdownFiles()) names.set(f.basename.toLowerCase(), (names.get(f.basename.toLowerCase()) ?? 0) + 1);
-                }
-                const own = app.vault.getFileByPath(path) ? 1 : 0;
-                out = (names.get(name.toLowerCase()) ?? 0) - own > 0 ? path.replace(/\.md$/, "") : name;
+                out = this.noteLinktext(path, name);
                 seen.set(date, out);
             }
             return out;
         };
+    }
+
+    // The link text for the note at `path`, named `name`, as Obsidian writes a new link to it, by its New link
+    // format setting (OBS-343), as AddTaskNote.linktextFor gives it: a note that exists, by Obsidian's own link
+    // text (with the default setting, its name, or its path when another note has the name); one not made yet,
+    // by its name, or its path when a note of that name exists. Only where Plainday is loaded.
+    /**
+     * @param {string} path
+     * @param {string} name
+     * @returns {string}
+     */
+    noteLinktext(path, name) {
+        const file = app.vault.getFileByPath(path);
+        if (file) return app.metadataCache.fileToLinktext(file, "", true);
+        return app.metadataCache.getFirstLinkpathDest(name, "") ? path.replace(/\.md$/, "") : name;
     }
 
     // The names read where Plainday isn't loaded (the Raycast timer, the demo's render, the private tests),
@@ -5154,22 +5162,16 @@ export default class TimeReport {
         return `${folder ? `${folder}/` : ""}${key}.md`;
     }
 
-    // Link text for a weekly or monthly note: just its name ("2026w37", "2026-05"), unless another note
-    // in the vault has that name, then its full path so the link can't land on the wrong note. A link to
-    // a note that doesn't exist yet creates it when clicked (its template moves it into its folder).
+    // Link text for a weekly or monthly note, as noteLinktext gives it: with Obsidian's default link format,
+    // just its name ("2026w37", "2026-05"), unless another note in the vault has that name, then its full
+    // path so the link can't land on the wrong note. A link to a note that doesn't exist yet creates it when
+    // clicked (its template moves it into its folder).
     /**
      * @param {Record<string, PeriodPlace>} places
      * @returns {LinkTarget}
      */
     periodLinkTarget(places) {
-        /** @type {Map<string, number>} */
-        const count = new Map();
-        for (const f of app.vault.getMarkdownFiles()) count.set(f.basename, (count.get(f.basename) ?? 0) + 1);
-        return (unit, key) => {
-            const path = this.periodPath(places, unit, key) ?? `${places[unit].folder ? `${places[unit].folder}/` : ""}${key}.md`;
-            const own = app.vault.getFileByPath(path) ? 1 : 0;
-            return (count.get(key) ?? 0) - own > 0 ? path.replace(/\.md$/, "") : key;
-        };
+        return (unit, key) => this.noteLinktext(this.periodPath(places, unit, key) ?? `${places[unit].folder ? `${places[unit].folder}/` : ""}${key}.md`, key);
     }
 
     // Refreshes the report in the weekly, monthly and yearly notes: every period with entries, plus any

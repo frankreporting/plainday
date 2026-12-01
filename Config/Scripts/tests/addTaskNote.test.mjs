@@ -9,6 +9,7 @@ import vm from "node:vm";
 import { standIn, PLANNER, withFolders, momentOn, YAML as STAND_IN_YAML } from "./standInVault.mjs";
 import { classFiles, classScript, classSource, withWindow } from "../../../plugin/classShape.mjs";
 import { periodicNames, plainName } from "./dayNames.mjs";
+import { obsidianLinks } from "./obsidianLinks.mjs";
 
 const here = new URL(".", import.meta.url);
 // `plainday` defined and empty, as in the Raycast timer's sandbox: the class reads it bare
@@ -275,12 +276,24 @@ test("Get Template has no !project, !area or 🗃️ route: New project, New are
     assert.match(code, /tp\.file\.include\("\[\[Empty Note\]\]"\)/, "such a title gets the Empty Note template, like any other");
 });
 
-test("linktextFor: the note's name, or its path only when another note really shares the name", () => {
+test("linktextFor: Obsidian's link text for a note; one not made yet by its name, or its path when a note has that name (OBS-343)", () => {
     const note = { path: "Projects/Freelance/Hawk/Check the numbers.md", basename: "Check the numbers" };
-    assert.equal(add.linktextFor(note, [note.path, "Projects/Freelance/Hawk/Hawk.md"]), "Check the numbers");
-    assert.equal(add.linktextFor(note, [note.path, "Inbox/Check the Numbers.md"]), "Projects/Freelance/Hawk/Check the numbers", "same name, any case");
-    assert.equal(add.linktextFor(note, [note.path, "Projects/Other/Check the numbers 1.md"]), "Check the numbers", "a numbered copy isn't a clash");
-    assert.equal(add.linktextFor(note, [note.path]), "Check the numbers");
+    const linktext = (paths, { format = "shortest", made = true } = {}) => {
+        const files = [...(made ? [note.path] : []), ...paths].map((path) => ({ path, basename: path.split("/").pop().replace(/\.md$/, ""), extension: "md" }));
+        const app = { vault: { getFileByPath: (p) => files.find((f) => f.path === p) ?? null }, metadataCache: obsidianLinks(() => files, () => format) };
+        const Fresh = vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", withWindow(vm.createContext({ app, plainday: {} })));
+        return new Fresh().linktextFor(note);
+    };
+    assert.equal(linktext(["Projects/Freelance/Hawk/Hawk.md"]), "Check the numbers");
+    assert.equal(linktext(["Inbox/Check the Numbers.md"]), "Projects/Freelance/Hawk/Check the numbers", "same name, any case");
+    assert.equal(linktext(["Projects/Other/Check the numbers 1.md"]), "Check the numbers", "a numbered copy isn't a clash");
+    assert.equal(linktext([]), "Check the numbers");
+    // Obsidian's other link formats: its full path, from the top of the vault
+    assert.equal(linktext([], { format: "absolute" }), "Projects/Freelance/Hawk/Check the numbers");
+    assert.equal(linktext([], { format: "relative" }), "Projects/Freelance/Hawk/Check the numbers");
+    // A note not made yet, such as a day ahead: by its name, or its path when another note has that name, under any format
+    assert.equal(linktext([], { made: false, format: "absolute" }), "Check the numbers");
+    assert.equal(linktext(["Inbox/Check the numbers.md"], { made: false }), "Projects/Freelance/Hawk/Check the numbers");
 });
 
 test("confirmMove: the note to decide about, highlighted with what it is, then what follows, and Enter moves", async () => {
@@ -617,7 +630,7 @@ const taskNoteApp = ({ notes = {}, templates = {}, templater = false, aliases = 
             process: async (f, fn) => { calls.push(`process ${f.path}`); text.set(f.path, fn(text.get(f.path))); },
         },
         metadataCache: {
-            fileToLinktext: (f) => f.basename,
+            ...obsidianLinks(() => [...text.keys()].map(fileOf)),
             getFileCache: (f) => ({ frontmatter: aliases[f.path] ? { aliases: aliases[f.path] } : {} }),
         },
         fileManager: {

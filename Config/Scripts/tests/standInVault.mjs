@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { classScript, withWindow } from "../../../plugin/classShape.mjs";
+import { obsidianLinks } from "./obsidianLinks.mjs";
 
 export const src = (name) => classScript(`${name}.js`);
 
@@ -260,7 +261,8 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
             initialized: true, inProgressTaskCount: 0,
             getFileCache: (f) => { const t = cacheText(f.path); return t === undefined ? null : parseCache(t); },
             getFirstLinkpathDest: (linkpath) => byName(linkpath.split("#")[0].trim()),
-            fileToLinktext: (f) => f.basename,
+            // Obsidian's link text, with its default New link format, unless a test sets `linkFormat` (OBS-343)
+            fileToLinktext: (f, from, omitMd) => obsidianLinks(() => [...vault.keys()].map(fileOf), () => app.linkFormat ?? "shortest").fileToLinktext(f, from, omitMd),
             on: (name, fn) => { const ref = { name, fn }; listeners.add(ref); return ref; },
             offref: (ref) => listeners.delete(ref),
             // Which notes link which, from what the cache has read

@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { src, PLANNER, NN, MONTHS, SHORT, momentOn, standIn, withDates, withFolders, YAML } from "./standInVault.mjs";
 import { classScript, withWindow } from "../../../plugin/classShape.mjs";
 import { periodicNames } from "./dayNames.mjs";
+import { obsidianLinks } from "./obsidianLinks.mjs";
 const code = src("schedule");
 // Schedule's statics, beside a TaskIds for the ones that read its text rules (reopenIn) and the
 // calendar sync, whose top list placeInTopList writes into (OBS-280)
@@ -66,6 +67,7 @@ const scheduleIn = async ({ notes = {}, open, at = 0, pick, today = "2026-09-16"
         metadataCache: {
             getFileCache: (f) => ({ frontmatter: { tags: tagsOf(f.path) } }),
             getFirstLinkpathDest: (name) => [...vault.keys()].map(fileOf).find((f) => f.basename.toLowerCase() === name.toLowerCase()) ?? null,
+            fileToLinktext: (f, from, omitMd) => obsidianLinks(() => [...vault.keys()].map(fileOf)).fileToLinktext(f, from, omitMd),
         },
         vault: {
             getMarkdownFiles: () => [...vault.keys()].map(fileOf),
@@ -468,6 +470,7 @@ const withVault = (paths) => {
         metadataCache: {
             getFileCache: (f) => f.cache ?? null,
             getFirstLinkpathDest: (name) => files.find((f) => f.basename.toLowerCase() === name.toLowerCase()) ?? null,
+            fileToLinktext: obsidianLinks(() => files).fileToLinktext,
         },
     };
     const context = withWindow(vm.createContext({ app, plainday: withFolders({}), getAllTags: (cache) => cache.frontmatter.tags.map((t) => `#${t}`) }));

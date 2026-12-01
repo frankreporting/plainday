@@ -764,14 +764,14 @@ export default class Schedule {
             const label = plainday.Dates.day(m);
             const name = path.split("/").pop().replace(/\.md$/, "");
             // By its path when another note has its name, as for a week or a month
-            const linktext = () => plainday.AddTaskNote.linktextFor({ path, basename: name }, app.vault.getMarkdownFiles().map((f) => f.path));
+            const linktext = () => plainday.AddTaskNote.linktextFor({ path, basename: name });
             return { path, unit, kind: "daily", label, linktext, link: () => `[[${name}|${label}]]`, ensure: () => this.ensureDailyNote(path) };
         }
         const jump = plainday.JumpToDate;
         const target = jump.target(result, rules);
         // An ISO week's note starts on Monday, whatever day the locale starts weeks on
         const label = Schedule.periodLabel(result, { weekStart: jump.isoWeeks(rules) ? 1 : rules.weekStart, ...jump.monthNames(rules) });
-        const linktext = () => plainday.AddTaskNote.linktextFor({ path: target.path, basename: target.name }, app.vault.getMarkdownFiles().map((f) => f.path));
+        const linktext = () => plainday.AddTaskNote.linktextFor({ path: target.path, basename: target.name });
         return {
             path: target.path, unit, kind: target.kind, label, linktext,
             // By its path when another note has its name, so the link can't land on that one
@@ -1487,7 +1487,7 @@ export default class Schedule {
     /** @param {TFile} file @param {string} id @returns {string} */
     forwardTo(file, id) {
         const label = this.isDailyNote(file) ? plainday.Dates.day(/** @type {MomentFn} */ (moment)(file.basename, this.dailyOpts().format, true)) : this.labelOf(file);
-        const linktext = plainday.AddTaskNote.linktextFor(file, app.vault.getMarkdownFiles().map((f) => f.path));
+        const linktext = plainday.AddTaskNote.linktextFor(file);
         return plainday.TaskIds.constructor.forwardLink(linktext, label, id);
     }
 
@@ -1613,7 +1613,6 @@ export default class Schedule {
     /** @param {string} line @param {TFile} src @returns {string} */
     sentLine(line, src) {
         const helper = plainday.AddTaskNote;
-        const paths = app.vault.getMarkdownFiles().map((f) => f.path);
         const tagged = this.isProjectNote(src) || this.isAreaNote(src);
         const own = helper.trailingNote(line, helper.constructor.OWN_NOTE_LINK);
         const ownNote = own ? app.metadataCache.getFirstLinkpathDest(own, src.path) : null;
@@ -1621,11 +1620,11 @@ export default class Schedule {
         const srcHome = tagged ? null : helper.filedIn(src);
         const id = plainday.TaskIds?.constructor.idOf?.(line);
         // From a project or area note, its ⭕ (or 🗃️) links the task's line there, which a ↗ would link too (Brian, 11/28)
-        const homeLink = ownHome ? helper.homeLink(ownHome, helper.linktextFor(ownHome, paths))
-            : tagged ? `[[${helper.linktextFor(src, paths)}${id ? `#^${id}` : ""}|${this.isProjectNote(src) ? "⭕" : "🗃️"}]]`
-            : srcHome ? helper.homeLink(srcHome, helper.linktextFor(srcHome, paths)) : null;
+        const homeLink = ownHome ? helper.homeLink(ownHome, helper.linktextFor(ownHome))
+            : tagged ? `[[${helper.linktextFor(src)}${id ? `#^${id}` : ""}|${this.isProjectNote(src) ? "⭕" : "🗃️"}]]`
+            : srcHome ? helper.homeLink(srcHome, helper.linktextFor(srcHome)) : null;
         const sent = helper.withHome(line, homeLink, helper.trailingProjectLinks(line).map((l) => l.raw), { inRun: true });
-        return tagged ? sent : helper.withFrom(sent, `[[${helper.linktextFor(src, paths)}${id ? `#^${id}` : ""}|${Schedule.FROM_MARK}]]`);
+        return tagged ? sent : helper.withFrom(sent, `[[${helper.linktextFor(src)}${id ? `#^${id}` : ""}|${Schedule.FROM_MARK}]]`);
     }
 
     /** @param {TFile} file @returns {boolean} */

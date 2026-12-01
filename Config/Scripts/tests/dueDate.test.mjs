@@ -156,6 +156,22 @@ scenario("DueDate on a task's day: every line by its ID and by its ⋯ gets the 
     assert.deepEqual(v.notices, []);
 });
 
+scenario("DueDate with Obsidian's New link format set to a path: the 🚩 links an existing day by its full path, read back as before (OBS-343)", async ({ lag }) => {
+    const v = standIn({ notes: NOTES, lag });
+    v.app.linkFormat = "absolute";
+    await run(v, day("2026-09-15"), "Copy: revisions", "2026-09-14");
+    const want = `[[${PLANNER}/days/2026-09-14|🚩 9/14]]`;
+    assert.equal(lineWith(v, day("2026-09-15"), "Copy: revisions"), `- [ ] Copy: revisions ${want} [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf`);
+    assert.equal(lineWith(v, day("2026-09-14"), "Copy: revisions"), `- [>] Copy: revisions ${want} [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf`);
+    assert.equal(dueOf(v, NOTE), "2026-09-14");
+    // The report reads every line's 🚩 as its task note's due: no Problem about differing deadlines
+    assert.deepEqual(v.problems(), ["open", "finished"]);
+    // A day with no note yet: by its name, as when you type a link to it
+    await run(v, day("2026-09-15"), "Copy: revisions", "2026-09-29");
+    assert.deepEqual(flags(lineWith(v, day("2026-09-15"), "Copy: revisions")), ["[[2026-09-29|🚩 9/29]]"]);
+    assert.deepEqual(v.problems(), ["open", "finished"]);
+});
+
 scenario("DueDate on a subtask's day: its own lines by its ID, never its task note's due or the task's other lines", async ({ lag }) => {
     const v = standIn({ notes: NOTES, lag });
     await run(v, day("2026-09-17"), "Send it", "2026-09-24");

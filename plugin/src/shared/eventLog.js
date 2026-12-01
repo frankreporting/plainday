@@ -290,7 +290,7 @@ export default class EventLog {
         // The line names the project or area the log was filed for, in place of its own ⭕ links, before its ⋯ (a
         // project note that isn't its folder's own note can't hold the log, and the line still names it, as
         // AddProjectLink does). A log left in the Inbox leaves the line's links as they are.
-        const homeLink = home ? tasks.homeLink(home, tasks.linktextFor(home, app.vault.getMarkdownFiles().map((f) => f.path))) : null;
+        const homeLink = home ? tasks.homeLink(home, tasks.linktextFor(home)) : null;
         const record = (/** @type {string} */ text) => this.recordEvent(text, { log: name, title, time, home: homeLink }, sync, fresh);
         // A line that's there already, naming the log's project, means nothing to write. Open in the editor (Add note
         // made the log from its line), only the lines that change are written there, so nothing you type is
