@@ -1,6 +1,6 @@
 // Tests for Plainday reading only its own folders (OBS-344): the notes it walks (TaskIds.ownNotes), a project,
 // invoice or timesheet outside them that stops counting, the Problem a ⭕ linking such a project gets, a renamed
-// folder's setting that follows it, and the invoices Settings offers to move when the invoice folder changes.
+// folder's setting that follows it, and the invoices that move, after asking, when the invoice folder changes.
 // Every note, name and folder is invented.
 //
 // Run from the repository root: node --test "Config/Scripts/tests/*.test.mjs"
@@ -83,7 +83,7 @@ test("a folder Plainday's settings name, renamed or moved, takes its setting wit
     assert.deepEqual(plain(await s.followRename("Inboxes", "Inbox/Lamp.md")), [], "nor a note in one");
 });
 
-test("changing the invoice folder offers to move its invoices: Move takes each into the new folder, keeping its folders; one whose place is taken stays", async () => {
+test("changing the invoice folder moves its invoices, after asking: Move saves the folder and takes each into it, keeping its folders; one whose place is taken stays; Cancel keeps the old folder", async () => {
     const notes = {
         [GARDEN]: PROJECT, "Reference/Invoices/1001-GAR.md": INVOICE("1001-GAR"), "Reference/Invoices/2026/1002-GAR.md": INVOICE("1002-GAR"),
         "Reference/Invoices/Notes.md": "Not an invoice.\n", "Business/Invoices/1001-GAR.md": "Taken.\n",
@@ -91,22 +91,29 @@ test("changing the invoice folder offers to move its invoices: Move takes each i
     const v = standIn({ notes });
     const invoice = v.plainday.Invoice;
     const asked = [];
+    let stored = 0;
+    const store = async () => { stored++; return true; };
     invoice.choose = async (title, text, buttons) => { asked.push([title, ...text, buttons.map((b) => b[1])]); return "move"; };
-    assert.equal(await invoice.offerMove("Reference/Invoices", "Business/Invoices"), 1);
-    assert.deepEqual(plain(asked), [["Move your invoices?",
-        "Reference/Invoices holds 2 invoices. Move them into Business/Invoices? An invoice left there stops counting, so its time could be billed again.",
-        ["Leave them", "Move"]]]);
+    assert.equal(await invoice.changeFolder("Reference/Invoices", "Business/Invoices", store), 1);
+    assert.deepEqual(plain(asked), [["Move your invoices?", "2 invoices will be moved from Reference/Invoices to Business/Invoices.", ["Cancel", "Move"]]]);
+    assert.equal(stored, 1, "the folder saved");
     const paths = Object.keys(v.notes());
     assert.ok(paths.includes("Business/Invoices/2026/1002-GAR.md"), "moved, keeping its folder");
-    assert.ok(paths.includes("Reference/Invoices/1001-GAR.md") && paths.includes("Reference/Invoices/Notes.md"), "a taken place stays, and a note that isn't an invoice isn't asked about");
+    assert.ok(paths.includes("Reference/Invoices/1001-GAR.md") && paths.includes("Reference/Invoices/Notes.md"), "a taken place stays, and a note that isn't an invoice isn't counted");
     assert.equal(v.notices.at(-1), "1001-GAR stayed in Reference/Invoices: Business/Invoices already has a note of that name, or the move failed. Move it yourself.");
 
-    // Leave them, or nothing to move: nothing moves, and an empty folder asks nothing
-    invoice.choose = async () => "leave";
-    assert.equal(await invoice.offerMove("Reference/Invoices", "Business/Invoices"), 0);
+    // Cancel, or Esc: nothing saved, nothing moved
     asked.length = 0;
-    invoice.choose = async (...a) => { asked.push(a); return "move"; };
-    assert.equal(await invoice.offerMove("Inbox", "Business/Invoices"), 0);
-    assert.equal(await invoice.offerMove("", "Business/Invoices"), 0);
-    assert.deepEqual(asked, []);
+    stored = 0;
+    invoice.choose = async (title, text) => { asked.push(text[0]); return null; };
+    assert.equal(await invoice.changeFolder("Reference/Invoices", "Business/Invoices", store), null);
+    assert.deepEqual(plain(asked), ["1 invoice will be moved from Reference/Invoices to Business/Invoices."]);
+    assert.equal(stored, 0);
+    assert.ok(Object.keys(v.notes()).includes("Reference/Invoices/1001-GAR.md"));
+
+    // A folder with no invoices, or none chosen before: nothing asked, the folder saved
+    asked.length = 0;
+    assert.equal(await invoice.changeFolder("Inbox", "Business/Invoices", store), 0);
+    assert.equal(await invoice.changeFolder("", "Business/Invoices", store), 0);
+    assert.deepEqual([asked.length, stored], [0, 2]);
 });

@@ -543,8 +543,6 @@ export default class PlaindaySettingTab extends PluginSettingTab {
     // The line at the top of Note templates (Brian, 11/24; his wording from the test round, 11/25, OBS-335). True of all four kinds: Plainday writes
     // its own properties, then adds the template, through Templater when it's on, else with these three
     // filled in by Plainday (a template with Templater code is then left out, with a notice).
-    // The line at the top of Folders (OBS-344): what Plainday reads, so you know where to keep notes it shouldn't
-    static FOLDERS_LINE = "Plainday reads only the notes in these folders, the templates and error log you set here, and a note elsewhere that one of them links to, such as a project's client note. Notes anywhere else stay unread.";
     static TEMPLATES_LINE = "Use templates to customize your notes. Plainday adds its own properties in addition to yours. Works with the Templater plugin, or Plainday can fill in {{title}}, {{date}} and {{time}}.";
 
     // Obsidian 1.13 and later: the sections as setting definitions, drawn and searched by Obsidian
@@ -738,10 +736,20 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                             }
                             const folder = waiting, was = now().invoices.folder;
                             waiting = null;
-                            // Plainday reads only the folder set here, so the invoices in the one before may move too (OBS-344)
-                            if (folder !== null && folder !== was) void store(s, "invoices", { folder }).then(() => (now().invoices.folder === folder ? plainday.Invoice.offerMove(was, folder) : 0)).catch((e) => console.error("Plainday: couldn't move the invoices", e));
                             if (folder !== null) problem(s, missing(folder) ? `“${folder}” doesn't exist yet. Invoice will create it.` : "", false);
                             input?.setValue(folder ?? now().invoices.folder);
+                            // Plainday reads only the folder set here, so the invoices in the one before move too,
+                            // after asking; Cancel puts the field back (OBS-344)
+                            if (folder !== null && folder !== was) {
+                                void plainday.Invoice.changeFolder(was, folder, async () => {
+                                    await store(s, "invoices", { folder });
+                                    return now().invoices.folder === folder;
+                                }).then((moved) => {
+                                    if (moved !== null) return;
+                                    input?.setValue(now().invoices.folder);
+                                    problem(s, missing(now().invoices.folder) ? `“${now().invoices.folder}” doesn't exist yet. Invoice will create it.` : "", false);
+                                }).catch((e) => console.error("Plainday: couldn't move the invoices", e));
+                            }
                         };
                         /** @param {string} v */
                         const check = (v) => {
@@ -1235,9 +1243,7 @@ export default class PlaindaySettingTab extends PluginSettingTab {
         return [
             {
                 heading: "Folders",
-                // What Plainday reads, first in the section, as Note templates has its line (OBS-344)
                 rows: [
-                    row("", PlaindaySettingTab.FOLDERS_LINE, () => {}),
                     systemField("projects"),
                     systemField("inbox"),
                     systemField("archive"),

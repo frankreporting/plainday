@@ -52,8 +52,6 @@ const copySrc = () => {
 const groupsOf = (defs) => defs.flatMap((g) => [g, ...groupsOf((g.items ?? []).filter((i) => i.type === "page").flatMap((i) => i.items))]);
 
 // The line at the top of Note templates (Brian, 11/24, OBS-335)
-// The line at the top of Settings → Plainday → Folders (OBS-344)
-const FOLDERS_LINE = "Plainday reads only the notes in these folders, the templates and error log you set here, and a note elsewhere that one of them links to, such as a project's client note. Notes anywhere else stay unread.";
 const TEMPLATES_LINE = "Use templates to customize your notes. Plainday adds its own properties in addition to yours. Works with the Templater plugin, or Plainday can fill in {{title}}, {{date}} and {{time}}.";
 
 // Stand-ins for the elements and components a dialog and the panel's older drawing (display()) use:
@@ -454,7 +452,7 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
         const defs = tab.getSettingDefinitions();
         assert.deepEqual(defs.map((g) => [g.type, g.heading, g.items.map((i) => i.name)]), [
             ["group", undefined, ["Backup and transfer"]],
-            ["group", "Folders", ["", "Projects", "Inbox", "Archive", "Periodic notes"]],
+            ["group", "Folders", ["Projects", "Inbox", "Archive", "Periodic notes"]],
             ["group", "Note templates", ["", "Tasks", "Logs", "Projects", "Areas"]],
             ["group", "Dates", ["Use custom display format", "Date format"]],
             ["group", "Invoices", ["Your name or company name", "Address", "Terms", "Note", "Invoice folder", "First invoice number"]],
@@ -466,9 +464,8 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
         assert.equal(defs[4].items.find((i) => i.name === "Note").desc, "An optional message to include at the end of each invoice.");
         assert.equal(defs[0].items[0].desc, "Copy and paste settings between devices. Use this option when you're not syncing installed plugins. Pasting will overwrite existing settings.");
         for (const g of defs) for (const i of g.items) {
-            // but the line at the top of Note templates, which says what the section's rows are for (OBS-335), and
-            // Folders', which says what Plainday reads (OBS-344)
-            assert.ok(i.name || (i === g.items[0] && i.desc === { "Note templates": TEMPLATES_LINE, Folders: FOLDERS_LINE }[g.heading]), "every row has a name");
+            // but the line at the top of Note templates, which says what the section's rows are for (OBS-335)
+            assert.ok(i.name || (g.heading === "Note templates" && i === g.items[0] && i.desc === TEMPLATES_LINE), "every row has a name");
             assert.ok(!("desc" in i) || i.desc, `${i.name}: a description, or none at all`);
             assert.equal(typeof (i.type === "page" ? i.items : i.render), i.type === "page" ? "object" : "function");
         }
@@ -536,6 +533,20 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
         folder.s.leave();
         await new Promise((r) => setTimeout(r, 0));
         assert.equal(saved()?.folder, "Business/Invoices", "saved on leaving the field");
+        // The invoices in the folder before move too, after asking (OBS-344): Cancel saves nothing and puts the field back
+        const changeFolder = window.plainday.Invoice.changeFolder;
+        const asked = [];
+        window.plainday.Invoice.changeFolder = async (from, to) => { asked.push([from, to]); return null; };
+        const before = plugin.saved.length;
+        folder.s.type("Clients/New");
+        folder.s.leave();
+        assert.equal(folder.s.warning(), "“Clients/New” doesn't exist yet. Invoice will create it.", "while it asks");
+        await new Promise((r) => setTimeout(r, 0));
+        assert.deepEqual(asked, [["Business/Invoices", "Clients/New"]]);
+        assert.equal(plugin.saved.length, before, "Cancel saves nothing");
+        assert.equal(folder.s.control.inputEl.value, "Business/Invoices", "and puts the field back");
+        assert.equal(folder.s.warning(), "", "with the old folder's line, which has none");
+        window.plainday.Invoice.changeFolder = changeFolder;
         // Still typing when Obsidian draws the row again in place: nothing saved
         const count = plugin.saved.length;
         folder.s.type("Clients/Inv");
