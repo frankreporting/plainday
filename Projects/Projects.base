@@ -23,7 +23,7 @@ views:
     filters:
       and:
         - file.tags.containsAny("project")
-        - '!status.containsAny("In Progress", "To Do")'
+        - status.containsAny("Canceled", "Done", "On Hold")
     groupBy:
       property: status
       direction: ASC
