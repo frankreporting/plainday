@@ -52,6 +52,8 @@ const copySrc = () => {
 const groupsOf = (defs) => defs.flatMap((g) => [g, ...groupsOf((g.items ?? []).filter((i) => i.type === "page").flatMap((i) => i.items))]);
 
 // The line at the top of Note templates (Brian, 11/24, OBS-335)
+// The line at the top of Settings → Plainday → Folders (OBS-344)
+const FOLDERS_LINE = "Plainday reads only the notes in these folders, the templates and error log you set here, and a note elsewhere that one of them links to, such as a project's client note. Notes anywhere else stay unread.";
 const TEMPLATES_LINE = "Use templates to customize your notes. Plainday adds its own properties in addition to yours. Works with the Templater plugin, or Plainday can fill in {{title}}, {{date}} and {{time}}.";
 
 // Stand-ins for the elements and components a dialog and the panel's older drawing (display()) use:
@@ -195,6 +197,7 @@ function load(file = BUNDLE, { stored = null, api13 = true } = {}) {
         addCommand(c) { this.commands.push(c); return c; }
         registerEditorExtension(e) { this.extensions.push(e); }
         addSettingTab(tab) { this.tabs.push(tab); }
+        registerEvent(ref) { (this.events ??= []).push(ref); }
         async loadData() { return stored; }
         async saveData(data) { this.saved.push(JSON.parse(JSON.stringify(data))); }
     }
@@ -227,13 +230,15 @@ function load(file = BUNDLE, { stored = null, api13 = true } = {}) {
     const local = new Map([["plainday-calendar-key", "vault001"]]);
     // The vault the panel's Folders and Note templates rows read (OBS-283): none of their folders or notes, and
     // no Notebook Navigator or Templater, so a blank folder means one beside the daily notes
+    // The vault's listeners, as Plainday registers them: [{ name, cb }]
+    const vaultEvents = [];
     const app = { workspace: { onLayoutReady: (cb) => layout.push(cb) },
-        vault: { getFileByPath: () => null, getFolderByPath: () => null, getMarkdownFiles: () => [], getAllFolders: () => [] },
+        vault: { getFileByPath: () => null, getFolderByPath: () => null, getMarkdownFiles: () => [], getAllFolders: () => [], on: (name, cb) => { const ref = { name, cb }; vaultEvents.push(ref); return ref; } },
         metadataCache: { getFileCache: () => null }, plugins: { plugins: {}, getPlugin: () => null },
         internalPlugins: { plugins: { "daily-notes": { enabled: true, instance: { options: { folder: "Reference/Planner/days", format: "YYYY-MM-DD", template: "Config/Templates/Daily Note" } } } } },
         loadLocalStorage: (k) => local.get(k) ?? null, saveLocalStorage: (k, v) => { local.set(k, v); } };
     const plugin = new module.exports.default(app, { id: "plainday" });
-    return { plugin, layout, notices, suggests };
+    return { plugin, layout, notices, suggests, vaultEvents };
 }
 
 test("every class file is bundled, and made once by name", async () => {
@@ -449,7 +454,7 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
         const defs = tab.getSettingDefinitions();
         assert.deepEqual(defs.map((g) => [g.type, g.heading, g.items.map((i) => i.name)]), [
             ["group", undefined, ["Backup and transfer"]],
-            ["group", "Folders", ["Projects", "Inbox", "Archive", "Periodic notes"]],
+            ["group", "Folders", ["", "Projects", "Inbox", "Archive", "Periodic notes"]],
             ["group", "Note templates", ["", "Tasks", "Logs", "Projects", "Areas"]],
             ["group", "Dates", ["Use custom display format", "Date format"]],
             ["group", "Invoices", ["Your name or company name", "Address", "Terms", "Note", "Invoice folder", "First invoice number"]],
@@ -461,8 +466,9 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
         assert.equal(defs[4].items.find((i) => i.name === "Note").desc, "An optional message to include at the end of each invoice.");
         assert.equal(defs[0].items[0].desc, "Copy and paste settings between devices. Use this option when you're not syncing installed plugins. Pasting will overwrite existing settings.");
         for (const g of defs) for (const i of g.items) {
-            // but the line at the top of Note templates, which says what the section's rows are for (OBS-335)
-            assert.ok(i.name || (g.heading === "Note templates" && i === g.items[0] && i.desc === TEMPLATES_LINE), "every row has a name");
+            // but the line at the top of Note templates, which says what the section's rows are for (OBS-335), and
+            // Folders', which says what Plainday reads (OBS-344)
+            assert.ok(i.name || (i === g.items[0] && i.desc === { "Note templates": TEMPLATES_LINE, Folders: FOLDERS_LINE }[g.heading]), "every row has a name");
             assert.ok(!("desc" in i) || i.desc, `${i.name}: a description, or none at all`);
             assert.equal(typeof (i.type === "page" ? i.items : i.render), i.type === "page" ? "object" : "function");
         }
@@ -881,11 +887,17 @@ test("Settings → Plainday → Folders → Periodic notes: a pattern that would
     // A folder saved before patterns: converted as it loads, to the same place and names
     const stored = { folders: { periodic: "daily-notes", week: "Reference/Planner/weeks" } };
     const { plugin } = load(BUNDLE, { stored });
-    const note = (path) => ({ path, basename: path.slice(path.lastIndexOf("/") + 1, -3), parent: { path: path.slice(0, path.lastIndexOf("/")) } });
+    const note = (path) => ({ path, basename: path.slice(path.lastIndexOf("/") + 1, -3), extension: "md", parent: { path: path.slice(0, path.lastIndexOf("/")) } });
     const files = ["Reference/Planner/weeks/2026w37.md", "Reference/Planner/weeks/2026w38.md", "Reference/Planner/months/2026-09.md", "Reference/Planner/days/2026-09-16.md", "Projects/Kestrel/2026w38.md"].map(note);
-    plugin.app.vault.getMarkdownFiles = () => files;
-    plugin.app.vault.getFolderByPath = (p) => ({ path: p });
-    plugin.app.vault.getRoot = () => ({ name: "", children: [] });
+    // A folder lists the notes and folders directly in it, which Plainday walks (OBS-344)
+    const folderAt = (p) => ({ path: p, name: p.slice(p.lastIndexOf("/") + 1), get children() {
+        const at = p ? `${p}/` : "";
+        const inside = files.filter((f) => f.path.startsWith(at)).map((f) => f.path.slice(at.length));
+        return [...new Set(inside.filter((r) => r.includes("/")).map((r) => r.slice(0, r.indexOf("/"))))].map((d) => folderAt(at + d))
+            .concat(files.filter((f) => f.parent.path === p));
+    } });
+    plugin.app.vault.getFolderByPath = (p) => folderAt(p);
+    plugin.app.vault.getRoot = () => folderAt("");
     await plugin.onload();
     try {
         assert.equal(window.plainday.Settings.get().folders.week, "[Reference/Planner/weeks]/gggg[w]ww");
@@ -1483,6 +1495,22 @@ test("the bundle names no folder on the machine that built it, so a build anywhe
     const text = fs.readFileSync(BUNDLE, "utf8");
     assert.ok(!text.includes(ROOT), `main.js names ${ROOT}`);
     assert.match(text, /^\/\/ plugin\/src\/commands\/schedule\.js$/m, "each class by its path in the repository");
+});
+
+test("a folder Plainday's settings name, renamed in Obsidian, takes its setting with it, through the listener Plainday registers (OBS-344)", async () => {
+    const { plugin, vaultEvents } = load();
+    await plugin.onload();
+    try {
+        const renames = vaultEvents.filter((e) => e.name === "rename");
+        assert.equal(renames.length, 1);
+        assert.ok(plugin.events.includes(renames[0]), "registered, so it ends when Plainday unloads");
+        renames[0].cb({ path: "Work" }, "Projects");
+        await new Promise((r) => setTimeout(r, 0));
+        assert.equal(window.plainday.Settings.folders().projects, "Work");
+        assert.equal(plugin.saved.at(-1).folders.projects, "Work", "and saved");
+    } finally {
+        plugin.onunload();
+    }
 });
 
 test("unloading runs every deconstructor and removes the global", async () => {

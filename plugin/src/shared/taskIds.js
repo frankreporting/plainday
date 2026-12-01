@@ -2,7 +2,10 @@ import { moment, Notice } from "obsidian";
 import { app, plainday } from "../host.js";
 
 /** @import { MarkdownView, TFile, WorkspaceLeaf } from "obsidian" */
-/** @import { Period } from "./datePrompt.js" */
+/** @import { Period, WeekRules } from "./datePrompt.js" */
+/** @import Schedule from "../commands/schedule.js" */
+/** @import { PeriodPlaces } from "../commands/schedule.js" */
+/** @import Billing from "./billing.js" */
 /** @import { Entry } from "../commands/timeReport.js" */
 /** @import { MomentFn, SomeView } from "../host.js" */
 /**
@@ -383,6 +386,57 @@ export default class TaskIds {
         return plainday.Settings.folders();
     }
 
+    // Plainday's notes, each once (OBS-344): every note in Projects, the Inbox, Archive and the invoice
+    // folder, their subfolders included, and the daily, weekly, monthly and yearly notes, each in the
+    // folder its own date gives (Schedule.isDailyNote, periodOf). Walked from those folders, never found in
+    // a list of the vault, so a note anywhere else is never read. A periodic place at the top of the vault
+    // is walked only as deep as its folders by date go. A report run passes the Schedule and Billing it
+    // began with, and the places and week rules it read then (OBS-41).
+    /**
+     * @param {{ schedule?: Schedule, billing?: Billing, places?: PeriodPlaces, rules?: WeekRules }} [run]
+     * @returns {TFile[]}
+     */
+    ownNotes({ schedule = plainday.Schedule, billing = plainday.Billing, places, rules } = {}) {
+        /** @type {Map<string, TFile>} */
+        const out = new Map();
+        /** @typedef {{ path: string, children?: Node[], extension?: string }} Node */
+        const kids = (/** @type {Node | null | undefined} */ folder) => folder?.children ?? [];
+        const add = (/** @type {Node} */ f) => { if (f.extension === "md") out.set(f.path, /** @type {TFile} */ (/** @type {unknown} */ (f))); };
+        const all = (/** @type {Node | null | undefined} */ folder) => { for (const c of kids(folder)) { if (c.children) all(c); else add(c); } };
+        const folderAt = (/** @type {string} */ path) => /** @type {Node | null} */ (/** @type {unknown} */ (path ? app.vault.getFolderByPath(path) : app.vault.getRoot()));
+        const report = plainday.TimeReport;
+        const { projects, inbox, archive } = this.folders();
+        for (const f of [projects, inbox, archive, billing && report ? report.invoiceFolder(billing) : ""]) if (f) all(folderAt(f));
+        if (!schedule) return [...out.values()];
+        const week = rules ?? plainday.DatePrompt?.weekRules?.(), at = places ?? report?.periodPlaces?.();
+        const periodic = (/** @type {TFile} */ f) => schedule.isDailyNote(f) || (!!at && !!week && schedule.periodOf(f, week, at) !== null);
+        for (const place of [schedule.dailyOpts(), ...(at ? [at.week, at.month, at.year] : [])]) {
+            // Down through its folders by date, then the notes that read as periodic notes where they are
+            const walk = (/** @type {Node | null | undefined} */ folder, /** @type {number} */ depth) => {
+                for (const c of kids(folder)) {
+                    if (c.children) { if (depth > 0) walk(c, depth - 1); }
+                    else if (depth === 0 && c.extension === "md" && !out.has(c.path) && periodic(/** @type {TFile} */ (/** @type {unknown} */ (c)))) add(c);
+                }
+            };
+            walk(folderAt(place.folder), TaskIds.depthOf(place.dateFolders));
+        }
+        return [...out.values()];
+    }
+
+    // How many folders a format of folders by date makes ("YYYY/MM" two, "" none); a `/` inside
+    // [brackets] is text, as moment reads it (Settings.splitPattern)
+    /** @param {string} format @returns {number} */
+    static depthOf(format) {
+        if (!format) return 0;
+        let n = 1, open = false;
+        for (const ch of format) {
+            if (ch === "[") open = true;
+            else if (ch === "]") open = false;
+            else if (ch === "/" && !open) n++;
+        }
+        return n;
+    }
+
     // Whether `path` is in Projects or the Inbox, or in the archive
     /** @param {string | null | undefined} path @returns {boolean} */
     inWorkFolders(path) {
@@ -427,7 +481,7 @@ export default class TaskIds {
         return !this.inSystem(file);
     }
 
-    // Every line in the vault ending in block ID `id`: [{ file, line, task }], line 0-based, task the
+    // Every line in Plainday's notes ending in block ID `id`: [{ file, line, task }], line 0-based, task the
     // checkbox's character (undefined for a list item without one, null for a block that isn't a list
     // item). From Obsidian's metadata cache, so no file is read; it finds where a task's lines are, but
     // the cache trails a write by a moment, so decisions read the notes themselves (gather).
@@ -435,8 +489,8 @@ export default class TaskIds {
     linesOf(id) {
         /** @type {CachedLine[]} */
         const out = [];
-        // A note's place is asked only of a note holding the ID, so a vault of many notes costs no more
-        for (const file of app.vault.getMarkdownFiles()) {
+        // A note's place is asked only of a note holding the ID
+        for (const file of this.ownNotes()) {
             const hit = this.lineIn(file, id);
             if (hit && !this.ignored(file)) out.push(hit);
         }
@@ -457,12 +511,12 @@ export default class TaskIds {
 
     // Every task ID's lines in the notes in the system, in one pass over Obsidian's cache: Map from the ID,
     // lowercased, to its lines, as linesOf gives them. A command builds it once and looks every ID up there
-    // (rule 19). A note's place is asked only of a note holding an ID, so a vault of many notes costs no more.
+    // (rule 19). Plainday's notes only (ownNotes), and a note's place is asked only of one holding an ID.
     /** @returns {Map<string, CachedLine[]>} */
     map() {
         /** @type {Map<string, CachedLine[]>} */
         const out = new Map();
-        for (const file of app.vault.getMarkdownFiles()) {
+        for (const file of this.ownNotes()) {
             const items = (app.metadataCache.getFileCache(file)?.listItems ?? []).filter((li) => li.id);
             if (!items.length || this.ignored(file)) continue;
             for (const li of items) {
@@ -588,7 +642,7 @@ export default class TaskIds {
     allIds() {
         /** @type {Map<string, CachedLine[]>} */
         const out = new Map();
-        for (const file of app.vault.getMarkdownFiles()) {
+        for (const file of this.ownNotes()) {
             const items = (app.metadataCache.getFileCache(file)?.listItems ?? []).filter((li) => li.id);
             if (!items.length || (this.ignored(file) && !this.inArchive(file.path))) continue;
             for (const li of items) {
@@ -600,13 +654,14 @@ export default class TaskIds {
         return out;
     }
 
-    // A new ID that no block in the vault has: one lookup per draw, and the first draw almost always
-    // does
+    // A new ID that no block in Plainday's notes has: one lookup per draw, and the first draw almost
+    // always does
     /** @this {Kept} @returns {string} */
     freshId() {
-        // Taken anywhere in the vault, in the system or not, so a note moved in later can't bring a
-        // second task with the same ID (OBS-208)
-        const taken = (/** @type {string} */ id) => app.vault.getMarkdownFiles().some((f) => this.lineIn(f, id));
+        // Taken in any of Plainday's notes, Archive included (OBS-344): every ID Plainday gives a task is
+        // written into a daily, weekly, monthly or yearly note, so they hold every one it made
+        const notes = this.ownNotes();
+        const taken = (/** @type {string} */ id) => notes.some((f) => this.lineIn(f, id));
         for (;;) {
             const id = TaskIds.newId(new Set(), this.random ?? Math.random);
             if (!taken(id)) return id;
@@ -802,7 +857,7 @@ export default class TaskIds {
         };
         /** @type {LinkBack[]} */
         const changes = [];
-        for (const file of app.vault.getMarkdownFiles()) {
+        for (const file of this.ownNotes()) {
             if (!reads(file)) continue;
             const lines = await textOf(file);
             const periodic = this.kindOf(file) !== "other";
@@ -891,7 +946,7 @@ export default class TaskIds {
         const again = await this.linkBackPass();
         // And a plain count, as the time report's guard counts: a line still ending in a 🗒️ or 🔗 link
         let old = 0;
-        for (const file of app.vault.getMarkdownFiles()) {
+        for (const file of this.ownNotes()) {
             if (!reads(file)) continue;
             for (const l of (await this.readNow(file)).split("\n")) if (tr.convertible(l) && TaskIds.oldMarks(l).length) old++;
         }

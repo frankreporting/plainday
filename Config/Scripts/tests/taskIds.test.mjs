@@ -211,14 +211,16 @@ test("allIds and freshId: every list item's ID; a new one no block has", () => {
     assert.deepEqual(plain([...t.allIds().keys()].sort()), ["ab3-x9", "k3x9m2", "plain1"]);
     let draws = 0;
     t.random = () => (draws++ < 6 ? 0 : 0.99);
-    assert.equal(t.freshId(), "999999", "aaaaaa is taken, even outside the system, so the next draw");
+    assert.equal(t.freshId(), "aaaaaa", "Taken.md is outside Plainday's folders, which hold every ID Plainday makes, so the first draw (OBS-344)");
 });
 
-test("freshId: an ID in a note in a folder named Config is taken too (OBS-295)", () => {
-    const t = standIn({ notes: { ...LOOK, "Config/Gear list.md": "- [ ] Pack the tent ^aaaaaa\n" } }).plainday.TaskIds;
-    let draws = 0;
-    t.random = () => (draws++ < 6 ? 0 : 0.99);
-    assert.equal(t.freshId(), "999999");
+test("freshId: an ID in any of Plainday's folders is taken, Archive and the invoice folder too; one in a folder elsewhere isn't (OBS-295, OBS-344)", () => {
+    for (const [path, taken] of [["Archive/Old/Old.md", true], ["Reference/Invoices/1001-ABC.md", true], ["Inbox/Gear list.md", true], ["Config/Gear list.md", false]]) {
+        const t = standIn({ notes: { ...LOOK, [path]: "- [ ] Pack the tent ^aaaaaa\n" } }).plainday.TaskIds;
+        let draws = 0;
+        t.random = () => (draws++ < 6 ? 0 : 0.99);
+        assert.equal(t.freshId(), taken ? "999999" : "aaaaaa", path);
+    }
 });
 
 test("kindOf: daily, weekly, monthly and yearly notes, and any other note", () => {

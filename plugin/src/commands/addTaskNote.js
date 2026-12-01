@@ -497,7 +497,7 @@ export default class AddTaskNote {
         const first = app.metadataCache.getFirstLinkpathDest(name, from);
         if (!first || !this.inArchive(first)) return first;
         const lower = name.toLowerCase();
-        return app.vault.getMarkdownFiles().find((f) => f.basename.toLowerCase() === lower && !this.inArchive(f)) ?? first;
+        return plainday.TaskIds.ownNotes().find((f) => f.basename.toLowerCase() === lower && !this.inArchive(f)) ?? first;
     }
 
     // A name for a fresh note that no other note has: `name (Project)`, or with a number after it. A name is
@@ -525,7 +525,7 @@ export default class AddTaskNote {
      * @returns {TFile | null}
      */
     freshNote(name, home) {
-        const inbox = `${this.stagingFolder()}/`, files = app.vault.getMarkdownFiles();
+        const inbox = `${this.stagingFolder()}/`, files = plainday.TaskIds.ownNotes();
         const made = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (?:\\((.+)\\)(?: \\d+)?|\\d+)$`, "i");
         const isHome = (/** @type {string} */ p) => files.some((f) => f.basename.toLowerCase() === p.toLowerCase() && this.isHomeNote(f));
         const found = files.filter((f) => {
@@ -838,7 +838,7 @@ export default class AddTaskNote {
      */
     pickHome(name, { exclude = () => false, placeholder = null } = {}) {
         const aliasOf = (/** @type {TFile} */ f) => /** @type {string[]} */ ([]).concat(/** @type {string | string[] | undefined} */ (app.metadataCache.getFileCache(f)?.frontmatter?.aliases) ?? [])[0] || f.basename;
-        const items = app.vault.getMarkdownFiles()
+        const items = plainday.TaskIds.ownNotes()
             .filter((f) => this.inProjects(f.parent) && this.isHome(f) && !exclude(f))
             .sort((a, b) => aliasOf(a).localeCompare(aliasOf(b)));
         return new Promise((resolve) => {

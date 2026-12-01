@@ -478,7 +478,7 @@ test("pickHome: MoveToProject can leave homes out of the menu and ask its own qu
         open() { shown = { placeholder: this.placeholder, items: this.getItems().map((f) => this.getItemText(f)) }; this.onClose(); }
     }
     const Cls = vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote",
-        withWindow(vm.createContext({ app, FuzzySuggestModal, setTimeout, plainday: withFolders({}) })));
+        withWindow(vm.createContext({ app, FuzzySuggestModal, setTimeout, plainday: { ...withFolders({}), TaskIds: { ownNotes: () => files } } })));
     const helper = new Cls();
     await helper.pickHome("Order toner");
     assert.deepEqual(Array.from(shown.items), ["A", "B", "C"], "in order of their names");

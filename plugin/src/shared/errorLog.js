@@ -38,7 +38,7 @@ export default class ErrorLog {
         "No rate_type", "Rate isn't a number", "Hourly with no rate", "Rate under a non-billable parent",
         "Area with a rate and no rate_type", "Earned date problem", "Projects inside each other",
         "Note's parent differs from its folder", "Project setting",
-        "Line and note name different projects", "Two project links on one line", "Line's note waits in the Inbox",
+        "Line and note name different projects", "Two project links on one line", "Line's note waits in the Inbox", "Project outside Plainday's folders",
         "Subtask in another project than its note", "Nested task's note in another project", "⭕ outside a periodic note",
         "Mark on a nested task", "Task lines disagree", "Task in two notes", "Two ⋯ notes on one task", "Two deadlines on one task",
         "Day link labeled with another day", "Link stopped working", "Calendar not synced", "Event skipped", "Held back changes", "Skipped lines",
@@ -56,6 +56,7 @@ export default class ErrorLog {
         notes: "Task in two notes", ownNotes: "Two ⋯ notes on one task",
         stray: "⭕ outside a periodic note", subtaskProject: "Subtask in another project than its note", deadline: "Two deadlines on one task",
         nestedNote: "Nested task's note in another project", dayLabel: "Day link labeled with another day",
+        outside: "Project outside Plainday's folders",
     };
     // A billed row's change (Billing.changes)
     static CHANGE = {
@@ -107,7 +108,7 @@ export default class ErrorLog {
         };
         for (const p of model.problems ?? []) {
             if (p.group) once(label(p), p.note ?? p.path, `group:${p.group}`);
-            else add(label(p) ?? "Bad formatting", p.note ?? p.path);
+            else add(label(p) ?? "Bad formatting", p.about ?? p.note ?? p.path);
         }
         const b = model.billing;
         const home = (/** @type {Invoice} */ invoice) => invoice.project ?? invoice.path;

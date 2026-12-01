@@ -2179,9 +2179,9 @@ test("OBS-41: refresh keeps the Schedule it started with, even when `plainday` l
     };
     const day = { path: "Planner/days/2026-09-01.md", basename: "2026-09-01" };
     const context = {
-        plainday: { Schedule: schedule },
+        plainday: { Schedule: schedule, TaskIds: { ownNotes: () => [day] } },
         app: {
-            vault: { getMarkdownFiles: () => [day], getFileByPath: () => null, cachedRead: async () => "- 9:00am - 9:30am" },
+            vault: { getFileByPath: () => null, cachedRead: async () => "- 9:00am - 9:30am" },
             metadataCache: {},
             workspace: { getLeavesOfType: () => [] },
             plugins: { plugins: {} },

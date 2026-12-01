@@ -26,7 +26,9 @@ function vault({ paths = [], daily = { folder: "", format: "YYYY-MM-DD" }, navig
     const folder = (path) => {
         if (folders.has(path)) return folders.get(path);
         const at = path.lastIndexOf("/");
-        const f = { path, name: path.slice(at + 1), children: [], parent: path === "/" ? null : folder(at < 0 ? "/" : path.slice(0, at)) };
+        const f = { path, name: path.slice(at + 1), parent: path === "/" ? null : folder(at < 0 ? "/" : path.slice(0, at)) };
+        // What's directly in it, as Obsidian lists a folder's children (TaskIds.ownNotes walks them, OBS-344)
+        Object.defineProperty(f, "children", { get: () => [...folders.values(), ...files.values()].filter((c) => c !== f && c.parent === f) });
         folders.set(path, f);
         return f;
     };
@@ -47,6 +49,7 @@ function vault({ paths = [], daily = { folder: "", format: "YYYY-MM-DD" }, navig
             getMarkdownFiles: () => [...files.values()],
             getFileByPath: (p) => files.get(p) ?? null,
             getFolderByPath: (p) => (p !== "/" && folders.has(p) ? folders.get(p) : null),
+            getRoot: () => folders.get("/"),
             getAbstractFileByPath: (p) => files.get(p) ?? (folders.has(p) ? folders.get(p) : null),
             async createFolder(p) {
                 const at = p.lastIndexOf("/");
@@ -77,7 +80,7 @@ function vault({ paths = [], daily = { folder: "", format: "YYYY-MM-DD" }, navig
         getFrontMatterInfo: (text) => ({ exists: false, frontmatter: "", from: 0, contentStart: 0, text }),
         parseYaml: () => ({}), stringifyYaml: () => "",
     });
-    for (const [key, file] of [["Settings", "settings"], ["Dates", "dates"], ["Schedule", "schedule"], ["Plan", "plan"], ["DatePrompt", "datePrompt"], ["JumpToDate", "jumpToDate"], ["TimeReport", "timeReport"], ["PeriodicNotes", "periodicNotes"]]) {
+    for (const [key, file] of [["Settings", "settings"], ["Dates", "dates"], ["Schedule", "schedule"], ["Plan", "plan"], ["DatePrompt", "datePrompt"], ["JumpToDate", "jumpToDate"], ["TimeReport", "timeReport"], ["PeriodicNotes", "periodicNotes"], ["TaskIds", "taskIds"], ["Billing", "billing"]]) {
         plainday[key] = new (loadClass(`${file}.js`, context))();
     }
     // The calendar the vault uses, chosen as you'd choose it (OBS-336: Plainday never picks one itself)

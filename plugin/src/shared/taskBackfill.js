@@ -91,7 +91,7 @@ export default class TaskBackfill {
         // as they are and are only listed (Brian, 2026-11-28)
         /** @type {ListedLine[]} */
         const breadcrumbs = [];
-        for (const file of app.vault.getMarkdownFiles()) {
+        for (const file of tasks.ownNotes()) {
             if (!tasks.inSystem(file)) continue;
             const { visible, hidden } = await change.shown(file, memo);
             const periodic = tasks.kindOf(file) !== "other";

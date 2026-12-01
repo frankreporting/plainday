@@ -597,7 +597,7 @@ export default class Invoice {
      */
     ready(tr, index) {
         const cache = app.metadataCache;
-        if ((cache.inProgressTaskCount ?? 0) > 0 || cache.initialized === false || !app.vault.getMarkdownFiles().some((f) => tr.counts(f.path, index))) {
+        if ((cache.inProgressTaskCount ?? 0) > 0 || cache.initialized === false || !index.paths().some((p) => tr.counts(p, index))) {
             new Notice("Invoice: Obsidian is still indexing the vault; try again in a moment");
             return false;
         }
@@ -1003,6 +1003,58 @@ export default class Invoice {
             parent = have ?? null;
             return have ? have.name : part;
         }).join("/");
+    }
+
+    // The invoice folder changed in Settings from `from` to `to` (OBS-344): Plainday reads only the folder
+    // the setting names, so it offers to move the invoices (notes tagged `invoice`) in the old one and its
+    // folders into the new one, where they keep their folders under it, with Obsidian's rename so links to
+    // them follow. Asks nothing when the old one holds none. One whose place in the new folder is taken
+    // stays, and a notice names it. Returns how many moved.
+    /**
+     * @param {string} from
+     * @param {string} to
+     * @returns {Promise<number>}
+     */
+    async offerMove(from, to) {
+        const was = from ? app.vault.getFolderByPath(this.realFolder(from)) : null;
+        if (!was || !to) return 0;
+        const tr = plainday.TimeReport;
+        /** @type {TFile[]} */
+        const found = [];
+        /** @typedef {{ path: string, children?: Node[], extension?: string }} Node */
+        const walk = (/** @type {Node} */ folder) => {
+            for (const c of folder.children ?? []) {
+                if (c.children) { walk(c); continue; }
+                const file = /** @type {TFile} */ (/** @type {unknown} */ (c));
+                const fm = c.extension === "md" ? app.metadataCache.getFileCache(file)?.frontmatter : null;
+                if (fm && tr.tagsOf({ frontmatter: fm }).includes("invoice")) found.push(file);
+            }
+        };
+        walk(/** @type {Node} */ (/** @type {unknown} */ (was)));
+        if (!found.length) return 0;
+        const one = found.length === 1;
+        const pick = await this.choose("Move your invoices?", [
+            `${was.path} holds ${one ? "1 invoice" : `${found.length} invoices`}. Move ${one ? "it" : "them"} into ${to}? An invoice left there stops counting, so its time could be billed again.`,
+        ], [["leave", "Leave them"], ["move", "Move", true]]);
+        if (pick !== "move") return 0;
+        const into = this.realFolder(to);
+        /** @type {string[]} */
+        const stayed = [];
+        let moved = 0;
+        for (const file of found) {
+            const path = `${into}/${file.path.slice(was.path.length + 1)}`;
+            if (app.vault.getAbstractFileByPath(path)) { stayed.push(file.basename); continue; }
+            try {
+                await this.makeFolders(path.slice(0, path.lastIndexOf("/")));
+                await app.fileManager.renameFile(file, path);
+                moved++;
+            } catch (e) {
+                console.error(`Invoice: couldn't move ${file.path}`, e);
+                stayed.push(file.basename);
+            }
+        }
+        if (stayed.length) new Notice(`${stayed.join(", ")} stayed in ${was.path}: ${into} already has ${stayed.length === 1 ? "a note of that name" : "notes of those names"}, or the move failed. Move ${stayed.length === 1 ? "it" : "them"} yourself.`, 0);
+        return moved;
     }
 
     // Makes the folders `path` needs, one at a time

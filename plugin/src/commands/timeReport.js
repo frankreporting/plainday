@@ -35,7 +35,7 @@ import { app, plainday } from "../host.js";
  *   exists(path: string): boolean, isProject(path: string): boolean, isArea(path: string): boolean,
  *   isInvoice(path: string): boolean, isTimesheet(path: string): boolean, isTaskNote(path: string): boolean,
  *   isLog(path: string): boolean, kind(path: string): string, inSystem(path: string): boolean,
- *   inInbox(path: string): boolean, paths(): string[], parentLink(path: string): string | null,
+ *   inInbox(path: string): boolean, outside(path: string): boolean, paths(): string[], parentLink(path: string): string | null,
  *   props?(path: string): Record<string, unknown>, linkDest(linktext: string, fromPath: string): string | null,
  * }} ReportIndex
  *
@@ -53,6 +53,9 @@ import { app, plainday } from "../host.js";
  * day line in another project than its note (subtaskProjectProblems).
  * @typedef {{ path: string, line: number, text: string, link: "due" | "forward" | "sent", shows: string, date: string }} DayLabel
  * @typedef {{ path: string, line: number, text: string, marks: string[], named: string[] }} StrayMark
+ * A ⭕ or 🗃️ linking a project or area outside Plainday's folders (outsideProblems, OBS-344): its mark, the
+ * note it links, and whether the line's time counts toward nothing else.
+ * @typedef {{ path: string, line: number, text: string, mark: string, target: string, unassigned: boolean }} OutsideMark
  * @typedef {{ path: string, line: number, text: string, note: string, log: boolean, noteProject: string | null, lineProject: string | null, disputed: boolean }} SubtaskProject
  * A nested task whose own note is filed in another project than its task (nestedNoteProblems).
  * @typedef {{ path: string, line: number, text: string, note: string, taskProject: string, noteProject: string | null }} NestedNote
@@ -101,7 +104,7 @@ import { app, plainday } from "../host.js";
  * @typedef {{
  *   date: string, line: number, kind: string, message: string, text: string, path?: string, note?: string, unit?: Unit,
  *   projects?: (string | null)[], context?: Context[], top?: number | null, start?: number | null, rule?: string,
- *   group?: string, lead?: string, title?: string, other?: { path: string, line: number },
+ *   group?: string, lead?: string, title?: string, other?: { path: string, line: number }, about?: string,
  * }} Problem
  *
  * A Problem on a project's own note: a setting, a loop of parents, an invoice, or a line that
@@ -882,8 +885,12 @@ export default class TimeReport {
     // isProject(path), isArea(path), isInvoice(path), isTimesheet(path), isTaskNote(path) (tagged #task),
     // isLog(path) (tagged #log, or in a `›logs` folder), parentLink(path) → "[[link]]" | null, exists(path),
     // kind(path) ("day", "week", "month", "year" or "other": Schedule's test, kept for the run),
-    // inSystem(path) (rule 12, OBS-208), inInbox(path), paths() (every note), props(path) (its frontmatter) }.
+    // inSystem(path) (rule 12, OBS-208), inInbox(path), outside(path) (a note tagged #project or #area
+    // outside Plainday's folders), paths() (Plainday's notes), props(path) (its frontmatter) }.
     // makeIndex builds one from plain data (tests); appIndex from Obsidian's metadata cache.
+    //
+    // A project, area, invoice or timesheet counts only in Plainday's folders (OBS-344, TaskIds.ownNotes):
+    // one tagged so anywhere else is a plain note, and a ⭕ or 🗃️ linking it says why (outsideProblems).
     //
     // Time counts toward a project or an area (OBS-51). An area (#area) takes time linked to it, or to
     // a note filed straight under it, as its own row, but it's never a parent: projects inside it
@@ -1419,6 +1426,49 @@ export default class TimeReport {
         return out;
     }
 
+    // Every ⭕ or 🗃️ on a line the report reads a project from (resolve: a top-level task or event line in a
+    // daily, weekly, monthly or yearly note) that links a note tagged #project or #area outside Plainday's
+    // folders, which doesn't count (OBS-344), one per note it links. Line counted from 0.
+    /**
+     * @param {ReadNote[]} notes
+     * @param {ReportIndex} index
+     * @returns {OutsideMark[]}
+     */
+    outsideProblems(notes, index) {
+        /** @type {OutsideMark[]} */
+        const out = [];
+        for (const note of notes) {
+            if (index.kind(note.path) === "other" || !/⭕|🗃/u.test(note.text)) continue;
+            this.shown(note).forEach((text, i) => {
+                if (!/⭕|🗃/u.test(text) || this.indentWidth(text) > 0) return;
+                const read = this.classify(text);
+                if (read.kind !== "event" && !read.box) return;
+                const links = this.lineLinks(read.body);
+                const seen = new Set();
+                const unassigned = !this.named(links, note.path, index).length;
+                for (const m of links.marks) {
+                    const target = this.isDateLink(m.target) ? null : index.linkDest(m.target, note.path);
+                    if (!target || seen.has(target) || !index.outside(target)) continue;
+                    seen.add(target);
+                    out.push({ path: note.path, line: i, text: text.trim(), mark: /^\s*🗃/u.test(m.alias) ? "🗃️" : "⭕", target, unassigned });
+                }
+            });
+        }
+        return out;
+    }
+
+    // What a Problem says about a ⭕ or 🗃️ linking a project or area outside Plainday's folders (outsideProblems)
+    /**
+     * @param {OutsideMark} l
+     * @returns {string}
+     */
+    outsideText(l) {
+        const { projects, archive } = this.systemFolders();
+        const what = l.mark === "🗃️" ? "area" : "project";
+        const time = l.unassigned ? "so its time is Unassigned" : "so none of its time counts toward it";
+        return `has a ${l.mark} linking ${this.basename(l.target)}, which is outside ${projects} and ${archive}, ${time}: move the ${what} back into ${projects}`;
+    }
+
     // What a Problem says about a ⭕ outside the periodic notes (strayMarkProblems), in a note filed in `project`
     // (null for none). Take it off, or, when it names another project, move the task there (Brian, OBS-233's test
     // round). A note in no project is filed with MoveToProject, unless it's in Archive, where no command works.
@@ -1818,13 +1868,14 @@ export default class TimeReport {
     // system, and the Inbox is the folder Settings → Plainday → Folders names (OBS-283).
     /**
      * @param {IndexNote[]} notes
-     * @param {{ kind?: (path: string) => string, inSystem?: (path: string) => boolean, inInbox?: (path: string) => boolean }} [options]
+     * @param {{ kind?: (path: string) => string, inSystem?: (path: string) => boolean, inInbox?: (path: string) => boolean, own?: (path: string) => boolean }} [options]
      * @returns {ReportIndex}
      */
     makeIndex(notes, {
         kind = (path) => TimeReport.PLANNER_KIND[/** @type {"days" | "weeks" | "months" | "years"} */ (path.match(/(?:^|\/)Planner\/(days|weeks|months|years)\/[^/]+$/)?.[1])] ?? "other",
         inSystem = () => true,
         inInbox = (path) => this.inFolder(path, this.systemFolders().inbox),
+        own = () => true,
     } = {}) {
         const byPath = /** @type {Map<string, IndexNote>} */ (new Map(notes.map((n) => [n.path, n])));
         const byLower = /** @type {Map<string, string>} */ (new Map());
@@ -1836,16 +1887,17 @@ export default class TimeReport {
         const tagged = (path, tag) => /** @type {unknown[]} */ ([]).concat(byPath.get(path)?.tags ?? []).some((t) => String(t).replace(/^#/, "").toLowerCase() === tag);
         return {
             exists: (path) => byPath.has(path),
-            isProject: (path) => tagged(path, "project"),
-            isArea: (path) => tagged(path, "area"),
-            isInvoice: (path) => tagged(path, "invoice"),
-            isTimesheet: (path) => tagged(path, "timesheet"),
+            isProject: (path) => tagged(path, "project") && own(path),
+            isArea: (path) => tagged(path, "area") && own(path),
+            isInvoice: (path) => tagged(path, "invoice") && own(path),
+            isTimesheet: (path) => tagged(path, "timesheet") && own(path),
             isTaskNote: (path) => tagged(path, "task"),
             isLog: (path) => this.inLogsFolder(path) || tagged(path, "log"),
             kind,
             inSystem,
             inInbox,
-            paths: () => notes.map((n) => n.path),
+            outside: (path) => (tagged(path, "project") || tagged(path, "area")) && !own(path),
+            paths: () => notes.map((n) => n.path).filter(own),
             parentLink: (path) => {
                 const n = byPath.get(path);
                 return n ? this.firstLink(n.parent) ?? this.firstLink(n.area) : null;
@@ -4690,6 +4742,7 @@ export default class TimeReport {
         // part-way through, so the whole run uses the same ones (OBS-41), and the reader of periodic note
         // names the same way (OBS-297)
         this.schedule = plainday.Schedule;
+        this.tasks = plainday.TaskIds;
         this.runRead = null;
         this.runRead = this.reader();
         // and the day notes' names it links, the other way round (OBS-298)
@@ -4710,7 +4763,7 @@ export default class TimeReport {
             const index = this.appIndex();
             // No project or area notes at all means the metadata cache isn't ready; writing now would
             // put every entry under Unassigned
-            if (!app.vault.getMarkdownFiles().some((f) => this.counts(f.path, index))) {
+            if (!index.paths().some((p) => this.counts(p, index))) {
                 console.warn("TimeReport: no project notes found (vault still indexing?); nothing written");
                 if (!quiet) new Notice("Time report: no project notes found yet; try again in a moment");
                 return;
@@ -4816,7 +4869,7 @@ export default class TimeReport {
                 if (to && tasks.kindOf(to) !== "other") await add(to);
             }
         }
-        for (const file of app.vault.getMarkdownFiles()) {
+        for (const file of tasks.ownNotes()) {
             if (app.metadataCache.getFileCache(file)?.links?.some((l) => /^\s*(?:⭕|🗃|🚩|⋯|↗)/u.test(l.displayText ?? ""))) await add(file);
         }
         // The notes the cache may be a moment behind on: one a command just wrote, or one open in an editor
@@ -4866,12 +4919,13 @@ export default class TimeReport {
         // report says once (problemLines). The report's own checks (`own`, OBS-233) keep to the periods of
         // the line: one in a week's, month's or year's note is that period's, linking the note, and one in
         // any other note is its project's alone, not every period's with time on the project
-        /** @type {(l: { path: string, line: number, text: string }, fields: { kind: string, rule?: string, message: string, group?: string, own?: boolean, lead?: string, title?: string }, projects: string[]) => void} */
+        /** @type {(l: { path: string, line: number, text: string }, fields: { kind: string, rule?: string, message: string, group?: string, own?: boolean, lead?: string, title?: string, about?: string }, projects: string[]) => void} */
         const place = (l, fields, projects) => {
             const note = byPath.get(l.path);
-            const { kind, rule, message, group, own = false, lead, title } = fields;
-            // `lead` opens the report's line, and `title` is quoted in place of the whole line (check 3)
-            const shared = { line: l.line + 1, path: l.path, kind, ...(rule ? { rule } : {}), ...(group ? { group } : {}), ...(lead ? { lead, title } : {}) };
+            const { kind, rule, message, group, own = false, lead, title, about } = fields;
+            // `lead` opens the report's line, and `title` is quoted in place of the whole line (check 3);
+            // `about` is the note the error log links instead of the line's
+            const shared = { line: l.line + 1, path: l.path, kind, ...(rule ? { rule } : {}), ...(group ? { group } : {}), ...(lead ? { lead, title } : {}), ...(about ? { about } : {}) };
             if (note.kind === "day") {
                 model.problems.push({ date: note.date ?? this.dailyDate(l.path), ...shared, message, text: l.text, projects });
             } else if (own && note.kind !== "other") {
@@ -4903,6 +4957,12 @@ export default class TimeReport {
         for (const l of this.strayMarkProblems(notes, index)) {
             const project = this.projectOfNote(l.path, index);
             place(l, { kind: "task", rule: "stray", message: this.strayMarkText(l, project, index), own: true }, project ? [project] : []);
+        }
+        // Moving the project back fixes every line, so the error log links the project (OBS-344)
+        for (const l of this.outsideProblems(notes, index)) {
+            const note = byPath.get(l.path);
+            const project = this.lineProject(note, l.line, this.shown(note), index, false);
+            place(l, { kind: "task", rule: "outside", message: this.outsideText(l), own: true, about: l.target }, project ? [project] : []);
         }
         for (const l of this.dayLabelProblems(notes, T)) {
             const note = byPath.get(l.path);
@@ -5050,9 +5110,10 @@ export default class TimeReport {
         }
     }
 
-    // Every invoice note, anywhere in the vault, Archive included: an archived project's invoices
+    // Every invoice note in Plainday's folders (OBS-344), Archive included: an archived project's invoices
     // still say what's been billed. An invoice is tagged `invoice` in its frontmatter, as the Invoice
-    // command writes it; an inline #invoice (a daily note mentioning one) doesn't make a note one.
+    // command writes it; an inline #invoice (a daily note mentioning one) doesn't make a note one. One
+    // anywhere else isn't read, so its entries read as unbilled.
     // [{ path, props, text }]
     /**
      * @param {Billing} [billing]
@@ -5065,7 +5126,7 @@ export default class TimeReport {
         const folder = this.invoiceFolder(billing);
         /** @type {InvoiceNote[]} */
         const out = [];
-        for (const f of app.vault.getMarkdownFiles()) {
+        for (const f of this.ownNotes()) {
             const cache = app.metadataCache.getFileCache(f);
             const tagged = !!cache?.frontmatter && this.tagsOf({ frontmatter: cache.frontmatter }).includes("invoice");
             if (!tagged && !billing.inInvoiceFolder(f.path, folder)) continue;
@@ -5199,7 +5260,7 @@ export default class TimeReport {
         for (const unit of /** @type {const} */ (["week", "month", "year"])) {
             const keys = new Set(wanted[unit]), place = places[unit];
             // A note counts where its own name puts it (OBS-310); a note outside the folder isn't read
-            for (const f of app.vault.getMarkdownFiles()) {
+            for (const f of this.ownNotes()) {
                 const parent = !f.parent || f.parent.path === "/" ? "" : f.parent.path;
                 const near = place.dateFolders ? !place.folder || parent.startsWith(`${place.folder}/`) : parent === place.folder;
                 if (near && this.periodPath(places, unit, f.basename) === f.path && this.hasBlock(await this.textOf(f))) keys.add(f.basename);
@@ -5272,6 +5333,13 @@ export default class TimeReport {
         // note that couldn't be told would otherwise fail the run, and read as "other" its time is lost
         const schedule = this.schedule ?? plainday.Schedule, tasks = plainday.TaskIds;
         const rules = plainday.DatePrompt?.weekRules?.(), places = schedule ? this.periodPlaces() : undefined;
+        // Plainday's notes (TaskIds.ownNotes), walked once, when first asked, for this index's life; without
+        // TaskIds every note counts, as inSystem has it
+        /** @type {Set<string> | null} */
+        let ownPaths = null;
+        const billing = plainday.Billing;
+        const ownNotes = () => tasks.ownNotes({ schedule, billing, places, rules });
+        const own = (/** @type {string} */ path) => !tasks || (ownPaths ??= new Set(ownNotes().map((f) => f.path))).has(path);
         /** @type {Map<string, string>} */
         const kinds = new Map();
         const kind = (/** @type {string} */ path) => {
@@ -5283,22 +5351,30 @@ export default class TimeReport {
         };
         return {
             exists: (path) => !!app.vault.getFileByPath(path),
-            // Exact #project or #area, in frontmatter or inline (same rule as pickParent and SyncArea)
-            isProject: (path) => tagged(path, "project"),
-            isArea: (path) => tagged(path, "area"),
-            isInvoice: (path) => tagged(path, "invoice"),
-            isTimesheet: (path) => tagged(path, "timesheet"),
+            // Exact #project or #area, in frontmatter or inline (same rule as pickParent and SyncArea), in
+            // Plainday's folders (OBS-344)
+            isProject: (path) => tagged(path, "project") && own(path),
+            isArea: (path) => tagged(path, "area") && own(path),
+            isInvoice: (path) => tagged(path, "invoice") && own(path),
+            isTimesheet: (path) => tagged(path, "timesheet") && own(path),
             isTaskNote: (path) => tagged(path, "task"),
             isLog: (path) => this.inLogsFolder(path) || tagged(path, "log"),
             kind,
             // TaskIds.inSystem's test, through the `kind` above, so it uses the Schedule this run began with
             inSystem: (path) => !tasks || kind(path) !== "other" || tasks.inWorkFolders(path),
             inInbox: (path) => !!tasks && this.inFolder(path, this.systemFolders().inbox),
-            paths: () => app.vault.getMarkdownFiles().map((f) => f.path),
+            outside: (path) => (tagged(path, "project") || tagged(path, "area")) && !own(path),
+            paths: () => (tasks ? ownNotes().map((f) => f.path) : []),
             parentLink: (path) => this.parentValue(cacheOf(path)?.frontmatter ?? {}),
             props: (path) => cacheOf(path)?.frontmatter ?? {},
             linkDest: (linktext, fromPath) => app.metadataCache.getFirstLinkpathDest(linktext, fromPath)?.path ?? null,
         };
+    }
+
+    // Plainday's notes, the only ones the report reads (TaskIds.ownNotes, OBS-344)
+    /** @returns {TFile[]} */
+    ownNotes() {
+        return (this.tasks ?? plainday.TaskIds)?.ownNotes({ schedule: this.schedule ?? plainday.Schedule }) ?? [];
     }
 
     // An open note's editor can be ahead of the file on disk (Obsidian saves a moment after typing)
@@ -5344,7 +5420,7 @@ export default class TimeReport {
      */
     async oldMarksLeft(schedule = plainday.Schedule) {
         let n = 0;
-        for (const f of app.vault.getMarkdownFiles()) {
+        for (const f of this.ownNotes()) {
             if (!schedule.isDailyNote(f)) continue;
             const text = await this.textOf(f);
             if (/🗒|🔗/u.test(text)) n += this.oldMarkLines([{ text }]);
@@ -5375,7 +5451,7 @@ export default class TimeReport {
         const { format } = schedule.dailyOpts();
         /** @type {DayNote[]} */
         const notes = [];
-        for (const f of app.vault.getMarkdownFiles()) {
+        for (const f of this.ownNotes()) {
             if (!schedule.isDailyNote(f)) continue;
             const text = await this.textOf(f);
             if (!/\d[:.]\d\d|\d\s*[ap]\.?m/i.test(text)) continue;
@@ -5422,7 +5498,7 @@ export default class TimeReport {
      */
     async writeProjectNotes(model, index, stamp, link, linkTarget) {
         const targets = this.projectTargets(model);
-        for (const f of app.vault.getMarkdownFiles()) {
+        for (const f of this.ownNotes()) {
             if (!targets.has(f.path) && this.counts(f.path, index) && this.hasBlock(await this.textOf(f))) targets.add(f.path);
         }
         let updated = 0;
@@ -5450,8 +5526,8 @@ export default class TimeReport {
         return { updated, broken, created };
     }
 
-    // Every timesheet note (tagged `timesheet`), by the project its `parent` links: Map(project → path).
-    // Found this way, a timesheet stays its project's when either is renamed.
+    // Every timesheet note (tagged `timesheet`) in Plainday's folders, by the project its `parent` links:
+    // Map(project → path). Found this way, a timesheet stays its project's when either is renamed.
     /**
      * @param {ReportIndex} index
      * @returns {Map<string, string>}
@@ -5459,7 +5535,7 @@ export default class TimeReport {
     timesheetNotes(index) {
         /** @type {Map<string, string>} */
         const out = new Map();
-        for (const f of app.vault.getMarkdownFiles()) {
+        for (const f of this.ownNotes()) {
             const fm = app.metadataCache.getFileCache(f)?.frontmatter;
             if (!fm || !this.tagsOf({ frontmatter: fm }).includes("timesheet")) continue;
             const target = String(index.parentLink(f.path) ?? "").match(/\[\[([^\]|#]+)/)?.[1]?.trim();
