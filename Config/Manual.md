@@ -641,7 +641,7 @@ A task sent out of a note has two lines: its source line, `[>]` in the note it w
 - **Where it changes only the line:** a line with no task ID (a `[>]` line from before task IDs, a calendar event), a nested line that isn't a subtask's line on a day (see *Schedule a nested task*), a box in a callout, a line outside the Planner, `Projects` and the `Inbox`, a task with no open or done line left (its open line deleted by hand), a `[>]` line of a task already finished elsewhere (an earlier day's, or its source line) set to `[x]` or `[-]`, and Obsidian's *Cycle bullet/checkbox* command. A box in a note embedded in another (`![[…]]`) changes only its line, in either view. In a hover preview or a canvas card, a click changes only its line until you click into it to edit; once you do, a click on a `[>]` box asks as in a tab, but other ticks there may still change only their line, since *CheckOff* reads the note as its tabs show it. The report lists a task left done on one line and open on another.
 - **Reading view works the same.** In reading view (⌘E, or the book icon at the top right of a pane), a click on a box, or a tap on the phone, checks off, cancels or unticks both lines, and a click on a `[>]` box asks, with the box held at `[>]`. *CheckOff* stops the click before Obsidian sees it and writes the box itself, so the box changes a moment after the click. A second click before the box has changed does nothing more. A line that changed just before the click (a change from Sync, say) gets nothing written, and a notice says so. The lines above that change only the line do so here too, and so does a box a plugin draws in a code block, such as a query's results.
 - **A long press** opens Task Status's menu and gets no question: *CheckOff* leaves a click alone while a dialog is open. What you pick in the menu counts like any other change to the box, in either view. In reading view the menu writes the note itself, so picking *to-do* or *incomplete* on a `[>]` box shows that mark for a moment, then `[>]` again, and the question opens.
-- **Only your own edits count:** a click, a key, Task Status's menu, typing or ⌘Z, in the editor, and a click or Task Status's menu in a tab's reading view. A change that arrives through Obsidian Sync, from disk, from the system's own scripts, or in a second pane on the same note isn't acted on, so a tick is acted on once, on the device and in the pane where you made it. The one exception: Task Status's menu in reading view writes the note itself, so a change of boxes alone that reaches that note while the menu is open, or in the two seconds after it closes (from Sync, a save from another pane on the same note, or the system's own write), is taken for the menu's, and what you pick then changes only its line. On a device where *CheckOff* doesn't run, a tick is just a tick, and it isn't acted on when it syncs to one where it does: the report lists the task, and a tick there puts it right.
+- **Only your own edits count:** a click, a key, Task Status's menu, the *Task menu*'s *Complete* and *Cancel*, typing or ⌘Z, in the editor, and a click or Task Status's menu in a tab's reading view. A change that arrives through Obsidian Sync, from disk, from the system's own scripts, or in a second pane on the same note isn't acted on, so a tick is acted on once, on the device and in the pane where you made it. The one exception: Task Status's menu in reading view writes the note itself, so a change of boxes alone that reaches that note while the menu is open, or in the two seconds after it closes (from Sync, a save from another pane on the same note, or the system's own write), is taken for the menu's, and what you pick then changes only its line. On a device where *CheckOff* doesn't run, a tick is just a tick, and it isn't acted on when it syncs to one where it does: the report lists the task, and a tick there puts it right.
 - **⌘Z** is an edit like any other, in the note you press it in: when it turns a done box open again, the task's other line follows. ⌘Z and ⇧⌘Z on a `[>]` box never ask, so the undo history can't get stuck there. *CheckOff*'s own change in a note is a step of its own there, so ⌘Z right after a tick or Mark done takes that step back first (the source's forward date, or its box), not your tick, and ⌘Z in the other note can undo *CheckOff*'s write there. Either leaves the task's lines disagreeing, and the report lists it. Undoing in both notes at once isn't there yet.
 - **Writes check first:** each line is written only while it's as it was read, and a line that changed while the question was open gets nothing written. Reopen today moves the line as *Schedule* does, writing its new place first and taking it out of its old one last, so a failure part-way leaves a disagreement the report lists, never a lost line.
 
@@ -720,7 +720,7 @@ who:
 - **Previous and next daily note:** Daily notes' commands, or Notebook Navigator's calendar.
 - ***Plan*** ("Plainday: Plan"): opens the next 2–5 days side by side (as tabs on a phone), starting from the day you're on, or from today.
 - ***Jump to date*** ("Plainday: Jump to date"): type a date in words and open its daily note, or its weekly or monthly note for `next week` or `last month`.
-- ***Task menu*** ("Plainday: Task menu"): from any line of a task, a list of its note, parent, project and area, due date and links, and the days it was worked on; pick one to open it at the task's line (see *Task menu*).
+- ***Task menu*** ("Plainday: Task menu"): from any line of a task, a list of its note, parent, project and area, due date and links, and the days it was worked on, and of the commands that act on the line; pick a link to open it at the task's line, or an action to run it: *Schedule*, *Due date*, *Add note*, *Add project link*, the timer, *Complete* or *Cancel* (see *Task menu*).
 - **On a list line:** in Live Preview the cursor rests after the bullet, number or checkbox, never in front of them, so a checkbox stays drawn. ⌘←, Home and a click land at the start of the text, and ← from there goes to the very end of the line above, folded or not. → from the very end of a folded line goes straight to the line below it. Shift-arrows can still select the bullet or checkbox, and Source mode stays raw. End and ⌘→ stop at the end of the text first (see *Links at the end of a line*). The *ListCursor* startup script does this (*Settings → Plainday → Editor* turns it off); the idea comes from the *Stick the cursor to the content* setting in [Outliner](https://github.com/vslinko/obsidian-outliner).
 
 ### Calendar sync
@@ -1082,25 +1082,44 @@ Asks for a date (see *Typing a date*) and opens its note in the pane you're in; 
 
 ### Task menu (`⌘Y`)
 
-Lists everything the task on the cursor's line connects to, and opens the one you pick: Enter in the pane you're in, `⌘↵` in a split to the right. Typing narrows the list, by name or by kind. Plainday sets no hotkeys: give it `⌘Y` in *Settings → Hotkeys*, and *Open today's daily note* another key, such as `⇧⌘Y`, if it had that one.
+Lists everything the task on the cursor's line connects to, and what you can do to it, under three headings: *Links*, *Actions* and *Days worked*. Enter opens the link you pick in the pane you're in, or runs the action; `⌘↵` opens a link in a split to the right. Typing narrows the list, by name or by kind. Plainday sets no hotkeys: give it `⌘Y` in *Settings → Hotkeys*, and *Open today's daily note* another key, such as `⇧⌘Y`, if it had that one.
 
-On the open line of a task sent from a log to 9/19, given a due date, worked on there and sent on to 9/21:
+On the open line of a task sent from a log to 9/19, given a due date, worked on there and sent on to 9/21, with the hotkeys suggested in the README:
 
 ```
+Links
 ↗ 2026-09-18 Printer call        parent
 ⭕ Pinecrest Library Brochure     project
 🗃️ Freelance                      area
 🚩 Fri 9/25                       due
-Rafe Oakes                       link
-Sat 9/19                         worked
+🔗 Rafe Oakes                     link
+Actions
+⚡ Schedule                       ⌘ S
+⚡ Due date                     ⇧ ⌘ D
+⚡ Add note
+⚡ Add project link             ⌥ ⌘ P
+⚡ Complete
+⚡ Cancel
+Days worked
+🗓️ Sat 9/19                       worked
 ```
 
-- **The order:** where the task is scheduled (the day, week, month or year with its open line; once it's done, the day it was done), then upward from the task: its note (⋯), its parent (the note it was sent from), its project or area and the project's area; then its due date's day, the links in its text, then the days it was worked on (*worked*), newest first and always last. These are read from every line of the task, so the line it was sent from, which has no ⭕, still lists the project. On 9/19's `[>]` line, *Mon 9/21* (scheduled) comes first; on the log's line too, with *Sat 9/19* still last.
+- **The order:** where the task is scheduled (the day, week, month or year with its open line; once it's done, the day it was done), then upward from the task: its note (⋯), its parent (the note it was sent from), its project or area and the project's area; then its due date's day and the links in its text. The actions come next, and the days it was worked on (*worked*) last, newest first. The links are read from every line of the task, so the line it was sent from, which has no ⭕, still lists the project. On 9/19's `[>]` line, *Mon 9/21* (scheduled) comes first; on the log's line too, with *Sat 9/19* still last.
+- **Marks:** each entry starts with its line's own mark where it has one (↗ ⭕ 🗃️ 🚩 ⋯); otherwise 🗓️ for a day, week, month or year, and 🔗 for any other note. Every action has ⚡.
+- **The actions** work on the line their hotkeys would: the task line the cursor is on, or the nearest one above a plain bullet or time entry. Only those that work there are listed, in this order:
+	- *Schedule* and *Due date:* a task line. An event moves in your calendar and has no deadline.
+	- *Add note:* a task line or an event, but not an event the calendar moved to another day.
+	- *Add project link:* a task line or an event, in a day, week, month or year note. Elsewhere, *Move to project* does it.
+	- *Start timer* or *Stop timer:* where `⌘T` would start or stop a timer from that line: in today's daily note, or a timer still running on any day.
+	- *Complete* and *Cancel:* a task line not already done, or canceled. They set the box to `[x]` or `[-]`, as a click on it does, so the task's other lines follow (see *Checking off a task*). Reopening stays a click on the box.
+	- A task nested under an event is a task line. A note outside Plainday's folders gets no actions.
+- **Running an action** runs its command as its hotkey does, on the same line: the same questions, date box and notices, and the cursor where it was. An action shows its hotkey on the right, as the command palette does, once you've given it one. Obsidian hides hotkeys on a phone.
+- **The headings** show while nothing is typed. Typing ranks every entry by how well it matches, so the groups break up and the headings go. ↑ and ↓ skip them, and `⌘↓` and `⌘↑` jump to the first entry of the next or the previous group; while you type, to the bottom and the top of the list.
 - **A task's lines** are those ending in its ID (see *Links at the end of a line*). A line with no ID lists its own links, so older lines that share only a ⋯ don't list each other.
 - **Under a task** (a nested task, a plain bullet, a time entry), the line's own links come first, then those of the tasks it's nested under, then the list of the task at the top. A nested task *Schedule* sent on its own lists the day it's scheduled for first. An event lists its own links: its log, its ⭕ and the links in its text.
-- **Left out:** the note you're in, and a link to a note that doesn't exist, except a due date's day: that one is made after asking, as *Jump to date* makes a day. With nothing left, it says *Nothing to jump to from this line*.
+- **Left out:** the note you're in, and a link to a note that doesn't exist, except a due date's day: that one is made after asking, as *Jump to date* makes a day. With no links and no actions, it says *Nothing to open or run from this line*.
 - **Opening:** a note holding one of the task's lines opens through that line's block link, as a click on one does, so the line is highlighted, and the cursor goes to the start of its text, unfolded if a fold hid it. Any other note opens as a click on its link would.
-- It writes nothing. Reading view has no cursor, so it asks for editing view.
+- Opening a link writes nothing. Reading view has no cursor, so it asks for editing view.
 
 ### New project
 
