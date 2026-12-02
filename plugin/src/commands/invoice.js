@@ -1046,11 +1046,6 @@ export default class Invoice {
             if (billed.need === "note") { if (!(await this.makeMissing(billed, tr))) return null; continue; }
             // Only a note can be a client: a link to a file of another kind (a PDF) is never written to
             if (!billed.path.endsWith(".md")) { new Notice(`${billed.path} isn't a note, so Invoice can't bill it. Link a client's note in the project's client or bill_to.`, 0); return null; }
-            // A project or an area isn't moved out of Projects: it would stop counting, and its time with it
-            if (billed.outside && (index.isProject(billed.path) || index.isArea(billed.path))) {
-                new Notice(`${billed.name} is ${index.isArea(billed.path) ? "an area" : "a project"}, so Invoice can't bill it. Link a client's note in the project's client or bill_to, or make one with New client.`, 0);
-                return null;
-            }
             const file = app.vault.getFileByPath(billed.path);
             if (billed.outside) { if (!(await this.moveIn(file))) return null; tagged = true; moved = true; continue; }
             if (!tagged && !plainday.ProjectNotes.isClient(file)) { if (!(await this.tagClient(file))) return null; tagged = true; continue; }

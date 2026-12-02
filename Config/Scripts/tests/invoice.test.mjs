@@ -863,13 +863,7 @@ test("whoBills: a move that rewrites a link written as a path waits for the meta
     assert.deepEqual(v.asked.map((a) => a[0]), ["Move to a client folder?"], "no New client box");
 });
 
-test("whoBills: a billed project or area note, or a file that isn't a note, is never moved or tagged (OBS-369)", async () => {
-    const AREA = "Projects/Gull Press/Gull Press.md";
-    const v = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Gull Press]]" } }, { path: AREA, props: { tags: ["area"] } }]);
-    v.answers.choose = () => "move";
-    assert.equal(await v.invoice.whoBills(SOLO, tr, v.index), null);
-    assert.deepEqual([v.asked, v.has(AREA), v.props(AREA).tags], [[], true, ["area"]]);
-    assert.deepEqual(v.notices, ["Gull Press is an area, so Invoice can't bill it. Link a client's note in the project's client or bill_to, or make one with New client."]);
+test("whoBills: a billed file that isn't a note is never moved or tagged (OBS-369)", async () => {
     const w = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Brief.pdf]]" } }, { path: "Reference/Entities/Brief.pdf", props: {} }]);
     w.answers.choose = () => "tag";
     assert.equal(await w.invoice.whoBills(SOLO, tr, w.index), null);
