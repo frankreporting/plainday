@@ -1034,15 +1034,25 @@ export default class Invoice {
      * @returns {Promise<BillTo | null>}
      */
     async whoBills(project, tr, index, { ask = true } = {}) {
-        let tagged = false;
+        let tagged = false, moved = false;
         // Each round settles one thing and reads again: a client picked or made, then moved, then tagged
         for (let round = 0; round < 5; round++) {
             const billed = this.readBillTo(project, tr, index);
+            // A move rewrites a link written as a path (Absolute or Relative links) in the note that holds it, which the
+            // metadata cache reads a moment later: until it has, the old link finds nothing, so wait for it once
+            if (billed.need === "note" && moved) { moved = false; await this.nextChange(app.vault.getFileByPath(billed.on)); continue; }
             if (billed.need && !ask) { new Notice(billed.error); return null; }
             if (billed.need === "client") { if (!(await this.pickClient(project, tr))) return null; continue; }
             if (billed.need === "note") { if (!(await this.makeMissing(billed, tr))) return null; continue; }
+            // Only a note can be a client: a link to a file of another kind (a PDF) is never written to
+            if (!billed.path.endsWith(".md")) { new Notice(`${billed.path} isn't a note, so Invoice can't bill it. Link a client's note in the project's client or bill_to.`, 0); return null; }
+            // A project or an area isn't moved out of Projects: it would stop counting, and its time with it
+            if (billed.outside && (index.isProject(billed.path) || index.isArea(billed.path))) {
+                new Notice(`${billed.name} is ${index.isArea(billed.path) ? "an area" : "a project"}, so Invoice can't bill it. Link a client's note in the project's client or bill_to, or make one with New client.`, 0);
+                return null;
+            }
             const file = app.vault.getFileByPath(billed.path);
-            if (billed.outside) { if (!(await this.moveIn(file))) return null; tagged = true; continue; }
+            if (billed.outside) { if (!(await this.moveIn(file))) return null; tagged = true; moved = true; continue; }
             if (!tagged && !plainday.ProjectNotes.isClient(file)) { if (!(await this.tagClient(file))) return null; tagged = true; continue; }
             return billed;
         }
@@ -1618,6 +1628,8 @@ export default class Invoice {
         // Offers to tag or move the billed note, as a new invoice does, and asks nothing else (OBS-369)
         const billed = await this.whoBills(invoice.project, tr, index, { ask: false });
         if (!billed) return;
+        // Read again: a move can rewrite the draft's own link to who it bills
+        text = await tr.textOf(file);
         const working = new Notice("Rebuilding…", 0);
         let model, sel;
         try {

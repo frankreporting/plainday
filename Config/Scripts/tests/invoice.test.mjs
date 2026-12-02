@@ -697,12 +697,21 @@ const whoBillsVault = (start) => {
         },
         fileManager: {
             processFrontMatter: async (file, fn) => { fn(notes.get(file.path).props); for (const l of [...listeners]) l(file); },
+            // As Obsidian does with links written as paths: each is rewritten, and the metadata cache reads the
+            // note that holds it a moment after the move
             renameFile: async (file, to) => {
+                const from = file.path.replace(/\.md$/, "");
                 const n = notes.get(file.path);
                 notes.delete(file.path); files.delete(file.path);
                 Object.assign(n, { path: to });
                 Object.assign(file, { path: to, name: name(to) });
                 notes.set(to, n); files.set(to, file);
+                for (const other of notes.values()) {
+                    for (const [key, value] of Object.entries(other.props)) {
+                        if (value !== `[[${from}]]`) continue;
+                        setTimeout(() => { other.props[key] = `[[${to.replace(/\.md$/, "")}]]`; for (const l of [...listeners]) l(fileOf(other.path)); }, 5);
+                    }
+                }
             },
         },
     };
@@ -842,6 +851,30 @@ test("whoBills: a billed note outside the client folders isn't read; it's offere
     assert.equal(await w.invoice.whoBills(SOLO, tr, w.index), null);
     assert.deepEqual(w.notices, ["Reference/Gull Press.md can't move to Reference/Entities: Reference/Entities/Gull Press.md is already there. Rename one of them, then run Invoice again."]);
     assert.ok(w.has(OUT));
+});
+
+test("whoBills: a move that rewrites a link written as a path waits for the metadata cache to read it, instead of asking for a new client (OBS-369)", async () => {
+    const OUT = "Reference/Gull Press.md", IN = "Reference/Entities/Gull Press.md";
+    const v = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Reference/Gull Press]]" } }, { path: OUT, props: { client_code: "gp" } }]);
+    v.answers.choose = () => "move";
+    const billed = await v.invoice.whoBills(SOLO, tr, v.index);
+    assert.equal(billed.path, IN);
+    assert.equal(v.props(SOLO).client, "[[Reference/Entities/Gull Press]]");
+    assert.deepEqual(v.asked.map((a) => a[0]), ["Move to a client folder?"], "no New client box");
+});
+
+test("whoBills: a billed project or area note, or a file that isn't a note, is never moved or tagged (OBS-369)", async () => {
+    const AREA = "Projects/Gull Press/Gull Press.md";
+    const v = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Gull Press]]" } }, { path: AREA, props: { tags: ["area"] } }]);
+    v.answers.choose = () => "move";
+    assert.equal(await v.invoice.whoBills(SOLO, tr, v.index), null);
+    assert.deepEqual([v.asked, v.has(AREA), v.props(AREA).tags], [[], true, ["area"]]);
+    assert.deepEqual(v.notices, ["Gull Press is an area, so Invoice can't bill it. Link a client's note in the project's client or bill_to, or make one with New client."]);
+    const w = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Brief.pdf]]" } }, { path: "Reference/Entities/Brief.pdf", props: {} }]);
+    w.answers.choose = () => "tag";
+    assert.equal(await w.invoice.whoBills(SOLO, tr, w.index), null);
+    assert.deepEqual([w.asked, w.props("Reference/Entities/Brief.pdf")], [[], {}]);
+    assert.deepEqual(w.notices, ["Reference/Entities/Brief.pdf isn't a note, so Invoice can't bill it. Link a client's note in the project's client or bill_to."]);
 });
 
 test("whoBills: only the billed note must be a client; the end client beside a bill_to can be any note (OBS-369)", async () => {
