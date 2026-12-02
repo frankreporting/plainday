@@ -216,7 +216,7 @@ export default class ProjectNotes {
      */
     own(kind, name) {
         const k = ProjectNotes.KINDS[kind];
-        if (kind === "client") return { tags: [k.tag], billing_name: "", address: "", code: "" };
+        if (kind === "client") return { tags: [k.tag], billing_name: "", address: "", client_code: "" };
         const props = { aliases: [`${k.mark}${name}`], tags: [k.tag] };
         if (kind !== "project") return props;
         return {

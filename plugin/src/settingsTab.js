@@ -543,7 +543,7 @@ export default class PlaindaySettingTab extends PluginSettingTab {
     // The line at the top of Note templates (Brian, 11/24; his wording from the test round, 11/25, OBS-335). True of all four kinds: Plainday writes
     // its own properties, then adds the template, through Templater when it's on, else with these three
     // filled in by Plainday (a template with Templater code is then left out, with a notice).
-    // The line under Client folders (OBS-368)
+    // The line under Clients, in Folders (OBS-368)
     static CLIENTS_LINE = "Where your clients are, beside other notes if you like. A note tagged client is a client.";
     static TEMPLATES_LINE = "Use templates to customize your notes. Plainday adds its own properties in addition to yours. Works with the Templater plugin, or Plainday can fill in {{title}}, {{date}} and {{time}}.";
 
@@ -1022,7 +1022,7 @@ export default class PlaindaySettingTab extends PluginSettingTab {
         /** @param {number} i @param {string} f @param {[string, string][]} [plan] */
         const clientTakes = (i, f, plan) => !!clientRead(i, f, { plan, own: true }).value;
         /** @param {number} i */
-        const clientField = (i) => pathField(i === 0 ? "Client folders" : "", i === 0 ? PlaindaySettingTab.CLIENTS_LINE : "", {
+        const clientField = (i) => pathField(i === 0 ? "Clients" : "", i === 0 ? PlaindaySettingTab.CLIENTS_LINE : "", {
             saved: () => now().folders.clients[i] ?? "",
             read: (v) => clientRead(i, v),
             save: async (s, value) => {

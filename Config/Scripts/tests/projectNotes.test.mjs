@@ -332,7 +332,7 @@ test("Convert to project: the selection becomes a link to the new project, made 
 
 const CLIENT_NOTES = {
     ...NOTES,
-    "Reference/Entities/Kestrel Outfitters.md": "---\ntags:\n  - client\ncode: KES\n---\n",
+    "Reference/Entities/Kestrel Outfitters.md": "---\ntags:\n  - client\nclient_code: KES\n---\n",
     "Reference/Entities/Harbor Books.md": "---\ntags: [client]\n---\n",
     "Reference/Entities/Firms/Lark Studio.md": "---\ntags: client\n---\n",
     "Reference/Entities/Town Council.md": "---\ntags:\n---\n",
@@ -345,7 +345,7 @@ const clientVault = (opts = {}) => {
     return v;
 };
 // A new client as Plainday writes it: its tag and what an invoice reads, empty, and no alias
-const CLIENT_TEXT = "---\ntags:\n  - client\nbilling_name:\naddress:\ncode:\n---\n";
+const CLIENT_TEXT = "---\ntags:\n  - client\nbilling_name:\naddress:\nclient_code:\n---\n";
 
 test("make: a client goes straight into the client folder chosen, or the first, tagged client with billing_name, address and code, no alias and no folder of its own", async () => {
     const v = clientVault();
@@ -378,14 +378,14 @@ test("the Clients template: without Templater filled in after Plainday's propert
     const TPL_CLIENT = "Templates/Client.md";
     const v = clientVault({ notes: { ...CLIENT_NOTES, [TPL_CLIENT]: "---\nid: 20260916\nemail:\nphone:\nwebsite:\ntags: [contact]\n---\n" } });
     const file = await v.plainday.ProjectNotes.make({ kind: "client", name: "Juniper Press" });
-    assert.equal(v.notes()[file.path], '---\nid: "20260916"\ntags:\n  - client\n  - contact\nbilling_name:\naddress:\ncode:\nemail:\nphone:\nwebsite:\n---\n');
+    assert.equal(v.notes()[file.path], '---\nid: "20260916"\ntags:\n  - client\n  - contact\nbilling_name:\naddress:\nclient_code:\nemail:\nphone:\nwebsite:\n---\n');
     // Through Templater: its properties added after Plainday's, then its id moved first
     const w = clientVault({ notes: { ...CLIENT_NOTES, "Config/Templates/Client.md": "(the template)" } });
     w.plainday.Settings.get().templates.client = "Config/Templates/Client.md";
     const ran = withTemplater(w, (text) => text.replace(/\n---\n$/, "\nid: 2026091612000000\nemail:\nphone:\nwebsite:\n---\n"));
     const made = await w.plainday.ProjectNotes.make({ kind: "client", name: "Juniper Press" });
     assert.deepEqual(ran, [`Config/Templates/Client.md on ${made.path}`]);
-    assert.equal(w.notes()[made.path], "---\nid: 2026091612000000\ntags:\n  - client\nbilling_name:\naddress:\ncode:\nemail:\nphone:\nwebsite:\n---\n");
+    assert.equal(w.notes()[made.path], "---\nid: 2026091612000000\ntags:\n  - client\nbilling_name:\naddress:\nclient_code:\nemail:\nphone:\nwebsite:\n---\n");
 });
 
 test("New client: the box's name and folder made, then opened with the cursor below the properties; closed, nothing; with no client folder, a notice", async () => {

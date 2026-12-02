@@ -7,7 +7,7 @@ email: hello@kestrel-outfitters.example
 phone: 555-0100
 website: https://kestrel-outfitters.example
 twitter: 
-code: KES
+client_code: KES
 address:
 - 40 Trailhead Road
 - Pinecrest, ST 00000

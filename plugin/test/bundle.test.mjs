@@ -452,7 +452,7 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
         const defs = tab.getSettingDefinitions();
         assert.deepEqual(defs.map((g) => [g.type, g.heading, g.items.map((i) => i.name)]), [
             ["group", undefined, ["Backup and transfer"]],
-            ["group", "Folders", ["Projects", "Inbox", "Archive", "Client folders", "", "Periodic notes"]],
+            ["group", "Folders", ["Projects", "Inbox", "Archive", "Clients", "", "Periodic notes"]],
             ["group", "Note templates", ["", "Tasks", "Logs", "Projects", "Areas", "Clients"]],
             ["group", "Dates", ["Use custom display format", "Date format"]],
             ["group", "Invoices", ["Your name or company name", "Address", "Terms", "Note", "Invoice folder", "First invoice number"]],
@@ -465,8 +465,8 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
         assert.equal(defs[0].items[0].desc, "Copy and paste settings between devices. Use this option when you're not syncing installed plugins. Pasting will overwrite existing settings.");
         for (const g of defs) for (const i of g.items) {
             // but the line at the top of Note templates, which says what the section's rows are for (OBS-335), and the
-            // rows under Client folders: a folder each after the first, and Add folder (OBS-368)
-            const clients = g.items.findIndex((x) => x.name === "Client folders"), periodic = g.items.findIndex((x) => x.name === "Periodic notes");
+            // rows under Clients: a folder each after the first, and Add folder (OBS-368)
+            const clients = g.items.findIndex((x) => x.name === "Clients"), periodic = g.items.findIndex((x) => x.name === "Periodic notes");
             const underClients = g.heading === "Folders" && g.items.indexOf(i) > clients && g.items.indexOf(i) < periodic;
             assert.ok(i.name || underClients || (g.heading === "Note templates" && i === g.items[0] && i.desc === TEMPLATES_LINE), "every row has a name");
             assert.ok(!("desc" in i) || i.desc, `${i.name}: a description, or none at all`);
@@ -624,7 +624,7 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
     }
 });
 
-test("Settings → Plainday → Folders → Client folders: a row each and Add folder; each checked as you type, saved when you leave it; cleared, it goes, but the last stays (OBS-368)", async () => {
+test("Settings → Plainday → Folders → Clients: a row each and Add folder; each checked as you type, saved when you leave it; cleared, it goes, but the last stays (OBS-368)", async () => {
     const stored = { folders: { periodic: "daily-notes", clients: ["Reference/Entities", "Reference/People"] } };
     const { plugin } = load(BUNDLE, { stored });
     const folders = new Set(["Projects", "Inbox", "Archive", "Reference", "Reference/Entities", "Reference/People", "Contacts"]);
@@ -637,12 +637,12 @@ test("Settings → Plainday → Folders → Client folders: a row each and Add f
         const tab = plugin.tabs[0];
         let redraws = 0;
         tab.update = () => { redraws++; };
-        const rows = () => { const g = tab.getSettingDefinitions()[1].items; return g.slice(g.findIndex((i) => i.name === "Client folders"), g.findIndex((i) => i.name === "Periodic notes")); };
+        const rows = () => { const g = tab.getSettingDefinitions()[1].items; return g.slice(g.findIndex((i) => i.name === "Clients"), g.findIndex((i) => i.name === "Periodic notes")); };
         const draw = (item) => { const s = standInSetting(); item.render(s); return s; };
         const saved = () => plugin.saved.at(-1)?.folders.clients;
         const tick = () => new Promise((r) => setTimeout(r, 0));
         // A row each, the first named and saying what they're for, then Add folder
-        assert.deepEqual(rows().map((i) => [i.name, i.desc ?? ""]), [["Client folders", "Where your clients are, beside other notes if you like. A note tagged client is a client."], ["", ""], ["", ""]]);
+        assert.deepEqual(rows().map((i) => [i.name, i.desc ?? ""]), [["Clients", "Where your clients are, beside other notes if you like. A note tagged client is a client."], ["", ""], ["", ""]]);
         assert.deepEqual(rows().slice(0, 2).map((i) => draw(i).control.inputEl.value), ["Reference/Entities", "Reference/People"]);
         // Add folder: an empty row, which refuses a folder inside Projects or another client folder
         draw(rows()[2]).buttons["Add folder"].click();

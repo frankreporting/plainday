@@ -72,12 +72,12 @@ Area and project names are yours. The folders above are the ones a new vault sta
 
 ## Clients
 
-A client is a note tagged `client` in one of your client folders (*Settings → Plainday → Folders*). The folders can hold notes that aren't clients, such as your people and organizations: the tag says which are. *New client* makes one. A project's `client` links the note for whoever the work is for, and its `bill_to` the one that pays, when that's someone else. The demo's Kestrel Outfitters 2026 has `client: "[[Kestrel Outfitters]]"`, and its client note holds:
+A client is a note tagged `client` in one of your client folders (*Settings → Plainday → Folders → Clients*). The folders can hold notes that aren't clients, such as your people and organizations: the tag says which are. *New client* makes one. A project's `client` links the note for whoever the work is for, and its `bill_to` the one that pays, when that's someone else. The demo's Kestrel Outfitters 2026 has `client: "[[Kestrel Outfitters]]"`, and its client note holds:
 
 ```yaml
 tags:
   - client
-code: KES
+client_code: KES
 address:
   - 40 Trailhead Road
   - Pinecrest, ST 00000
@@ -87,7 +87,7 @@ address:
 - **What an invoice reads from it,** all optional:
 	- `billing_name`: the name on the invoice, when it isn't the note's name (the demo's Friends of Pinecrest Library);
 	- `address`: a list, a line each;
-	- `code`: the letters after an invoice's number (`1001-KES`). *Invoice* asks for it the first time and saves it here.
+	- `client_code`: the letters after an invoice's number (`1001-KES`). *Invoice* asks for it the first time and saves it here. It isn't named `code`, so Obsidian doesn't suggest values from other notes' `code`.
 - **Which note an invoice bills,** the project's or a parent's: see *Invoices → Making one*.
 - **The demo's client folders** are `Reference/Entities` and `Reference/People`. Its three organizations are tagged `client`; its two people, contacts at them, aren't. Its Clients template is `Config/Templates/Client.md`.
 
@@ -829,7 +829,7 @@ It needs your details first, from *Settings → Plainday → Invoices* (see *Set
 
 - **The bill-to,** when there is one: the note the project's `bill_to` links to, else its nearest parent's. A sub-project billed through its parent's agency needs no `bill_to` of its own, even when it repeats its parent's `client`; one with its own `bill_to` is billed there instead, on its own invoices. Its time on its parent's invoice (`include_subprojects`) is billed to whoever that invoice bills.
 - **Else the client:** the note the project's `client` links to, else its nearest parent's.
-- **From that note** come the invoice's code (asked for once, and saved on that note, not on the client's), its `billing_name` (else the note's name) and its `address`. So with a `bill_to`, numbers carry the bill-to's code.
+- **From that note** come the invoice's code, its `client_code` (asked for once, and saved on that note, not on the client's), its `billing_name` (else the note's name) and its `address`. So with a `bill_to`, numbers carry the bill-to's code.
 - **Neither, up the chain:** *Invoice* says the project has no `client` or `bill_to`, and stops. A bill-to that isn't a note yet stops it too. A client that isn't a note stops it only when it's the one billed; with a `bill_to`, the client's link is recorded as written.
 
 ### Where invoices live
@@ -1121,7 +1121,7 @@ Asks for a name, and which client folder when you have more than one (the first 
 
 ```
 Juniper Press, Reference/Entities   →   Reference/Entities/Juniper Press.md
-                                          tags: client, billing_name, address, code
+                                          tags: client, billing_name, address, client_code
 ```
 
 - **What it gets:** `tags: client`, and what an invoice reads from it, empty (see *Clients*), then the Clients template if there is one, run as *New project* runs the Project template. No alias.
@@ -1182,7 +1182,7 @@ Where Plainday finds and files notes. Every command reads them from here, and Pl
 - **Projects:** every project and area, `Projects` as it comes.
 - **Inbox:** where Plainday puts a note it makes before the note has a project, `Inbox` as it comes: *Add note* on a line with no ⭕ or 🗃️ makes its task note or log there, and it waits there, still counted, until *Move to project* or *Add project link* files it. It's Plainday's own: notes you make yourself go where Obsidian's *Default location for new notes* says, which Plainday doesn't read or change.
 - **Archive:** finished projects, which no command works on, `Archive` as it comes.
-- **Client folders:** where your clients are (see *Clients*), `Clients` as it comes, with the line "Where your clients are, beside other notes if you like. A note tagged client is a client." A row each, and *Add folder* for another; clearing a row takes it out, but the last one stays. Folders inside them count too. Each follows the rules below, and can't be inside another client folder or hold one. A client folder that breaks them as Plainday starts (a settings file changed by hand or by Sync) is left out, with a notice saying why; Projects, the Inbox and the archive stay as they are.
+- **Clients:** your client folders (see *Clients*), `Clients` as it comes, with the line "Where your clients are, beside other notes if you like. A note tagged client is a client." A row each, and *Add folder* for another; clearing a row takes it out, but the last one stays. Folders inside them count too. Each follows the rules below, and can't be inside another client folder or hold one. A client folder that breaks them as Plainday starts (a settings file changed by hand or by Sync) is left out, with a notice saying why; Projects, the Inbox and the archive stay as they are.
 - Each of the three is a folder, not the top of the vault, and none is inside another or a client folder, nor holds one, nor holds the daily notes' folder or the weekly, monthly or yearly notes' folders, nor sits inside one: one that breaks this is refused, with a line under the field that says why ("it's inside Projects"). The archive can't hold the invoice folder either. A folder is taken as the vault spells it, folder by folder (`projects/clients` is `Projects/Clients`), and a path that names a note rather than a folder is refused. A folder whose name holds `[`, `]`, `#` or `^` is refused too, since Plainday writes links to the notes it files and those characters break a link. Each field's list offers only what that field would take; leaving the field while the list is open takes the highlighted row only when you chose it — the highlight has moved off the first row, or the row starts with what you typed — so the row Obsidian highlights by itself never replaces what you typed. Messages name the folders as you've set them: with Projects set to `Work` and the Inbox to `Waiting`, *Due date* says a note "isn't in Work or Waiting".
 - **Not yet:** CalNav's *Open Log Note* still files a new log in `Inbox`.
 

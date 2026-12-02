@@ -164,7 +164,7 @@ export default class Invoice {
         const name = tr.basename(billed.path);
         return {
             path: billed.path, name,
-            code: String(tr.prop(props, "code") ?? "").trim().toUpperCase(),
+            code: String(tr.prop(props, "client_code") ?? "").trim().toUpperCase(),
             billingName: String(tr.prop(props, "billing_name") ?? "").trim() || name,
             address: this.list(tr.prop(props, "address")),
             client: client ? { path: client.path, written: client.written } : null,
@@ -698,7 +698,7 @@ export default class Invoice {
         if (!(await this.confirm(project, through, sel, model, tr, billing))) return;
 
         if (billed.code && !Invoice.CODE.test(billed.code)) {
-            new Notice(`The \`code\` on ${billed.name} (${billed.code}) isn't 2 to 8 letters or digits; fix it there, then run Invoice again`, 0);
+            new Notice(`The \`client_code\` on ${billed.name} (${billed.code}) isn't 2 to 8 letters or digits; fix it there, then run Invoice again`, 0);
             return;
         }
         const code = billed.code || await this.askCode(billed, tr);
@@ -981,11 +981,11 @@ export default class Invoice {
      * @returns {Promise<string | null>}
      */
     async askCode(billed, tr) {
-        const code = await this.askText("Invoice code", `Invoices to ${billed.name} are numbered like 1001-${this.suggestCode(billed.name)}. Its code goes on its note as \`code\`.`,
+        const code = await this.askText("Invoice code", `Invoices to ${billed.name} are numbered like 1001-${this.suggestCode(billed.name)}. Its code goes on its note as \`client_code\`.`,
             this.suggestCode(billed.name), (v) => (Invoice.CODE.test(v.toUpperCase()) ? null : "2 to 8 letters or digits"));
         if (!code) return null;
         const file = app.vault.getFileByPath(billed.path);
-        await app.fileManager.processFrontMatter(file, (/** @type {Record<string, unknown>} */ fm) => { fm.code = code.toUpperCase(); });
+        await app.fileManager.processFrontMatter(file, (/** @type {Record<string, unknown>} */ fm) => { fm.client_code = code.toUpperCase(); });
         return code.toUpperCase();
     }
 
