@@ -1,7 +1,7 @@
 import { FuzzySuggestModal, Keymap, MarkdownView, moment, Notice, renderResults } from "obsidian";
 import { app, plainday } from "../host.js";
 
-/** @import { FuzzyMatch, TFile } from "obsidian" */
+/** @import { Editor, FuzzyMatch, TFile } from "obsidian" */
 /** @import { MomentFn } from "../host.js" */
 /** @import { TaskLine } from "../shared/taskIds.js" */
 /**
@@ -17,8 +17,19 @@ import { app, plainday } from "../host.js";
  *
  * One entry of the menu: the words it shows, its kind beside them, the note (null for a due date's day with
  * no note yet, `day` then its date), the task's line in that note to put the cursor on (null for none), and
- * the link to open it by, as a click on it would (null to open the note itself).
- * @typedef {{ label: string, kind: string, file: TFile | null, line: number | null, link: string | null, day: string | null }} Stop
+ * the link to open it by, as a click on it would (null to open the note itself). An action has no note: it
+ * says what it does instead (`action`).
+ * @typedef {{ label: string, kind: string, file: TFile | null, line: number | null, link: string | null, day: string | null, action?: Action }} Stop
+ *
+ * An action on the line (OBS-356): its name, and either the command it runs (its class, and its id for the
+ * hotkey) or the mark it sets on the task line's box (`line`, read as `text`). `hotkey` is the command's, as
+ * Settings → Hotkeys has it, or "" for none.
+ * @typedef {"Schedule" | "DueDate" | "AddTaskNote" | "AddProjectLink" | "ToggleTimeEntry"} ActionClass
+ * @typedef {{ name: string, run: ActionClass | null, id: string | null, mark: string | null, line: number, text: string, hotkey: string }} Action
+ *
+ * The list in Obsidian's prompt, as the menu moves through it: the entries it shows, the one selected, and
+ * selecting or choosing one
+ * @typedef {{ values: FuzzyMatch<Stop>[] | null, selectedItem: number, setSelectedItem(n: number, evt: KeyboardEvent): void, useSelectedItem(evt: KeyboardEvent): void }} Chooser
  */
 
 export default class TaskMenu {
@@ -40,8 +51,22 @@ export default class TaskMenu {
     // doesn't exist, except a due date's day. Enter opens the entry in this tab, ⌘ Enter in a split to the
     // right; a note holding one of the task's lines opens with the cursor on it, unfolded, and any other
     // as a click on its link would. A due date's day with no note yet is made after asking, as Jump to
-    // date makes one. It writes nothing, and reads once, when the key is pressed.
-    static PLACEHOLDER = "Open a link...";
+    // date makes one. Opening writes nothing, and the menu reads once, when the key is pressed.
+    //
+    // Its actions (OBS-356, Brian, 12/2) come between the links and the days worked: the commands that work on
+    // the line, as their hotkeys would (Schedule, Due date, Add note, Add project link, the timer), then Complete
+    // and Cancel, which set the task line's box as a click on it does. Each entry starts with a mark: the line's
+    // own (⋯ ↗ ⭕ 🗃 🚩), else 🗓️ for a day, week, month or year, 🔗 for another note, and ⚡ for an action. While
+    // nothing is typed, a heading names each group (Links, Actions, Days worked), and ⌘↓ and ⌘↑ jump between them.
+    static PLACEHOLDER = "Open a link or edit task...";
+    static NOTHING = "Nothing to open or run from this line";
+    // The marks this menu adds: a periodic note's, another note's, and an action's
+    static DAY = "🗓️";
+    static LINK = "🔗";
+    static ACTION = "⚡";
+    // The groups' headings, in the menu's order
+    static HEADINGS = { links: "Links", actions: "Actions", days: "Days worked" };
+
     async invoke() {
         const view = app.workspace.getActiveViewOfType(MarkdownView);
         // In reading view the cursor is hidden, so there's no line to start from
@@ -49,16 +74,113 @@ export default class TaskMenu {
         if (!view?.file || !editor) { new Notice("Put the cursor on a line of a note in editing view first"); return; }
         if (!plainday.TaskChange.ready()) return;
         const file = view.file;
-        const { stops } = await this.stops(file, (n) => (n >= 0 && n < editor.lineCount() ? editor.getLine(n) : undefined), editor.getCursor().line);
-        if (!stops.length) { new Notice("Nothing to jump to from this line"); return; }
-        const choice = await this.pick(stops, TaskMenu.PLACEHOLDER);
+        const lines = plainday.TimeReport.lines(editor.getValue()), at = editor.getCursor().line;
+        const { stops } = await this.stops(file, (n) => lines[n], at);
+        const entries = this.entries(stops, this.actions(file, lines, at));
+        if (!entries.length) { new Notice(TaskMenu.NOTHING); return; }
+        const choice = await this.pick(entries, TaskMenu.PLACEHOLDER);
         if (!choice) return;
+        const { item } = choice;
         try {
-            await this.open(choice.item, choice.split, file);
+            if (item.action) await this.run(item.action, editor);
+            else await this.open(item, choice.split, file);
         } catch (err) {
             console.error("TaskMenu:", err);
-            new Notice(`Couldn't open ${choice.item.label}: ${err.message}`);
+            new Notice(`Couldn't ${item.action ? "run" : "open"} ${item.action?.name ?? item.label}: ${err.message}`);
         }
+    }
+
+    // The menu's entries in order (OBS-356): the links, then the actions, then the days worked
+    /**
+     * @param {Stop[]} stops
+     * @param {Action[]} actions
+     * @returns {Stop[]}
+     */
+    entries(stops, actions) {
+        /** @type {Stop[]} */
+        const acts = actions.map((action) => ({ label: `${TaskMenu.ACTION} ${action.name}`, kind: "", file: null, line: null, link: null, day: null, action }));
+        return [...stops.filter((s) => this.groupOf(s) === "links"), ...acts, ...stops.filter((s) => this.groupOf(s) === "days")];
+    }
+
+    // Which group an entry is in, under its heading
+    /** @param {Stop} stop @returns {keyof typeof TaskMenu.HEADINGS} */
+    groupOf(stop) {
+        return stop.action ? "actions" : stop.kind === "worked" ? "days" : "links";
+    }
+
+    // The actions that work on line `i` of `file` (`lines`, as the editor has them), in the menu's order. Each
+    // works on the line its command's hotkey would: the task line the cursor is on, or the nearest one above a
+    // plain bullet or time entry. One is left out where its command would only refuse or change nothing:
+    //   Schedule, Due date: a task line, not an event (the calendar moves it, and it has no deadline);
+    //   Add note: a task line or an event, but not one the calendar moved to another day;
+    //   Add project link: a task line or an event, in a day, week, month or year note;
+    //   the timer: where ⌘T would start or stop one from this line, named for which;
+    //   Complete, Cancel: a task line not already done, or canceled.
+    // None in a note outside Plainday's folders, or on a line Obsidian doesn't show as text (in a code block or
+    // a comment). Pure but for the reads of the note's kind, the clock and the hotkeys.
+    /**
+     * @param {TFile} file
+     * @param {string[]} lines
+     * @param {number} i
+     * @returns {Action[]}
+     */
+    actions(file, lines, i) {
+        const tasks = plainday.TaskIds, report = plainday.TimeReport;
+        if (!tasks.inSystem(file)) return [];
+        const at = report.taskAt((n) => lines[n], i), text = lines[at] ?? "";
+        if (report.scan(lines).hidden[at]) return [];
+        const event = report.eventKind(text);
+        const box = /^\s*[-*+]\s+\[(.)\]/.exec(text)?.[1] ?? null;
+        const task = box !== null && event === null;
+        /** @type {Action[]} */
+        const out = [];
+        const hotkey = (/** @type {string} */ id) => app.hotkeyManager?.printHotkeyForCommand(`plainday:${id}`) ?? "";
+        const command = (/** @type {string} */ name, /** @type {ActionClass} */ run, /** @type {string} */ id) => out.push({ name, run, id, mark: null, line: at, text, hotkey: hotkey(id) });
+        const mark = (/** @type {string} */ name, /** @type {string} */ m) => out.push({ name, run: null, id: null, mark: m, line: at, text, hotkey: "" });
+        if (task) command("Schedule", "Schedule", "schedule");
+        if (task) command("Due date", "DueDate", "due-date");
+        if ((task || event) && event !== "forwarded") command("Add note", "AddTaskNote", "add-note");
+        if ((task || event) && tasks.kindOf(file) !== "other") command("Add project link", "AddProjectLink", "add-project-link");
+        const timer = this.timerName(file, lines, i);
+        if (timer) command(timer, "ToggleTimeEntry", "toggle-time-entry");
+        if (task && box !== "x" && box !== "X") mark("Complete", "x");
+        if (task && box !== "-") mark("Cancel", "-");
+        return out;
+    }
+
+    // What ⌘T would do from line `i`, worked out as it works it out and writing nothing: "Start timer",
+    // "Stop timer" (a running one, or a question which), or null where it would open its list of today's tasks
+    // or say why it can't
+    /**
+     * @param {TFile} file
+     * @param {string[]} lines
+     * @param {number} i
+     * @returns {string | null}
+     */
+    timerName(file, lines, i) {
+        const timer = plainday.ToggleTimeEntry;
+        const now = /** @type {MomentFn} */ (moment)().format("h:mma");
+        const r = plainday.TimeReport.toggleEntry(lines, i, now, timer.daysAgo(file), timer.canStart(file));
+        if (r.action === "start") return "Start timer";
+        if (r.action === "stop" || r.jump || r.choose) return "Stop timer";
+        return null;
+    }
+
+    // Runs an action, a frame after the menu has closed, so the Enter that picked it can't reach a box its command
+    // opens (OBS-50). A command runs as its hotkey runs it, on the line the cursor is on, which the menu never
+    // moves. Complete and Cancel set the box through the editor, as your own edit, so CheckOff follows them to the
+    // task's other lines as it follows a click (OBS-232), unless the line changed while the menu was open.
+    /**
+     * @param {Action} action
+     * @param {Editor} editor
+     * @returns {Promise<void>}
+     */
+    async run(action, editor) {
+        await new Promise((done) => window.requestAnimationFrame(() => done(undefined)));
+        if (action.run) return plainday[action.run].invoke();
+        if (editor.getLine(action.line) !== action.text) { new Notice("The line changed while the menu was open, so nothing was changed"); return; }
+        const ch = /^\s*[-*+]\s+\[/.exec(action.text)?.[0].length ?? 0;
+        editor.replaceRange(/** @type {string} */ (action.mark), { line: action.line, ch }, { line: action.line, ch: ch + 1 });
     }
 
     // The menu for line `i` of `file` (`lineAt(n)` gives line n, undefined past the end): { stops }, the
@@ -123,7 +245,8 @@ export default class TaskMenu {
         const ordered = [...lines].sort((a, b) => Number(here(b)) - Number(here(a)) || Number(this.isOpen(b) && periodic(b)) - Number(this.isOpen(a) && periodic(a)));
         /** @type {Stop[]} */
         const out = [];
-        const lineStop = (/** @type {TaskLine} */ l, /** @type {string} */ kind) => ({ label: this.nameOf(l.file), kind, file: l.file, line: l.line, link: null, day: null });
+        // A periodic note holding one of its lines, with its mark
+        const lineStop = (/** @type {TaskLine} */ l, /** @type {string} */ kind) => ({ label: `${TaskMenu.DAY} ${this.nameOf(l.file)}`, kind, file: l.file, line: l.line, link: null, day: null });
 
         // 1. Where it's scheduled
         const open = lines.filter((l) => periodic(l) && !l.sub && this.isOpen(l));
@@ -231,9 +354,9 @@ export default class TaskMenu {
                 if (area) out.push({ label: `🗃️ ${area.basename}`, kind: "area", file: area, line: null, link: null, day: null });
             }
             else if (l.type === "due") out.push(stop(`🚩 ${name}`, "due"));
-            else if (l.type === "ahead") out.push(stop(name, "scheduled"));
+            else if (l.type === "ahead") out.push(stop(`${TaskMenu.DAY} ${name}`, "scheduled"));
             else if (l.type === "from") out.push(stop(`↗ ${name}`, "parent"));
-            else out.push(stop(name, "link"));
+            else out.push(stop(`${file && plainday.TaskIds.kindOf(file) !== "other" ? TaskMenu.DAY : TaskMenu.LINK} ${name}`, "link"));
         }
         return out;
     }
@@ -290,20 +413,44 @@ export default class TaskMenu {
         return `${day.format("ddd")} ${plainday.Dates.day(day)}`;
     }
 
-    // The type-to-filter list, its kind beside each entry and read as you type too. Resolves to
-    // { item, split } (split: chosen with ⌘ Enter), or null.
+    // Where ⌘↓ (`down`) or ⌘↑ goes from entry `at` of the list as it shows (`shown`): while the headings show
+    // (`grouped`, nothing typed), the first entry of the next or the previous group, and past the last or the
+    // first group, the last or the first entry; while you type, the last or the first entry
+    /**
+     * @param {Stop[]} shown
+     * @param {number} at
+     * @param {boolean} down
+     * @param {boolean} grouped
+     * @returns {number}
+     */
+    sectionStep(shown, at, down, grouped) {
+        const last = Math.max(0, shown.length - 1);
+        if (!grouped) return down ? last : 0;
+        const starts = shown.map((_, n) => n).filter((n) => n === 0 || this.groupOf(shown[n]) !== this.groupOf(shown[n - 1]));
+        const k = starts.filter((s) => s <= at).length - 1;
+        return down ? starts[k + 1] ?? last : starts[k - 1] ?? 0;
+    }
+
+    // The type-to-filter list, its kind or an action's hotkey beside each entry, the kind read as you type
+    // too. While nothing is typed, a heading above each group (OBS-356, Brian, 11/28); typing ranks the entries
+    // by how well they match, so the groups break up and the headings go. A heading is drawn before its group's
+    // first entry, outside Obsidian's list of entries, so ↑ and ↓ pass over it. Resolves to { item, split }
+    // (split: chosen with ⌘ Enter), or null.
     /**
      * @param {Stop[]} stops
      * @param {string} placeholder
      * @returns {Promise<{ item: Stop, split: boolean } | null>}
      */
     pick(stops, placeholder) {
+        // The modal's own methods have their own `this`
+        const groupOf = (/** @type {Stop} */ s) => this.groupOf(s);
+        const sectionStep = (/** @type {Stop[]} */ shown, /** @type {number} */ at, /** @type {boolean} */ down, /** @type {boolean} */ grouped) => this.sectionStep(shown, at, down, grouped);
         return new Promise((resolve) => {
             let chosen = false;
             const modal = new (class extends FuzzySuggestModal {
                 getItems() { return stops; }
                 /** @param {Stop} item */
-                getItemText(item) { return `${item.label} ${item.kind}`; }
+                getItemText(item) { return item.kind ? `${item.label} ${item.kind}` : item.label; }
                 /**
                  * @param {FuzzyMatch<Stop>} match
                  * @param {HTMLElement} el
@@ -311,9 +458,15 @@ export default class TaskMenu {
                 renderSuggestion(match, el) {
                     const { item } = match, from = item.label.length + 1;
                     const part = (/** @type {boolean} */ kind) => ({ score: match.match.score, matches: match.match.matches.filter(([start]) => (kind ? start >= from : start < from)) });
+                    const n = stops.indexOf(item), group = groupOf(item), list = el.parentElement;
+                    if (list && !this.inputEl.value.trim() && (n === 0 || groupOf(stops[n - 1]) !== group)) {
+                        list.insertBefore(list.createDiv({ cls: "plainday-menu-heading", text: TaskMenu.HEADINGS[group] }), el);
+                    }
                     el.addClass("mod-complex");
                     renderResults(el.createDiv({ cls: "suggestion-content" }).createDiv({ cls: "suggestion-title" }), item.label, part(false));
-                    renderResults(el.createDiv({ cls: "suggestion-aux" }).createSpan({ cls: "suggestion-flair" }), item.kind, part(true), -from);
+                    if (item.action) {
+                        if (item.action.hotkey) el.createDiv({ cls: "suggestion-aux" }).createEl("kbd", { cls: "suggestion-hotkey", text: item.action.hotkey });
+                    } else renderResults(el.createDiv({ cls: "suggestion-aux" }).createSpan({ cls: "suggestion-flair" }), item.kind, part(true), -from);
                 }
                 /**
                  * @param {Stop} item
@@ -323,9 +476,17 @@ export default class TaskMenu {
                 // Obsidian closes the modal before it reports the choice
                 onClose() { window.setTimeout(() => { if (!chosen) resolve(null); }, 0); }
             })(app);
+            const chooser = /** @type {typeof modal & { chooser: Chooser }} */ (modal).chooser;
+            const step = (/** @type {boolean} */ down) => (/** @type {KeyboardEvent} */ evt) => {
+                const shown = (chooser.values ?? []).map((v) => v.item);
+                if (shown.length) chooser.setSelectedItem(sectionStep(shown, chooser.selectedItem, down, !modal.inputEl.value.trim()), evt);
+                return false;
+            };
             modal.setPlaceholder(placeholder);
-            modal.setInstructions([{ command: "↵", purpose: "open" }, { command: "⌘ ↵", purpose: "open to the right" }]);
-            modal.scope.register(["Mod"], "Enter", (evt) => { /** @type {typeof modal & { chooser: { useSelectedItem(evt: KeyboardEvent): void } }} */ (modal).chooser.useSelectedItem(evt); return false; });
+            modal.setInstructions([{ command: "↵", purpose: "open or run" }, { command: "⌘ ↵", purpose: "open to the right" }, { command: "⌘ ↑↓", purpose: "sections" }]);
+            modal.scope.register(["Mod"], "Enter", (evt) => { chooser.useSelectedItem(evt); return false; });
+            modal.scope.register(["Mod"], "ArrowDown", step(true));
+            modal.scope.register(["Mod"], "ArrowUp", step(false));
             modal.open();
         });
     }

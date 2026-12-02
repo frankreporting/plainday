@@ -131,13 +131,15 @@ export * as chronoEn from "chrono-node/en";
  *
  * The app as Plainday uses it: what a value saved on the device holds is up to its reader (unknown),
  * the vault finds a path whatever its case, the workspace holds the editor extensions plugins
- * register, and the metadata cache says whether it's still indexing the vault.
+ * register, the metadata cache says whether it's still indexing the vault, and the hotkey manager
+ * gives a command's first hotkey as the command palette prints it ("" for none; the Task menu, OBS-356).
  * @typedef {Omit<App, "loadLocalStorage" | "vault" | "workspace" | "metadataCache"> & {
  *   loadLocalStorage(key: string): unknown,
  *   vault: Vault & { getAbstractFileByPathInsensitive?(path: string): TAbstractFile | null },
  *   workspace: Workspace & { editorExtensions?: Extension[] },
  *   metadataCache: MetadataCache & { initialized?: boolean, inProgressTaskCount?: number, onCleanCache?(callback: () => void): void },
  *   foldManager: FoldManager,
+ *   hotkeyManager?: { printHotkeyForCommand(id: string): string },
  *   internalPlugins?: InternalPlugins,
  *   plugins: CommunityPlugins,
  *   isMobile: boolean,

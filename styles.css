@@ -515,3 +515,16 @@ body.plainday-task-markers .markdown-source-view.mod-cm6.is-live-preview .cm-lin
     background-repeat: repeat-x;
     background-clip: content-box;
 }
+
+/* Task menu (OBS-356): the heading above each group of entries, shown while nothing is typed, in the
+   muted text the prompt's instructions use */
+.plainday-menu-heading {
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    padding: var(--size-4-3) var(--size-4-3) var(--size-2-2);
+    user-select: none;
+}
+
+.plainday-menu-heading:first-child {
+    padding-top: var(--size-2-2);
+}
