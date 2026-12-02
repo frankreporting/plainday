@@ -391,17 +391,23 @@ test("demo vault: the paid Kestrel invoice adds up, and is what Invoice would bi
 test("demo vault: Pinecrest Library Brochure shows a bill-to; Kestrel, with none, bills its client (OBS-109)", () => {
     const Invoice = vm.runInContext(classScript("invoice.js") + "\n;Invoice", vm.createContext({}));
     const inv = new Invoice();
-    const brochure = inv.readBillTo("Projects/Freelance/Pinecrest Library Brochure/Pinecrest Library Brochure.md", tr, plan.index);
+    // Read where the demo's settings put its client folders (OBS-369): Invoice reads a client nowhere else
+    const folders = vaultSettings(vault).folders.clients.map((c) => c.folder);
+    const inClientFolder = (path) => folders.some((f) => path.startsWith(`${f}/`));
+    const read = (project) => inv.readBillTo(project, tr, plan.index, { inClientFolder });
+    const brochure = read("Projects/Freelance/Pinecrest Library Brochure/Pinecrest Library Brochure.md");
     assert.equal(brochure.path, "Reference/Entities/Friends of Pinecrest Library.md");
     assert.equal(brochure.client.path, "Reference/Entities/Pinecrest Public Library.md");
     assert.equal(brochure.billingName, "Friends of the Pinecrest Public Library");
     assert.equal(brochure.address.length, 2);
     assert.equal(brochure.code, "", "no code yet, so a first invoice would ask for one");
     // The demo video's invoicing is unchanged: Kestrel bills Kestrel Outfitters, as 1001-KES did
-    const kestrel = inv.readBillTo(KESTREL_PROJECT, tr, plan.index);
+    const kestrel = read(KESTREL_PROJECT);
     assert.equal(kestrel.path, "Reference/Entities/Kestrel Outfitters.md");
     assert.equal(kestrel.code, "KES");
     assert.equal(kestrel.client.path, kestrel.path);
+    // Both billed notes are clients already, so Invoice asks nothing before billing them
+    for (const p of [brochure.path, kestrel.path]) assert.ok([].concat(vault.notes.get(p).fm.tags ?? []).includes("client"), p);
 });
 
 test("demo vault: each project with time has its timesheet note beside it, linked from the project; an area has none", () => {
@@ -426,8 +432,9 @@ test("demo vault: a new project and the Invoices base carry the invoice properti
     // What a new project gets (ProjectNotes, OBS-123; the Project template wrote them before)
     const notes = new (vm.runInContext(classScript("projectNotes.js") + "\n;ProjectNotes", vm.createContext({})))();
     const keys = Object.keys(notes.own("project", "Harbor Mural"));
-    // In the maintainer's order (2026-10-14): bill_to after client, max_hours after rate_type
-    assert.deepEqual(keys.slice(keys.indexOf("client")), ["client", "bill_to", "rate", "rate_type", "max_hours", "include_subprojects"]);
+    // In the maintainer's order (2026-10-14): bill_to after client, max_hours after rate_type; project_code after
+    // bill_to (OBS-369), and no client_project_id
+    assert.deepEqual(keys.slice(keys.indexOf("client")), ["client", "bill_to", "project_code", "rate", "rate_type", "max_hours", "include_subprojects"]);
     assert.equal(notes.own("project", "Harbor Mural").include_subprojects, false);
     // Retired (OBS-192): invoice notes record what was billed, so no date stands in for them
     assert.ok(!keys.includes("billed_through"), "no billed_through");

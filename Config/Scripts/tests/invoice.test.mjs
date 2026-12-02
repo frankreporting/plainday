@@ -15,7 +15,10 @@ const here = new URL(".", import.meta.url);
 const load = (file, name) => vm.runInContext(classScript(`${file}`) + `\n;${name}`, withWindow(vm.createContext({ plainday: withDates({}) })));
 const tr = new (load("timeReport.js", "TimeReport"))();
 const billing = new (load("billing.js", "Billing"))();
-const inv = new (load("invoice.js", "Invoice"))();
+// The client folders, as Settings says which one a path is in (OBS-368): here only Reference/Entities
+const CLIENT_FOLDERS = ["Reference/Entities"];
+const clientFolderOf = (path) => CLIENT_FOLDERS.find((f) => path.startsWith(`${f}/`)) ?? null;
+const inv = new (vm.runInContext(`${classScript("invoice.js")}\n;Invoice`, withWindow(vm.createContext({ plainday: withDates({ Settings: { clientFolderOf } }) }))))();
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const DAYS = "Reference/Planner/days";
@@ -40,7 +43,7 @@ const DATA = (more = {}) => ({
     invoiceDate: "2026-09-03", periodStart: "2026-09-01", periodEnd: "2026-09-02",
     from: { name: "Juniper Hale", address: ["418 Larkspur Lane", "Maple Falls, ST 00000"] },
     billTo: { name: "Harbor Co", address: ["1 Dock Street", "Port Town, ST 00000"] },
-    projectId: "", requestedBy: "", terms: "Net 30", paymentNote: "Please pay by bank transfer within 30 days.",
+    projectCode: "", requestedBy: "", terms: "Net 30", paymentNote: "Please pay by bank transfer within 30 days.",
     billed, linkText: (p) => tr.basename(p), ...more,
 });
 
@@ -120,9 +123,9 @@ test("noteText: reads back through Billing with nothing wrong, rows and total in
 });
 
 test("noteText: values from notes are escaped; the optional facts and note only when set", () => {
-    const text = inv.noteText(DATA({ billTo: { name: 'A & B <Co> "X"', address: [] }, projectId: "HB-26", requestedBy: "R. Vale", paymentNote: "", terms: "" }), tr, billing);
+    const text = inv.noteText(DATA({ billTo: { name: 'A & B <Co> "X"', address: [] }, projectCode: "HB-26", requestedBy: "R. Vale", paymentNote: "", terms: "" }), tr, billing);
     assert.ok(text.includes('<p class="pm-invoice-name">A &amp; B &lt;Co&gt; &quot;X&quot;</p></div>'));
-    assert.ok(text.includes('<p><span class="pm-invoice-label">Requested by</span><br>R. Vale</p><p><span class="pm-invoice-label">Project ID</span><br>HB-26</p><p><span class="pm-invoice-label">Total hours</span>'));
+    assert.ok(text.includes('<p><span class="pm-invoice-label">Requested by</span><br>R. Vale</p><p><span class="pm-invoice-label">Project code</span><br>HB-26</p><p><span class="pm-invoice-label">Total hours</span>'));
     assert.ok(!text.includes("Terms"));
     assert.ok(!text.includes("Please pay"));
 });
@@ -237,9 +240,9 @@ test("the next invoice number: from the first invoice number, past the last give
 test("Invoice without your name or the invoice folder says so before asking anything, and makes nothing (OBS-281)", async () => {
     const notices = [], made = [], asked = [];
     let invoices = { name: "", address: [], terms: "", paymentNote: "", folder: "", firstNumber: 1001, lastNumber: 1000 };
-    const app = { vault: { create: async (p) => { made.push(p); }, createFolder: async (p) => { made.push(p); } } };
+    const app = { vault: { create: async (p) => { made.push(p); }, createFolder: async (p) => { made.push(p); }, getFileByPath: (path) => ({ path }) } };
     const context = withWindow(vm.createContext({ app, setTimeout, Notice: class { constructor(t) { notices.push(t); } },
-        plainday: withDates({ Settings: { get: () => ({ invoices }) }, DatePrompt: { open: (title) => { asked.push(title); return null; } } }) }));
+        plainday: withDates({ Settings: { get: () => ({ invoices }), clientFolderOf }, ProjectNotes: { isClient: () => true }, DatePrompt: { open: (title) => { asked.push(title); return null; } } }) }));
     const invoice = new (vm.runInContext(`${classScript("invoice.js")}\n;Invoice`, context))();
     await invoice.create(WEB, tr, billing, index);
     assert.deepEqual(notices, ["Add your name and choose an invoice folder in Settings → Plainday → Invoices, then run Invoice again"]);
@@ -299,9 +302,9 @@ test("readBillTo: the notices say what to do; a client that isn't a note stops o
     const solo = (props, more = []) => inv.readBillTo("P/Solo/Solo.md", tr, tr.makeIndex([{ path: "P/Solo/Solo.md", tags: ["project"], props }, ...more]));
     assert.equal(solo({}).error, "Solo has no `client` or `bill_to`; link the note to bill from the project first");
     assert.equal(solo({ client: "  ", bill_to: "" }).error, "Solo has no `client` or `bill_to`; link the note to bill from the project first");
-    assert.equal(solo({ client: "[[Nobody Yet]]" }).error, "The client [[Nobody Yet]] isn't a note yet; create it, then run Invoice again");
+    assert.equal(solo({ client: "[[Nobody Yet]]" }).error, "The client [[Nobody Yet]] isn't a note yet; make it with New client, then run Invoice again");
     assert.equal(solo({ client: "[[Harbor Co]]", bill_to: "[[Tern Agency]]" }, [{ path: CLIENT, tags: [], props: {} }]).error,
-        "The bill-to [[Tern Agency]] isn't a note yet; create it, then run Invoice again");
+        "The bill-to [[Tern Agency]] isn't a note yet; make it with New client, then run Invoice again");
     // Billed to the agency, the client link is recorded as written
     const billed = solo({ client: "[[Nobody Yet]]", bill_to: "[[Tern Agency]]" }, [{ path: AGENCY, tags: [], props: {} }]);
     assert.equal(billed.error, undefined);
@@ -659,4 +662,242 @@ test("pickProject: a live project under an archived parent is offered on its own
     assert.equal(await invoice.pickProject(current, billing, idx), null, "nothing picked");
     assert.deepEqual(plain(items), [KID]);
     assert.equal(billing.select(m, tr, idx, { project: OLD, through: "2026-09-30", ledger: billing.ledger([]) }).entries.length, 0, "the archived parent bills none of it");
+});
+
+// ------------------------------------------------------------------ who it bills (OBS-369)
+
+// Invoice on a stand-in vault whose notes change as Invoice writes them: `start` is [{ path, props }], tags in
+// props as in a note's frontmatter, and the index reads the notes as they are now. Two client folders. The
+// client list, New client's box and the questions are stand-ins whose answers each test sets in `answers`:
+// `list(modal)` returns the match to choose (or nothing, Esc), `newClient(name)` New client's answer, and
+// `choose(title)` the button's key.
+const SOLO = "Projects/Work/Solo/Solo.md";
+const BOTH = ["Reference/Entities", "Reference/People"];
+const whoBillsVault = (start) => {
+    const notes = new Map(start.map((n) => [n.path, { path: n.path, props: { ...n.props } }]));
+    const name = (p) => p.split("/").pop();
+    const files = new Map();
+    const fileOf = (path) => {
+        if (!notes.has(path)) return null;
+        if (!files.has(path)) files.set(path, { path, name: name(path), basename: name(path).replace(/\.md$/, ""), extension: "md" });
+        return files.get(path);
+    };
+    const tagsOf = (path) => [].concat(notes.get(path)?.props.tags ?? []).map(String);
+    const now = () => tr.makeIndex([...notes.values()].map((n) => ({ ...n, tags: tagsOf(n.path) })));
+    const index = new Proxy({}, { get: (_, key) => (...args) => now()[key](...args) });
+    const listeners = new Set();
+    const answers = {}, asked = [], lists = [], notices = [], made = [];
+    const app = {
+        vault: { getFileByPath: fileOf, getAbstractFileByPath: fileOf, getRoot: () => ({ children: [] }), createFolder: async () => {} },
+        metadataCache: {
+            getFirstLinkpathDest: (link, from) => fileOf(index.linkDest(link, from)),
+            fileToLinktext: (f) => f.basename,
+            on: (_, fn) => { listeners.add(fn); return fn; },
+            offref: (fn) => listeners.delete(fn),
+        },
+        fileManager: {
+            processFrontMatter: async (file, fn) => { fn(notes.get(file.path).props); for (const l of [...listeners]) l(file); },
+            // As Obsidian does with links written as paths: each is rewritten, and the metadata cache reads the
+            // note that holds it a moment after the move
+            renameFile: async (file, to) => {
+                const from = file.path.replace(/\.md$/, "");
+                const n = notes.get(file.path);
+                notes.delete(file.path); files.delete(file.path);
+                Object.assign(n, { path: to });
+                Object.assign(file, { path: to, name: name(to) });
+                notes.set(to, n); files.set(to, file);
+                for (const other of notes.values()) {
+                    for (const [key, value] of Object.entries(other.props)) {
+                        if (value !== `[[${from}]]`) continue;
+                        setTimeout(() => { other.props[key] = `[[${to.replace(/\.md$/, "")}]]`; for (const l of [...listeners]) l(fileOf(other.path)); }, 5);
+                    }
+                }
+            },
+        },
+    };
+    const clientFolderOf = (path) => BOTH.find((f) => path.startsWith(`${f}/`)) ?? null;
+    const plainday = withDates({
+        Settings: { clientFolderOf, clientFolders: () => BOTH },
+        ProjectNotes: {
+            clients: () => [...notes.keys()].filter((p) => clientFolderOf(p) && tagsOf(p).includes("client")).sort().map(fileOf),
+            isClient: (f) => tagsOf(f.path).includes("client"),
+            problem: (typed) => (typed.includes(":") ? "A name can't contain “:”. Files and links can't hold it." : ""),
+            nameOf: (typed) => String(typed ?? "").trim().replace(/\s+/g, " "),
+            folderFor: () => BOTH[0],
+            askClient: async (value, reason) => { asked.push(["New client", value, reason]); return answers.newClient?.(value) ?? null; },
+            make: async ({ name: n, folder }) => { const path = `${folder}/${n}.md`; notes.set(path, { path, props: { tags: ["client"] } }); made.push(path); return fileOf(path); },
+            read: async () => {},
+        },
+    });
+    const FuzzySuggestModal = class {
+        setPlaceholder(text) { this.placeholder = text; }
+        getSuggestions(query) {
+            return this.getItems().filter((i) => this.getItemText(i).toLowerCase().includes(query.trim().toLowerCase())).map((item) => ({ item, match: { score: 0, matches: [] } }));
+        }
+        open() {
+            lists.push({ placeholder: this.placeholder, rows: (query) => this.getSuggestions(query).map((m) => this.getItemText(m.item)) });
+            const pick = answers.list?.(this);
+            if (pick) this.onChooseItem(pick.item);
+            this.onClose();
+        }
+    };
+    const context = withWindow(vm.createContext({ app, plainday, setTimeout, clearTimeout, FuzzySuggestModal, Notice: class { constructor(t) { notices.push(t); } } }));
+    const invoice = new (vm.runInContext(`${classScript("invoice.js")}\n;Invoice`, context))();
+    invoice.choose = async (title, text) => { asked.push([title, text]); return answers.choose?.(title) ?? null; };
+    return { invoice, index, answers, asked, lists, notices, made, props: (p) => (notes.has(p) ? plain(notes.get(p).props) : undefined), has: (p) => notes.has(p) };
+};
+
+test("whoBills: with no client or bill_to, it lists the clients; the one picked goes into the project's client, and it carries on (OBS-369)", async () => {
+    const v = whoBillsVault([
+        { path: SOLO, props: { tags: ["project"] } },
+        { path: CLIENT, props: { tags: ["client"], client_code: "hbr" } },
+        { path: AGENCY, props: { tags: ["client"] } },
+    ]);
+    // Esc: no invoice, and nothing written
+    assert.equal(await v.invoice.whoBills(SOLO, tr, v.index), null);
+    assert.equal(v.lists[0].placeholder, "Who does Solo bill? Pick a client, or type a new one's name (Esc: cancel)");
+    assert.deepEqual(v.lists[0].rows(""), ["Harbor Co", "Tern Agency"]);
+    assert.equal(v.props(SOLO).client, undefined);
+    // What's typed that isn't a client's name gets the last row, which makes one; a client's name, in any case, doesn't
+    assert.deepEqual(v.lists[0].rows("Harbor"), ["Harbor Co", "New client: Harbor"]);
+    assert.deepEqual(v.lists[0].rows("harbor co"), ["Harbor Co"]);
+    assert.deepEqual(v.lists[0].rows("  Juniper   Press "), ["New client: Juniper Press"]);
+    v.answers.list = (m) => m.getSuggestions("harbor")[0];
+    const billed = await v.invoice.whoBills(SOLO, tr, v.index);
+    assert.equal(v.props(SOLO).client, "[[Harbor Co]]");
+    assert.deepEqual(plain([billed.path, billed.code, billed.client.path]), [CLIENT, "HBR", CLIENT]);
+    assert.deepEqual(v.asked, [], "nothing else asked");
+});
+
+test("whoBills: the list's last row opens New client's box with what was typed; the client made goes into the project's client (OBS-369)", async () => {
+    const v = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "" } }, { path: CLIENT, props: { tags: ["client"] } }]);
+    v.answers.list = (m) => m.getSuggestions("Juniper Press")[0];
+    // The box closed: no invoice, nothing made
+    assert.equal(await v.invoice.whoBills(SOLO, tr, v.index), null);
+    assert.deepEqual(v.asked, [["New client", "Juniper Press", ""]]);
+    assert.deepEqual([v.made, v.props(SOLO).client], [[], ""]);
+    // A name that can't be used says why at once
+    v.asked.length = 0;
+    v.answers.list = (m) => m.getSuggestions("Juniper: Press")[0];
+    v.answers.newClient = () => ({ name: "Juniper Press", folder: "Reference/People" });
+    const billed = await v.invoice.whoBills(SOLO, tr, v.index);
+    assert.deepEqual(v.asked, [["New client", "Juniper: Press", "A name can't contain “:”. Files and links can't hold it."]]);
+    assert.deepEqual(v.made, ["Reference/People/Juniper Press.md"]);
+    assert.equal(v.props(SOLO).client, "[[Juniper Press]]");
+    assert.deepEqual(plain([billed.path, billed.code, billed.address]), ["Reference/People/Juniper Press.md", "", []]);
+});
+
+test("whoBills: a client or bill_to that isn't a note opens New client's box with its name and why; a name changed there goes into that property, where it was found (OBS-369)", async () => {
+    const PARENT = "Projects/Work/Big/Big.md", KID = "Projects/Work/Big/Kid/Kid.md";
+    const start = (bill) => [
+        { path: PARENT, props: { tags: ["project"], client: "[[Harbor Co]]", bill_to: bill } },
+        { path: KID, props: { tags: ["project"], parent: "[[Big]]" } },
+        { path: CLIENT, props: { tags: ["client"] } },
+    ];
+    // The name as linked, without its alias, and the line saying why
+    const v = whoBillsVault(start("[[Tern Agency|Tern]]"));
+    v.answers.newClient = (value) => ({ name: value, folder: "Reference/Entities" });
+    const billed = await v.invoice.whoBills(KID, tr, v.index);
+    assert.deepEqual(v.asked, [["New client", "Tern Agency", "Big's bill_to names Tern Agency, which isn't a note yet."]]);
+    assert.equal(billed.path, AGENCY);
+    assert.equal(v.props(PARENT).bill_to, "[[Tern Agency|Tern]]", "the name kept: the link already finds the new note");
+    // A name that breaks the rules shows why instead; changed in the box, the parent's bill_to links the new name
+    const w = whoBillsVault(start("[[Juniper: Press|JP]]"));
+    w.answers.newClient = () => ({ name: "Juniper Press", folder: "Reference/Entities" });
+    const made = await w.invoice.whoBills(KID, tr, w.index);
+    assert.deepEqual(w.asked, [["New client", "Juniper: Press", "A name can't contain “:”. Files and links can't hold it."]]);
+    assert.equal(w.props(PARENT).bill_to, "[[Juniper Press|JP]]");
+    assert.equal(w.props(KID).bill_to, undefined, "the sub-project, which only inherits it, is left alone");
+    assert.deepEqual([made.path, made.client.path], ["Reference/Entities/Juniper Press.md", CLIENT]);
+});
+
+test("whoBills: a billed note in a client folder but not tagged client is offered a tag; Cancel makes no invoice (OBS-369)", async () => {
+    const RAFE = "Reference/People/Rafe Oakes.md";
+    const v = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Rafe Oakes]]" } }, { path: RAFE, props: { tags: ["person"], address: ["2 Elm Row"] } }]);
+    assert.equal(await v.invoice.whoBills(SOLO, tr, v.index), null);
+    assert.deepEqual(v.asked, [["Tag as a client?", "Rafe Oakes isn't tagged as a client yet. Tag it?"]]);
+    assert.deepEqual(v.props(RAFE).tags, ["person"]);
+    v.answers.choose = () => "tag";
+    const billed = await v.invoice.whoBills(SOLO, tr, v.index);
+    assert.deepEqual(v.props(RAFE).tags, ["person", "client"], "added to the tags it had");
+    assert.deepEqual(plain([billed.path, billed.address]), [RAFE, ["2 Elm Row"]]);
+    // With no tags at all, it gets the one
+    const w = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Rafe Oakes]]" } }, { path: RAFE, props: {} }]);
+    w.answers.choose = () => "tag";
+    await w.invoice.whoBills(SOLO, tr, w.index);
+    assert.deepEqual(w.props(RAFE).tags, ["client"]);
+});
+
+test("whoBills: a billed note outside the client folders isn't read; it's offered a move into one, which tags it too (OBS-369)", async () => {
+    const OUT = "Reference/Gull Press.md", IN = "Reference/Entities/Gull Press.md";
+    const v = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Gull Press]]" } }, { path: OUT, props: { client_code: "gp", address: ["9 Quay"] } }]);
+    // Found by its link, its properties unread
+    assert.deepEqual(plain(v.invoice.readBillTo(SOLO, tr, v.index)),
+        { path: OUT, name: "Gull Press", outside: true, client: { path: OUT, written: "Gull Press" }, key: "client", on: SOLO, target: "Gull Press", alias: "" });
+    // Cancel: no invoice, and nothing moves
+    assert.equal(await v.invoice.whoBills(SOLO, tr, v.index), null);
+    assert.deepEqual(v.asked, [["Move to a client folder?", "Gull Press isn't in a client folder. Move it to this one?"]]);
+    assert.ok(v.has(OUT));
+    v.answers.choose = () => "move";
+    const billed = await v.invoice.whoBills(SOLO, tr, v.index);
+    assert.deepEqual([v.has(OUT), v.has(IN)], [false, true], "moved into the first client folder");
+    assert.deepEqual(v.props(IN).tags, ["client"]);
+    assert.equal(v.props(SOLO).client, "[[Gull Press]]", "the project's link still finds it");
+    assert.deepEqual(plain([billed.path, billed.code, billed.address]), [IN, "GP", ["9 Quay"]]);
+    assert.equal(v.asked.length, 2, "no tag question after the move");
+    // A note of its name already there: it stops, naming both, and nothing moves
+    const w = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Gull Press]]" } }, { path: OUT, props: {} }, { path: "Reference/Entities/Gull Press.md", props: {} }]);
+    w.answers.choose = () => "move";
+    assert.equal(await w.invoice.whoBills(SOLO, tr, w.index), null);
+    assert.deepEqual(w.notices, ["Reference/Gull Press.md can't move to Reference/Entities: Reference/Entities/Gull Press.md is already there. Rename one of them, then run Invoice again."]);
+    assert.ok(w.has(OUT));
+});
+
+test("whoBills: a move that rewrites a link written as a path waits for the metadata cache to read it, instead of asking for a new client (OBS-369)", async () => {
+    const OUT = "Reference/Gull Press.md", IN = "Reference/Entities/Gull Press.md";
+    const v = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Reference/Gull Press]]" } }, { path: OUT, props: { client_code: "gp" } }]);
+    v.answers.choose = () => "move";
+    const billed = await v.invoice.whoBills(SOLO, tr, v.index);
+    assert.equal(billed.path, IN);
+    assert.equal(v.props(SOLO).client, "[[Reference/Entities/Gull Press]]");
+    assert.deepEqual(v.asked.map((a) => a[0]), ["Move to a client folder?"], "no New client box");
+});
+
+test("whoBills: a billed file that isn't a note is never moved or tagged (OBS-369)", async () => {
+    const w = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Brief.pdf]]" } }, { path: "Reference/Entities/Brief.pdf", props: {} }]);
+    w.answers.choose = () => "tag";
+    assert.equal(await w.invoice.whoBills(SOLO, tr, w.index), null);
+    assert.deepEqual([w.asked, w.props("Reference/Entities/Brief.pdf")], [[], {}]);
+    assert.deepEqual(w.notices, ["Reference/Entities/Brief.pdf isn't a note, so Invoice can't bill it. Link a client's note in the project's client or bill_to."]);
+});
+
+test("whoBills: only the billed note must be a client; the end client beside a bill_to can be any note (OBS-369)", async () => {
+    const v = whoBillsVault([
+        { path: SOLO, props: { tags: ["project"], client: "[[Rafe Oakes]]", bill_to: "[[Tern Agency]]" } },
+        { path: "Elsewhere/Rafe Oakes.md", props: {} },
+        { path: AGENCY, props: { tags: ["client"] } },
+    ]);
+    const billed = await v.invoice.whoBills(SOLO, tr, v.index);
+    assert.deepEqual(plain([billed.path, billed.client.path]), [AGENCY, "Elsewhere/Rafe Oakes.md"]);
+    assert.deepEqual(v.asked, []);
+});
+
+test("whoBills on a Rebuild: no client or one that isn't a note stops with a notice, as before; the tag and the move are still offered (OBS-369)", async () => {
+    const v = whoBillsVault([{ path: SOLO, props: { tags: ["project"] } }]);
+    assert.equal(await v.invoice.whoBills(SOLO, tr, v.index, { ask: false }), null);
+    assert.deepEqual([v.lists, v.asked], [[], []]);
+    assert.deepEqual(v.notices, ["Solo has no `client` or `bill_to`; link the note to bill from the project first"]);
+    const w = whoBillsVault([{ path: SOLO, props: { tags: ["project"], client: "[[Gull Press]]" } }, { path: "Reference/Entities/Gull Press.md", props: {} }]);
+    w.answers.choose = () => "tag";
+    assert.equal((await w.invoice.whoBills(SOLO, tr, w.index, { ask: false })).name, "Gull Press");
+    assert.deepEqual(w.asked.map((a) => a[0]), ["Tag as a client?"]);
+});
+
+test("beforeSending: a billed note with no address gets a line saying to add one, then rebuild (OBS-369)", () => {
+    const none = { problems: [], changed: [], heldBack: [] };
+    assert.deepEqual(plain(inv.beforeSending(none, tr, { path: AGENCY, name: "Tern Agency", address: [] })), [
+        inv.constructor.CHECK_START, "> [!pm-invoice-check] Before sending",
+        "> - [[Tern Agency]] has no address. Add one to its note, then run Invoice on this draft to rebuild it.", inv.constructor.CHECK_END,
+    ]);
+    assert.equal(inv.beforeSending(none, tr, { path: CLIENT, name: "Harbor Co", address: ["1 Dock Street"] }), null);
 });

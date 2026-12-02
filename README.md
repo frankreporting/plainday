@@ -102,7 +102,7 @@ All of them are in the command palette as "Plainday: …". [The manual's *Comman
 | Plan | Opens the next 2 to 5 daily notes side by side |
 | Sync calendars | Downloads your calendars and writes their events into your daily notes |
 | Time report | Writes time totals into project, area, weekly, monthly and yearly notes, and each project's timesheet |
-| Invoice | Makes a draft invoice from a project's unbilled time, billed to the note its `client` links ([*Clients*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#clients)), or marks an invoice sent, paid or canceled |
+| Invoice | Makes a draft invoice from a project's unbilled time, billed to the client its `client` links ([*Clients*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#clients)), asking who that is when it can't tell; or marks an invoice sent, paid or canceled |
 | View error logs | Opens the list of Problems the time report and the calendar sync found |
 
 The Obsidian command-line tool runs them from a terminal too: `obsidian command id=plainday:add-note`.
@@ -129,7 +129,7 @@ Each link works like a password, so Plainday keeps it in that device's secret st
 - **Network:** Plainday goes online only to download the calendar links you add, and sends nothing.
 - **No account, no payment, no ads, no telemetry.**
 - **Only your vault:** Plainday reads and writes files only inside your vault. Its settings are in its own data file there (`.obsidian/plugins/plainday/`), calendar links in each device's secret storage, and what the syncing device remembers about events in Obsidian's storage on that device.
-- **Only its own folders:** Plainday reads the notes in the folders its settings name: projects, the inbox, the archive, clients, invoices, and the daily, weekly, monthly and yearly notes. It also reads the templates and error log its settings name, and a note elsewhere only when one of those links to it, such as a project's client note. The settings' note and folder pickers list every note and folder to choose from, as Obsidian's own do.
+- **Only its own folders:** Plainday reads the notes in the folders its settings name: projects, the inbox, the archive, clients, invoices, and the daily, weekly, monthly and yearly notes. It also reads the templates and error log its settings name, and nothing else. The settings' note and folder pickers list every note and folder to choose from, as Obsidian's own do.
 - **What it changes on its own:**
 	- on a computer, as the vault opens, the time report's blocks in project, area and periodic notes and the timesheets, making a weekly, monthly or yearly note it needs, and its list of Problems in the error log note;
 	- a new daily, weekly, monthly or yearly note's alias and folder;
