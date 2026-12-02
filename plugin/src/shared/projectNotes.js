@@ -158,7 +158,7 @@ export default class ProjectNotes {
         const path = `${folder}/${name}.md`;
         const own = this.own(kind, name);
         const notes = plainday.PeriodicNotes;
-        const tpl = app.vault.getFileByPath(this.templatePath(kind));
+        const tpl = app.vault.getFileByPath(this.templatePath(kind, kind === "client" ? folder : ""));
         const tplText = tpl ? await app.vault.read(tpl) : "";
         const templater = tplText.trim() ? notes.templater() : null;
         // Without Templater, the template's text goes in with Plainday's properties, in the one write
@@ -197,13 +197,16 @@ export default class ProjectNotes {
         return file;
     }
 
-    // The template a project, an area or a client is made with, as Settings → Plainday → Note templates has it;
+    // The template a project or an area is made with, as Settings → Plainday → Note templates has it, and a
+    // client the template of the client folder `folder`, as Settings → Plainday → Folders → Clients has it;
     // blank means Templates/Project.md, Templates/Area.md or Templates/Client.md (OBS-316)
     /**
      * @param {Kind} kind
+     * @param {string} [folder]
      * @returns {string}
      */
-    templatePath(kind) {
+    templatePath(kind, folder = "") {
+        if (kind === "client") return plainday.Settings.clientTemplate(folder);
         return plainday.Settings.get().templates[kind] || plainday.Settings.defaultTemplatePath(kind);
     }
 

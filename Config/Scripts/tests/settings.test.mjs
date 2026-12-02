@@ -16,10 +16,14 @@ const Settings = load("settings.js", "Settings");
 const settings = new Settings();
 const plain = (x) => JSON.parse(JSON.stringify(x));
 // The folders a new vault starts with (OBS-283): the system's three as they always were, the rest blank
-const FOLDERS = { projects: "Projects", inbox: "Inbox", archive: "Archive", clients: ["Clients"], periodic: "", week: "", month: "", year: "", errorLog: "", patterns: true };
-const TEMPLATES = { week: "", month: "", year: "", task: "", log: "", project: "", area: "", client: "" };
-// The templates the demo names (OBS-316): its own, in Config/Templates
-const DEMO_TEMPLATES = Object.fromEntries(Object.entries(Settings.TEMPLATE_NAMES).map(([kind, name]) => [kind, `Config/Templates/${name}.md`]));
+const FOLDERS = { projects: "Projects", inbox: "Inbox", archive: "Archive", clients: [{ folder: "Clients", template: "" }], periodic: "", week: "", month: "", year: "", errorLog: "", patterns: true };
+const TEMPLATES = { week: "", month: "", year: "", task: "", log: "", project: "", area: "" };
+// The templates the demo names (OBS-316): its own, in Config/Templates; a client's is its client folder's (OBS-368)
+const DEMO_TEMPLATES = Object.fromEntries(Object.entries(Settings.TEMPLATE_NAMES).filter(([kind]) => kind !== "client").map(([kind, name]) => [kind, `Config/Templates/${name}.md`]));
+const DEMO_CLIENTS = [
+    { folder: "Reference/Entities", template: "Config/Templates/Client Organization.md" },
+    { folder: "Reference/People", template: "Config/Templates/Client Person.md" },
+];
 const DEFAULTS = {
     invoices: { name: "", address: [], terms: "", paymentNote: "", folder: "", firstNumber: 1001, lastNumber: 1000 },
     editor: { listCursor: true, taskMarkers: true },
@@ -94,10 +98,10 @@ test("the demo's data file reads as it's written, so loading and saving it chang
     const text = fs.readFileSync(new URL("../../../.obsidian/plugins/plainday/data.json", import.meta.url), "utf8");
     const normalized = settings.normalize(JSON.parse(text), billing);
     // The demo keeps its error log in Config, by naming it (OBS-295), its periodic notes come from
-    // Notebook Navigator's calendar, chosen (OBS-336), and it names its own seven templates, since a blank
+    // Notebook Navigator's calendar, chosen (OBS-336), and it names its own seven templates and one for each client folder, since a blank
     // field means Templates (OBS-316)
-    assert.deepEqual(plain(normalized), { ...JUNIPER, folders: { ...FOLDERS, clients: ["Reference/Entities", "Reference/People"], periodic: "notebook-navigator", errorLog: "Config/Error Log.md" }, templates: DEMO_TEMPLATES }, "the demo's invented details");
-    for (const [kind, path] of Object.entries(DEMO_TEMPLATES)) {
+    assert.deepEqual(plain(normalized), { ...JUNIPER, folders: { ...FOLDERS, clients: DEMO_CLIENTS, periodic: "notebook-navigator", errorLog: "Config/Error Log.md" }, templates: DEMO_TEMPLATES }, "the demo's invented details");
+    for (const [kind, path] of [...Object.entries(DEMO_TEMPLATES), ...DEMO_CLIENTS.map((c) => [c.folder, c.template])]) {
         assert.ok(fs.existsSync(new URL(`../../../${path}`, import.meta.url)), `the demo's ${kind} template is in the vault`);
     }
     // Obsidian's saveData writes JSON.stringify(data, null, 2)
@@ -584,7 +588,7 @@ test("normalize: each folder that reads, a note's path with .md, blank for what 
         folders: { projects: " Work/ ", inbox: "Waiting", archive: "Old", week: "/Planner//Weeks/", month: "../x", year: 7, errorLog: "Logs/Problems" },
         templates: { week: "Templates/Plain week", month: "Templates/Month.md", year: "a|b" },
     }, billing);
-    assert.deepEqual(plain(n.folders), { projects: "Work", inbox: "Waiting", archive: "Old", clients: ["Clients"], periodic: "", week: "[Planner/Weeks]/gggg[w]ww", month: "", year: "", errorLog: "Logs/Problems.md", patterns: true });
+    assert.deepEqual(plain(n.folders), { projects: "Work", inbox: "Waiting", archive: "Old", clients: [{ folder: "Clients", template: "" }], periodic: "", week: "[Planner/Weeks]/gggg[w]ww", month: "", year: "", errorLog: "Logs/Problems.md", patterns: true });
     assert.deepEqual(plain(n.templates), { ...TEMPLATES, week: "Templates/Plain week.md", month: "Templates/Month.md", year: "" });
     // One that doesn't read keeps its default; the others stay
     assert.deepEqual(plain(settings.normalize({ folders: { projects: "../x", inbox: "Waiting" } }, billing).folders).inbox, "Waiting");
@@ -857,7 +861,7 @@ test("navigatorNote: the folder, name and template Notebook Navigator's pattern 
 
 test("templates: blank means the template's own name in Templates, in every vault, never a folder of this repository's (OBS-283, OBS-316)", () => {
     const d = settings.defaults().templates;
-    assert.deepEqual(plain([d.task, d.log, d.project, d.area, d.client]), ["", "", "", "", ""], "blank as it comes");
+    assert.deepEqual(plain([d.task, d.log, d.project, d.area, settings.defaults().folders.clients[0].template]), ["", "", "", "", ""], "blank as it comes, a client folder's too");
     assert.deepEqual(plain(Settings.TEMPLATE_NAMES), { task: "Task", log: "Log", project: "Project", area: "Area", client: "Client", week: "Weekly Note", month: "Monthly Note", year: "Yearly Note" });
     // The same with Templater's own template folder set, and without Templater (OBS-316)
     for (const vault of [withPlugin({ templater: "Config/Templates" }), withPlugin({})]) {
@@ -871,19 +875,23 @@ test("templates: blank means the template's own name in Templates, in every vaul
     assert.equal(n.templates.log, "", "a path that doesn't read is blank, so the default holds");
     const pa = settings.normalize({ templates: { project: "Templates/My project", area: 5 } }, billing);
     assert.deepEqual([pa.templates.project, pa.templates.area], ["Templates/My project.md", ""], "the Project and Area rows read the same way (OBS-123)");
-    assert.equal(settings.normalize({ templates: { client: "Templates/My client" } }, billing).templates.client, "Templates/My client.md", "and the Clients row (OBS-368)");
 });
 
 test("client folders (OBS-368): Clients as it comes; each that reads kept in order; one that meets Projects, the Inbox, the archive or another client folder left out, never resetting the three", () => {
-    const clients = (list, folders = {}) => plain(settings.normalize({ folders: { ...folders, clients: list } }, billing).folders.clients);
-    assert.deepEqual(plain(settings.defaults().folders.clients), ["Clients"]);
-    assert.deepEqual(plain(settings.normalize({}, billing).folders.clients), ["Clients"], "a file from before them");
+    const read = (list, folders = {}) => plain(settings.normalize({ folders: { ...folders, clients: list } }, billing).folders.clients);
+    const clients = (list, folders = {}) => read(list, folders).map((c) => c.folder);
+    assert.deepEqual(plain(settings.defaults().folders.clients), [{ folder: "Clients", template: "" }]);
+    assert.deepEqual(plain(settings.normalize({}, billing).folders.clients), [{ folder: "Clients", template: "" }], "a file from before them");
+    // Each with its own template, read as the Note templates are; a folder's path alone has none
+    assert.deepEqual(read([{ folder: "Reference/People", template: "Templates/Person client" }, { folder: "Reference/Entities", template: "a|b" }, "Contacts"]),
+        [{ folder: "Reference/People", template: "Templates/Person client.md" }, { folder: "Reference/Entities", template: "" }, { folder: "Contacts", template: "" }]);
+    assert.deepEqual(clients([{ template: "Templates/Client.md" }, { folder: "Reference/People" }]), ["Reference/People"], "an entry with no folder is left out");
     assert.deepEqual(clients(["Reference/Entities", " Reference/People/ "]), ["Reference/Entities", "Reference/People"]);
     assert.deepEqual(clients([]), ["Clients"], "an empty list is Clients again");
     // Left out: one that meets the three, or one already listed, inside or holding it; the rest stay
     assert.deepEqual(clients(["Projects/Clients", "Reference/Entities", "Archive", "Reference", "reference/entities/Firms", "a:b", 5]), ["Reference/Entities"]);
     const n = settings.normalize({ folders: { projects: "Work", clients: ["Work/Clients", "Contacts"] } }, billing);
-    assert.deepEqual([n.folders.projects, plain(n.folders.clients)], ["Work", ["Contacts"]], "a client folder never resets the three");
+    assert.deepEqual([n.folders.projects, plain(n.folders.clients).map((c) => c.folder)], ["Work", ["Contacts"]], "a client folder never resets the three");
     // None left: Clients, unless it clashes too
     assert.deepEqual(clients(["Projects"]), ["Clients"]);
     assert.deepEqual(clients(["Clients/Old"], { projects: "Clients" }), []);
@@ -907,17 +915,18 @@ test("client folders: loading says which it left out, and why; a rename takes ea
     assert.equal(f.s.clientFolderOf("Reference/Entities/Firms/Juniper Press.md"), "Reference/Entities");
     assert.equal(f.s.clientFolderOf("reference/entities/Juniper Press.md"), "Reference/Entities");
     assert.equal(f.s.clientFolderOf("Reference/Entities.md"), null);
-    // A folder renamed in Obsidian, or one holding it
-    f.s.get().folders.clients = ["Reference/Entities", "Reference/People"];
+    // A folder renamed in Obsidian, or one holding it, keeps its template
+    f.s.get().folders.clients = [{ folder: "Reference/Entities", template: "Templates/Firm.md" }, { folder: "Reference/People", template: "" }];
     assert.deepEqual(plain(await f.s.followRename("Reference/Organizations", "Reference/Entities")), ["clients"]);
     assert.deepEqual(plain(f.s.clientFolders()), ["Reference/Organizations", "Reference/People"]);
+    // Each client folder's template, else the Clients template's own name in Templates
+    assert.deepEqual([f.s.clientTemplate("Reference/Organizations"), f.s.clientTemplate("Reference/People"), f.s.clientTemplate("Elsewhere")], ["Templates/Firm.md", "Templates/Client.md", "Templates/Client.md"]);
     await f.s.followRename("Contacts", "Reference");
     assert.deepEqual(plain(f.s.clientFolders()), ["Contacts/Organizations", "Contacts/People"]);
     assert.deepEqual(plain(await f.s.followRename("Elsewhere", "Unrelated")), []);
-    // Copy and paste carry them, and the Clients template
-    f.s.get().templates.client = "Templates/Firm.md";
+    // Copy and paste carry them, with their templates
     const back = f.s.readCopy(f.s.copyText(), billing);
-    assert.deepEqual([plain(back.settings.folders.clients), back.settings.templates.client], [["Contacts/Organizations", "Contacts/People"], "Templates/Firm.md"]);
+    assert.deepEqual(plain(back.settings.folders.clients), [{ folder: "Contacts/Organizations", template: "Templates/Firm.md" }, { folder: "Contacts/People", template: "" }]);
 });
 
 test("recurring events' projects (OBS-275): each title once with its ⭕ and 🗃️ links; null until read; anything else left out", () => {

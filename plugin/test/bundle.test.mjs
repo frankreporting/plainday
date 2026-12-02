@@ -452,8 +452,8 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
         const defs = tab.getSettingDefinitions();
         assert.deepEqual(defs.map((g) => [g.type, g.heading, g.items.map((i) => i.name)]), [
             ["group", undefined, ["Backup and transfer"]],
-            ["group", "Folders", ["Projects", "Inbox", "Archive", "Clients", "", "Periodic notes"]],
-            ["group", "Note templates", ["", "Tasks", "Logs", "Projects", "Areas", "Clients"]],
+            ["group", "Folders", ["Projects", "Inbox", "Archive", "Clients", "Periodic notes"]],
+            ["group", "Note templates", ["", "Tasks", "Logs", "Projects", "Areas"]],
             ["group", "Dates", ["Use custom display format", "Date format"]],
             ["group", "Invoices", ["Your name or company name", "Address", "Terms", "Note", "Invoice folder", "First invoice number"]],
             ["group", "Editor", ["Keep the cursor after a list line's bullet or checkbox", "Draw task markers"]],
@@ -464,16 +464,13 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
         assert.equal(defs[4].items.find((i) => i.name === "Note").desc, "An optional message to include at the end of each invoice.");
         assert.equal(defs[0].items[0].desc, "Copy and paste settings between devices. Use this option when you're not syncing installed plugins. Pasting will overwrite existing settings.");
         for (const g of defs) for (const i of g.items) {
-            // but the line at the top of Note templates, which says what the section's rows are for (OBS-335), and the
-            // rows under Clients: a folder each after the first, and Add folder (OBS-368)
-            const clients = g.items.findIndex((x) => x.name === "Clients"), periodic = g.items.findIndex((x) => x.name === "Periodic notes");
-            const underClients = g.heading === "Folders" && g.items.indexOf(i) > clients && g.items.indexOf(i) < periodic;
-            assert.ok(i.name || underClients || (g.heading === "Note templates" && i === g.items[0] && i.desc === TEMPLATES_LINE), "every row has a name");
+            // but the line at the top of Note templates, which says what the section's rows are for (OBS-335)
+            assert.ok(i.name || (g.heading === "Note templates" && i === g.items[0] && i.desc === TEMPLATES_LINE), "every row has a name");
             assert.ok(!("desc" in i) || i.desc, `${i.name}: a description, or none at all`);
             assert.equal(typeof (i.type === "page" ? i.items : i.render), i.type === "page" ? "object" : "function");
         }
         const descs = defs.flatMap((g) => g.items).filter((i) => !i.desc).map((i) => i.name);
-        assert.deepEqual(descs, ["Projects", "Inbox", "Archive", "", "Tasks", "Logs", "Projects", "Areas", "Clients", "Your name or company name", "Address", "Invoice folder", "Add calendar", "Calendar list", "Error log note"],
+        assert.deepEqual(descs, ["Projects", "Inbox", "Archive", "Clients", "Tasks", "Logs", "Projects", "Areas", "Your name or company name", "Address", "Invoice folder", "Add calendar", "Calendar list", "Error log note"],
             "a row whose name says what it is carries no description (Brian, 11/16 and 11/17)");
         // Periodic notes, with nothing chosen in a new vault (OBS-336): an orange line under the row, which
         // otherwise has no description, and its page holds only the choice, which offers Choose… first
@@ -624,8 +621,8 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
     }
 });
 
-test("Settings → Plainday → Folders → Clients: a row each and Add folder; each checked as you type, saved when you leave it; cleared, it goes, but the last stays (OBS-368)", async () => {
-    const stored = { folders: { periodic: "daily-notes", clients: ["Reference/Entities", "Reference/People"] } };
+test("Settings → Plainday → Folders → Clients: a page with a Folder and a Template for each client folder, and Add folder; each checked as you type, saved when you leave it; a folder cleared goes with its template, but the last stays (OBS-368)", async () => {
+    const stored = { folders: { periodic: "daily-notes", clients: [{ folder: "Reference/Entities", template: "" }, { folder: "Reference/People", template: "Templates/Person client" }] } };
     const { plugin } = load(BUNDLE, { stored });
     const folders = new Set(["Projects", "Inbox", "Archive", "Reference", "Reference/Entities", "Reference/People", "Contacts"]);
     plugin.app.vault.getFolderByPath = (p) => (folders.has(p) ? { path: p } : null);
@@ -637,18 +634,27 @@ test("Settings → Plainday → Folders → Clients: a row each and Add folder; 
         const tab = plugin.tabs[0];
         let redraws = 0;
         tab.update = () => { redraws++; };
-        const rows = () => { const g = tab.getSettingDefinitions()[1].items; return g.slice(g.findIndex((i) => i.name === "Clients"), g.findIndex((i) => i.name === "Periodic notes")); };
+        const page = () => tab.getSettingDefinitions()[1].items.find((i) => i.name === "Clients");
+        const shape = () => page().items.map((g) => g.items.map((i) => i.name));
+        // The rows of client folder n: its Folder and its Template; and the last group's, Add folder's
+        const folderRow = (n) => page().items[n + 1].items[0], templateRow = (n) => page().items[n + 1].items[1];
+        const lastGroup = () => page().items.at(-1).items;
         const draw = (item) => { const s = standInSetting(); item.render(s); return s; };
         const saved = () => plugin.saved.at(-1)?.folders.clients;
         const tick = () => new Promise((r) => setTimeout(r, 0));
-        // A row each, the first named and saying what they're for, then Add folder
-        assert.deepEqual(rows().map((i) => [i.name, i.desc ?? ""]), [["Clients", "Where your clients are, beside other notes if you like. A note tagged client is a client."], ["", ""], ["", ""]]);
-        assert.deepEqual(rows().slice(0, 2).map((i) => draw(i).control.inputEl.value), ["Reference/Entities", "Reference/People"]);
-        // Add folder: an empty row, which refuses a folder inside Projects or another client folder
-        draw(rows()[2]).buttons["Add folder"].click();
+        // In Folders, a row that opens the page, as Periodic notes does; on it, the line saying what they're for,
+        // then a Folder and a Template for each, then Add folder
+        assert.equal(page().type, "page");
+        assert.equal(page().displayValue(), "2 folders");
+        assert.deepEqual(shape(), [[""], ["Folder", "Template"], ["Folder", "Template"], [""]]);
+        assert.equal(page().items[0].items[0].desc, "You can have more than one folder (e.g. People and Orgs), each with its own template to set unique properties for its clients.");
+        assert.deepEqual([0, 1].flatMap((n) => [draw(folderRow(n)).control.inputEl.value, draw(templateRow(n)).control.inputEl.value]), ["Reference/Entities", "", "Reference/People", "Templates/Person client.md"]);
+        assert.equal(draw(templateRow(0)).control.inputEl.placeholder, "Templates/Client.md", "blank is the Clients template's own name");
+        // Add folder: an empty Folder row, which refuses a folder inside Projects or another client folder
+        draw(lastGroup()[0]).buttons["Add folder"].click();
         assert.equal(redraws, 1);
-        assert.equal(rows().length, 4);
-        const added = draw(rows()[2]);
+        assert.deepEqual(shape().at(-1), ["Folder", ""], "a Folder row, and no Template until it's saved");
+        const added = draw(lastGroup()[0]);
         assert.equal(added.control.inputEl.value, "");
         added.type("Projects/Clients");
         assert.equal(added.warning(), "Not used: it's inside Projects. No folder is added.");
@@ -657,35 +663,43 @@ test("Settings → Plainday → Folders → Clients: a row each and Add folder; 
         // Cleared and left, it goes, and nothing is saved
         added.type("");
         added.leave();
-        assert.deepEqual([plugin.saved.length, rows().length, redraws], [0, 3, 2]);
-        // A folder typed in an added row is saved after the others
-        draw(rows()[2]).buttons["Add folder"].click();
-        const more = draw(rows()[2]);
+        assert.deepEqual([plugin.saved.length, shape().at(-1), redraws], [0, [""], 2]);
+        // A folder typed in an added row is saved after the others, and gets its Template row
+        draw(lastGroup()[0]).buttons["Add folder"].click();
+        const more = draw(lastGroup()[0]);
         more.type("contacts");
         more.leave();
         await tick();
-        assert.deepEqual(saved(), ["Reference/Entities", "Reference/People", "Contacts"], "as the vault spells it");
-        assert.equal(rows().length, 4, "a row each, then Add folder");
-        // Clearing a saved row takes it out
-        const people = draw(rows()[1]);
+        assert.deepEqual(saved().map((c) => c.folder), ["Reference/Entities", "Reference/People", "Contacts"], "as the vault spells it");
+        assert.deepEqual(shape(), [[""], ["Folder", "Template"], ["Folder", "Template"], ["Folder", "Template"], [""]]);
+        assert.equal(page().displayValue(), "3 folders");
+        // Its template, saved when you leave it, with .md
+        const firm = draw(templateRow(2));
+        firm.type("Templates/Firm");
+        firm.leave();
+        await tick();
+        assert.deepEqual(saved()[2], { folder: "Contacts", template: "Templates/Firm.md" });
+        // Clearing a saved folder takes it out, with its template
+        const people = draw(folderRow(1));
         people.type("");
         assert.equal(people.warning(), "");
         people.leave();
         await tick();
-        assert.deepEqual(saved(), ["Reference/Entities", "Contacts"]);
+        assert.deepEqual(saved(), [{ folder: "Reference/Entities", template: "" }, { folder: "Contacts", template: "Templates/Firm.md" }]);
         // Projects can't take a client folder's place, nor a folder holding one
         const projects = draw(tab.getSettingDefinitions()[1].items.find((i) => i.name === "Projects"));
         projects.type("Contacts/Old");
         assert.equal(projects.warning(), "Not used: it's inside the client folder Contacts. Projects stays `Projects`.");
         // The last one stays: cleared, it's refused
-        const contacts = draw(rows()[1]);
+        const contacts = draw(folderRow(1));
         contacts.type("");
         contacts.leave();
         await tick();
-        const last = draw(rows()[0]);
+        assert.equal(page().displayValue(), "Reference/Entities", "one folder: its name");
+        const last = draw(folderRow(0));
         last.type("");
         assert.equal(last.warning(), "Not used: a folder is needed: New client makes clients there. The client folder stays `Reference/Entities`.");
-        assert.deepEqual(saved(), ["Reference/Entities"]);
+        assert.deepEqual(saved(), [{ folder: "Reference/Entities", template: "" }]);
     } finally {
         plugin.onunload();
     }
@@ -1159,14 +1173,14 @@ test("Settings → Plainday → Note templates: the line, then the Task, Log, Pr
                 // An Obsidian before 1.13 draws the same rows itself: the line first, with no name
                 plugin.tabs[0].display();
                 const rows = fake.groups.find((g) => g.heading === "Note templates").rows;
-                assert.deepEqual(rows.map((r) => r.name), ["", "Tasks", "Logs", "Projects", "Areas", "Clients"]);
+                assert.deepEqual(rows.map((r) => r.name), ["", "Tasks", "Logs", "Projects", "Areas"]);
                 assert.equal(rows[0].descEl.text, TEMPLATES_LINE);
                 assert.deepEqual(rows[0].components, [], "and no control");
-                assert.deepEqual(rows.slice(1).map((r) => r.components[0].inputEl.placeholder), ["Templates/Task.md", "Templates/Log.md", "Templates/Project.md", "Templates/Area.md", "Templates/Client.md"]);
+                assert.deepEqual(rows.slice(1).map((r) => r.components[0].inputEl.placeholder), ["Templates/Task.md", "Templates/Log.md", "Templates/Project.md", "Templates/Area.md"]);
                 continue;
             }
             const items = plugin.tabs[0].getSettingDefinitions().find((g) => g.heading === "Note templates").items;
-            assert.deepEqual(items.map((i) => i.name), ["", "Tasks", "Logs", "Projects", "Areas", "Clients"]);
+            assert.deepEqual(items.map((i) => i.name), ["", "Tasks", "Logs", "Projects", "Areas"]);
             assert.equal(items[0].desc, TEMPLATES_LINE, "first in the section, as a row with no name");
             const draw = (name) => { const s = standInSetting(); items.find((i) => i.name === name).render(s); return s; };
             const line = draw("");
@@ -1177,7 +1191,7 @@ test("Settings → Plainday → Note templates: the line, then the Task, Log, Pr
             assert.equal(t.control.inputEl.placeholder, "Templates/Task.md");
             assert.equal(window.plainday.AddTaskNote.templatePath("task"), "Templates/Task.md");
             assert.equal(t.warning(), "", "no template, and nothing to say");
-            for (const [name, path] of [["Logs", "Templates/Log.md"], ["Projects", "Templates/Project.md"], ["Areas", "Templates/Area.md"], ["Clients", "Templates/Client.md"]]) {
+            for (const [name, path] of [["Logs", "Templates/Log.md"], ["Projects", "Templates/Project.md"], ["Areas", "Templates/Area.md"]]) {
                 const s = draw(name);
                 assert.deepEqual([s.control.inputEl.placeholder, s.warning()], [path, ""], name);
             }

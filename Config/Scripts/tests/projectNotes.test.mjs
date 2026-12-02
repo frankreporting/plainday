@@ -341,7 +341,7 @@ const CLIENT_NOTES = {
 };
 const clientVault = (opts = {}) => {
     const v = standIn({ notes: CLIENT_NOTES, ...opts });
-    v.plainday.Settings.get().folders.clients = ["Reference/Entities", "Reference/People"];
+    v.plainday.Settings.get().folders.clients = [{ folder: "Reference/Entities", template: "" }, { folder: "Reference/People", template: "" }];
     return v;
 };
 // A new client as Plainday writes it: its tag and what an invoice reads, empty, and no alias
@@ -374,14 +374,21 @@ test("problem: a client's name follows New project's rules, checked against the 
     await assert.rejects(p.make({ kind: "client", name: "Juniper Press" }), /Set a client folder in Settings → Plainday → Folders first/);
 });
 
-test("the Clients template: without Templater filled in after Plainday's properties, its id first; through Templater, its id moved first; Plainday's tag kept", async () => {
+test("a client folder's template: blank, Templates/Client.md, without Templater filled in after Plainday's properties, its id first; each folder its own; through Templater, its id moved first; Plainday's tag kept", async () => {
     const TPL_CLIENT = "Templates/Client.md";
     const v = clientVault({ notes: { ...CLIENT_NOTES, [TPL_CLIENT]: "---\nid: 20260916\nemail:\nphone:\nwebsite:\ntags: [contact]\n---\n" } });
     const file = await v.plainday.ProjectNotes.make({ kind: "client", name: "Juniper Press" });
     assert.equal(v.notes()[file.path], '---\nid: "20260916"\ntags:\n  - client\n  - contact\nbilling_name:\naddress:\nclient_code:\nemail:\nphone:\nwebsite:\n---\n');
+    // Another client folder, its own template (Brian, 12/2)
+    const people = clientVault({ notes: { ...CLIENT_NOTES, [TPL_CLIENT]: "---\nwebsite:\n---\n", "Templates/Person client.md": "---\nrole:\n---\n" } });
+    people.plainday.Settings.get().folders.clients[1].template = "Templates/Person client.md";
+    const person = await people.plainday.ProjectNotes.make({ kind: "client", name: "Ada Moss", folder: "Reference/People" });
+    assert.equal(people.notes()[person.path], "---\ntags:\n  - client\nbilling_name:\naddress:\nclient_code:\nrole:\n---\n");
+    const firm = await people.plainday.ProjectNotes.make({ kind: "client", name: "Juniper Press", folder: "Reference/Entities" });
+    assert.equal(people.notes()[firm.path], "---\ntags:\n  - client\nbilling_name:\naddress:\nclient_code:\nwebsite:\n---\n", "a blank one is Templates/Client.md");
     // Through Templater: its properties added after Plainday's, then its id moved first
     const w = clientVault({ notes: { ...CLIENT_NOTES, "Config/Templates/Client.md": "(the template)" } });
-    w.plainday.Settings.get().templates.client = "Config/Templates/Client.md";
+    w.plainday.Settings.get().folders.clients[0].template = "Config/Templates/Client.md";
     const ran = withTemplater(w, (text) => text.replace(/\n---\n$/, "\nid: 2026091612000000\nemail:\nphone:\nwebsite:\n---\n"));
     const made = await w.plainday.ProjectNotes.make({ kind: "client", name: "Juniper Press" });
     assert.deepEqual(ran, [`Config/Templates/Client.md on ${made.path}`]);

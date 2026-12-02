@@ -51,10 +51,11 @@ export default class Settings {
     //     into a command. Changing one moves no notes. The daily notes' folder, name and template are
     //     the Daily notes plugin's, never asked again here.
     //   - folders.clients (OBS-368): the client folders, one or more ("Clients" as it comes), where New client
-    //     makes a client note. They can hold notes that aren't clients: the `client` tag says which are. Each
-    //     is a folder that isn't Projects, the Inbox or the archive, inside one or holding one, nor inside or
-    //     holding another client folder. One that clashes as Plainday loads is left out, with a notice, and
-    //     never resets the three (normalize, clientsDropped).
+    //     makes a client note, each with the template its clients are made from ({ folder, template }; blank
+    //     is the Clients template's own name, as for the other templates). They can hold notes that aren't
+    //     clients: the `client` tag says which are. Each is a folder that isn't Projects, the Inbox or the
+    //     archive, inside one or holding one, nor inside or holding another client folder. One that clashes
+    //     as Plainday loads is left out, with a notice, and never resets the three (normalize, clientsDropped).
     //   - folders.periodic (OBS-283): who owns the daily, weekly, monthly and yearly notes, which is one
     //     choice rather than a rule per note type: "daily-notes" (Plainday + the Daily Notes plugin: the
     //     plugin keeps the daily notes, Plainday the weekly, monthly and yearly folders and templates) or
@@ -179,10 +180,11 @@ export default class Settings {
      *   editor: { listCursor: boolean, taskMarkers: boolean },
      *   dates: { custom: boolean, format: string },
      *   calendars: { range: string, list: Calendar[], recurring: Recurring[] | null },
-     *   folders: { projects: string, inbox: string, archive: string, clients: string[], periodic: string, week: string, month: string, year: string, errorLog: string, patterns: boolean },
-     *   templates: { week: string, month: string, year: string, task: string, log: string, project: string, area: string, client: string },
+     *   folders: { projects: string, inbox: string, archive: string, clients: Client[], periodic: string, week: string, month: string, year: string, errorLog: string, patterns: boolean },
+     *   templates: { week: string, month: string, year: string, task: string, log: string, project: string, area: string },
      * }}
      * @typedef {{ id: string, name: string, account: string, address: string, on: boolean }} Calendar
+     * @typedef {{ folder: string, template: string }} Client
      */
     defaults() {
         return {
@@ -190,8 +192,8 @@ export default class Settings {
             editor: { listCursor: true, taskMarkers: true },
             dates: { custom: false, format: "" },
             calendars: { range: Settings.DEFAULT_RANGE, list: [], recurring: null },
-            folders: { ...Settings.FOLDERS, clients: [...Settings.CLIENTS], periodic: "", week: "", month: "", year: "", errorLog: "", patterns: true },
-            templates: { week: "", month: "", year: "", task: "", log: "", project: "", area: "", client: "" },
+            folders: { ...Settings.FOLDERS, clients: Settings.CLIENTS.map((folder) => ({ folder, template: "" })), periodic: "", week: "", month: "", year: "", errorLog: "", patterns: true },
+            templates: { week: "", month: "", year: "", task: "", log: "", project: "", area: "" },
         };
     }
 
@@ -284,7 +286,7 @@ export default class Settings {
         // resets the three (OBS-368). None left (all clashed, or a list emptied by hand) is "Clients" again,
         // unless that clashes too.
         out.folders.clients = this.clientsOf(folders.clients, out.folders, billing).clients;
-        for (const key of /** @type {const} */ (["task", "log", "project", "area", "client"])) out.templates[key] = this.notePathOf(templates[key], billing).path;
+        for (const key of /** @type {const} */ (["task", "log", "project", "area"])) out.templates[key] = this.notePathOf(templates[key], billing).path;
         for (const unit of /** @type {("week" | "month" | "year")[]} */ (Settings.PERIODS)) {
             let typed = typeof folders[unit] === "string" ? folders[unit] : null;
             // From before OBS-349, a plain folder: the pattern for the same place and names
@@ -606,7 +608,17 @@ export default class Settings {
      * @returns {string[]}
      */
     clientFolders() {
-        return this.data.folders.clients;
+        return this.data.folders.clients.map((c) => c.folder);
+    }
+
+    /**
+     * The template New client makes a client in `folder` from: the folder's own, else the Clients template's
+     * own name in Templates
+     * @param {string} folder
+     * @returns {string}
+     */
+    clientTemplate(folder) {
+        return this.data.folders.clients.find((c) => c.folder === folder)?.template || this.defaultTemplatePath("client");
     }
 
     /**
@@ -621,28 +633,32 @@ export default class Settings {
 
     /**
      * The client folders a data file or a copy names, read: { clients, dropped }, each that reads and holds
-     * together kept in order, and each that doesn't, with why (clientProblem), in `dropped`. A missing or
-     * empty list is "Clients" as it comes; so is a list none of whose folders is kept, unless "Clients"
-     * clashes too, which leaves none.
+     * together kept in order with its template, and each that doesn't, with why (clientProblem), in
+     * `dropped`. Each is { folder, template }, or a folder's path alone, with no template of its own. A
+     * missing or empty list is "Clients" as it comes; so is a list none of whose folders is kept, unless
+     * "Clients" clashes too, which leaves none.
      * @param {unknown} raw
      * @param {{ projects: string, inbox: string, archive: string }} three
      * @param {{ pathOf: PathOf }} [billing]
-     * @returns {{ clients: string[], dropped: { folder: string, problem: string }[] }}
+     * @returns {{ clients: Client[], dropped: { folder: string, problem: string }[] }}
      */
     clientsOf(raw, three, billing = plainday.Billing) {
+        /** @type {unknown[]} */
         const given = Array.isArray(raw) && raw.length ? raw : Settings.CLIENTS;
-        /** @type {string[]} */
+        /** @type {Client[]} */
         const clients = [];
         /** @type {{ folder: string, problem: string }[]} */
         const dropped = [];
         for (const item of given) {
-            const read = billing.pathOf(typeof item === "string" ? item : null);
-            const shown = typeof item === "string" ? item.trim() : JSON.stringify(item);
+            const entry = typeof item === "object" && item !== null ? /** @type {Record<string, unknown>} */ (item) : { folder: item };
+            const typed = typeof entry.folder === "string" ? entry.folder : null;
+            const read = billing.pathOf(typed);
+            const shown = typed !== null ? typed.trim() : JSON.stringify(item);
             if (read.error) { dropped.push({ folder: shown, problem: `it ${read.error}` }); continue; }
             if (!read.folder) continue;
-            const problem = this.clientProblem(read.folder, three, clients);
+            const problem = this.clientProblem(read.folder, three, clients.map((c) => c.folder));
             if (problem) dropped.push({ folder: read.folder, problem });
-            else clients.push(read.folder);
+            else clients.push({ folder: read.folder, template: this.notePathOf(entry.template, billing).path });
         }
         if (!clients.length && given !== Settings.CLIENTS) return { clients: this.clientsOf(Settings.CLIENTS, three, billing).clients, dropped };
         return { clients, dropped };
@@ -1293,8 +1309,8 @@ export default class Settings {
             if (next !== null) { folders[key] = next; changed.push(key); }
         }
         // The client folders, each on its own (OBS-368)
-        const clients = folders.clients.map((f) => to(f) ?? f);
-        if (clients.some((f, i) => f !== folders.clients[i])) { folders.clients = clients; changed.push("clients"); }
+        const clients = folders.clients.map((c) => ({ ...c, folder: to(c.folder) ?? c.folder }));
+        if (clients.some((c, i) => c.folder !== folders.clients[i].folder)) { folders.clients = clients; changed.push("clients"); }
         for (const unit of /** @type {const} */ (["week", "month", "year"])) {
             const { folder, dateFolders, format } = Settings.splitPattern(folders[unit]);
             const next = to(folder);
