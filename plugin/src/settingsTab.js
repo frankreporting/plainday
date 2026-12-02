@@ -544,7 +544,7 @@ export default class PlaindaySettingTab extends PluginSettingTab {
     // its own properties, then adds the template, through Templater when it's on, else with these three
     // filled in by Plainday (a template with Templater code is then left out, with a notice).
     // The line at the top of Folders → Clients (OBS-368; Brian's words, 12/2)
-    static CLIENTS_LINE = "You can have more than one folder (e.g. People and Orgs), each with its own template to set unique properties for its clients.";
+    static CLIENTS_LINE = "You can have more than one folder (e.g. People and Orgs) and an optional template for each to set unique properties.";
     static TEMPLATES_LINE = "Use templates to customize your notes. Plainday adds its own properties in addition to yours. Works with the Templater plugin, or Plainday can fill in {{title}}, {{date}} and {{time}}.";
 
     // Obsidian 1.13 and later: the sections as setting definitions, drawn and searched by Obsidian

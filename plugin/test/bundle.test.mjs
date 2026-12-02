@@ -647,7 +647,7 @@ test("Settings → Plainday → Folders → Clients: a page with a Folder and a 
         assert.equal(page().type, "page");
         assert.equal(page().displayValue(), "2 folders");
         assert.deepEqual(shape(), [[""], ["Folder", "Template"], ["Folder", "Template"], [""]]);
-        assert.equal(page().items[0].items[0].desc, "You can have more than one folder (e.g. People and Orgs), each with its own template to set unique properties for its clients.");
+        assert.equal(page().items[0].items[0].desc, "You can have more than one folder (e.g. People and Orgs) and an optional template for each to set unique properties.");
         assert.deepEqual([0, 1].flatMap((n) => [draw(folderRow(n)).control.inputEl.value, draw(templateRow(n)).control.inputEl.value]), ["Reference/Entities", "", "Reference/People", "Templates/Person client.md"]);
         assert.equal(draw(templateRow(0)).control.inputEl.placeholder, "Templates/Client.md", "blank is the Clients template's own name");
         // Add folder: an empty Folder row, which refuses a folder inside Projects or another client folder
