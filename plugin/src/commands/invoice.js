@@ -1,7 +1,7 @@
-import { ButtonComponent, FuzzySuggestModal, getFrontMatterInfo, Modal, moment, Notice, parseYaml, Platform, TextComponent } from "obsidian";
+import { ButtonComponent, FuzzySuggestModal, getFrontMatterInfo, Modal, moment, Notice, parseYaml, Platform, Setting, TextComponent } from "obsidian";
 import { app, plainday } from "../host.js";
 
-/** @import { TFile } from "obsidian" */
+/** @import { FuzzyMatch, TFile } from "obsidian" */
 /** @import { Fold, FoldInfo, FoldView, MomentFn } from "../host.js" */
 /** @import TimeReport from "./timeReport.js" */
 /** @import { Entry, HeaderFreeze, Model, Money, ReportIndex } from "./timeReport.js" */
@@ -16,10 +16,15 @@ import { app, plainday } from "../host.js";
  * @typedef {ReturnType<Settings["get"]>["invoices"]} InvoiceSettings
  *
  * Who an invoice bills (readBillTo): the note, its name, its code ("" when not set yet), billing name
- * and address, and the nearest `client` (`path` null when it isn't a note); or only `error`, why it
- * can't be told.
+ * and address, and the nearest `client` (`path` null when it isn't a note); or `error`, why it can't be
+ * told, with `need` saying what would tell it (OBS-369): "client" when nothing names one, "note" when
+ * what's named isn't a note. `key` and `on` say which property named it, on which note, and `target` the
+ * name it links. `outside` marks a billed note outside the client folders, whose properties aren't read.
  * @typedef {{ path: string | null, written: string }} Client
- * @typedef {{ path?: string, name?: string, code?: string, billingName?: string, address?: string[], client?: Client | null, error?: string }} BillTo
+ * @typedef {{
+ *   path?: string, name?: string, code?: string, billingName?: string, address?: string[], client?: Client | null, error?: string,
+ *   need?: "client" | "note", key?: "bill_to" | "client", on?: string, target?: string, alias?: string, outside?: boolean,
+ * }} BillTo
  *
  * A name and address, as the invoice prints who it's from and who it bills.
  * @typedef {{ name: string, address: string[] }} Party
@@ -33,7 +38,7 @@ import { app, plainday } from "../host.js";
  * @typedef {{
  *   id?: string, name: string, status?: string, parent?: string, clientLink?: string, billToLink?: string,
  *   invoiceDate: string, periodStart?: string, periodEnd?: string, minutes: number, cents: number, paid?: string | null,
- *   from: Party, billTo: Party, projectId: string, requestedBy: string, terms: string, paymentNote: string,
+ *   from: Party, billTo: Party, projectCode: string, requestedBy: string, terms: string, paymentNote: string,
  *   billed: BilledRow[], linkText: (path: string) => string, descriptions?: Map<string, string>,
  *   check: string[] | null, freezes?: Map<string, HeaderFreeze[]>,
  * }} Draft
@@ -57,8 +62,10 @@ export default class Invoice {
     // `bill_to` links to, else its `client` (OBS-109). They're copied in when the invoice is made, so a
     // sent invoice never changes.
     //
-    // Only the invoice note (and the billed note's `code` once, and the last invoice number in Plainday's
-    // settings) is written. Daily notes are only read. The pure methods come first, tested with vm; everything that touches `app`
+    // Who it bills, when it can't tell, it asks (OBS-369): a client picked or made goes into the project's
+    // `client`, and a billed note outside the client folders or not tagged `client` can be moved or tagged.
+    // Otherwise only the invoice note (and the billed note's `client_code` once, and the last invoice number in
+    // Plainday's settings) is written. Daily notes are only read. The pure methods come first, tested with vm; everything that touches `app`
     // is at the bottom.
     static SETTINGS_PLACE = "Settings → Plainday → Invoices";
     static CHECK = "pm-invoice-check";
@@ -133,17 +140,20 @@ export default class Invoice {
     // The note a project's invoices bill (OBS-109): the one the nearest `bill_to` links to, the project's
     // own or a parent's, so a sub-project that repeats its parent's `client` still bills the parent's
     // `bill_to`; with no `bill_to` up the chain, the nearest `client`'s. { path, name, code, billingName,
-    // address, client } or { error }. `code` is upper-cased, "" when not set yet. `client` is the
+    // address, client } or { error, need }. `code` is upper-cased, "" when not set yet. `client` is the
     // nearest `client`, the end client the invoice records: { path, written }, with `path` null when it
     // isn't a note (it stops the invoice only when it's the one billed), or null when there's none.
+    // Plainday reads a client only in a client folder (OBS-369): a billed note elsewhere comes back with
+    // `outside` and its name, and none of its properties. `inClientFolder(path)` says which are in one.
     /**
      * @param {string} project
      * @param {TimeReport} tr
      * @param {ReportIndex} index
+     * @param {{ inClientFolder?: (path: string) => boolean }} [options]
      * @returns {BillTo}
      */
-    readBillTo(project, tr, index) {
-        const nearest = (/** @type {string} */ key) => {
+    readBillTo(project, tr, index, { inClientFolder = (path) => !!plainday.Settings.clientFolderOf(path) } = {}) {
+        const nearest = (/** @type {"bill_to" | "client"} */ key) => {
             for (let p = project, /** @type {Set<string>} */ seen = new Set(); p && !seen.has(p); p = tr.parentProject(p, index)) {
                 seen.add(p);
                 const v = /** @type {unknown[]} */ ([]).concat(tr.prop(index.props?.(p) ?? {}, key) ?? [])[0];
@@ -152,22 +162,26 @@ export default class Invoice {
                 const target = raw.match(/\[\[([^\]|#]+)/)?.[1]?.trim() ?? raw;
                 // The link as written, alias and all, for a client that isn't a note
                 const written = raw.match(/^\[\[([^\]]+)\]\]$/)?.[1] ?? raw.replace(/[[\]|]/g, "").trim();
-                return { raw, target, written, path: index.linkDest(target, p) };
+                const alias = raw.match(/^\[\[[^\]|]*\|([^\]]*)\]\]$/)?.[1] ?? "";
+                return { key, on: p, raw, target, written, alias, path: index.linkDest(target, p) };
             }
             return null;
         };
         const billTo = nearest("bill_to"), client = nearest("client");
         const billed = billTo ?? client;
-        if (!billed) return { error: `${tr.basename(project)} has no \`client\` or \`bill_to\`; link the note to bill from the project first` };
-        if (!billed.path) return { error: `The ${billTo ? "bill-to" : "client"} ${billed.raw} isn't a note yet; create it, then run Invoice again` };
-        const props = index.props?.(billed.path) ?? {};
+        if (!billed) return { need: "client", error: `${tr.basename(project)} has no \`client\` or \`bill_to\`; link the note to bill from the project first` };
+        const where = { key: billed.key, on: billed.on, target: billed.target, alias: billed.alias };
+        if (!billed.path) return { need: "note", ...where, error: `The ${billTo ? "bill-to" : "client"} ${billed.raw} isn't a note yet; make it with New client, then run Invoice again` };
         const name = tr.basename(billed.path);
+        const recorded = client ? { path: client.path, written: client.written } : null;
+        if (!inClientFolder(billed.path)) return { path: billed.path, name, outside: true, client: recorded, ...where };
+        const props = index.props?.(billed.path) ?? {};
         return {
             path: billed.path, name,
             code: String(tr.prop(props, "client_code") ?? "").trim().toUpperCase(),
             billingName: String(tr.prop(props, "billing_name") ?? "").trim() || name,
             address: this.list(tr.prop(props, "address")),
-            client: client ? { path: client.path, written: client.written } : null,
+            client: recorded,
         };
     }
 
@@ -275,7 +289,7 @@ export default class Invoice {
         const frozen = (/** @type {string[]} */ lines) => tr.withFreezes(lines, d.freezes ?? /** @type {Map<string, HeaderFreeze[]>} */ (new Map()));
         const facts = [
             ...(d.requestedBy ? [fact("Requested by", d.requestedBy)] : []),
-            ...(d.projectId ? [fact("Project ID", d.projectId)] : []),
+            ...(d.projectCode ? [fact("Project code", d.projectCode)] : []),
             ...(d.terms ? [fact("Terms", d.terms)] : []),
             fact("Total hours", tr.hours(d.minutes), true),
             fact("Total due", tr.money(d.cents), true),
@@ -683,8 +697,8 @@ export default class Invoice {
         }
         const settings = this.settings();
         if (!settings) return;
-        const billed = this.readBillTo(project, tr, index);
-        if (billed.error) { new Notice(billed.error); return; }
+        const billed = await this.whoBills(project, tr, index);
+        if (!billed) return;
 
         const through = await this.askDate("Bill through");
         if (!through) return;
@@ -722,10 +736,10 @@ export default class Invoice {
             parent: `[[${linkText(project)}|${alias}]]`, ...this.partyLinks(billed, linkText),
             invoiceDate: /** @type {MomentFn} */ (moment)().format("YYYY-MM-DD"), periodStart: sel.entries[0].date, periodEnd: through,
             from: settings, billTo: { name: billed.billingName, address: billed.address },
-            projectId: String(tr.prop(props, "client_project_id") ?? "").trim(), requestedBy: String(tr.prop(props, "requested_by") ?? "").trim(),
+            projectCode: String(tr.prop(props, "project_code") ?? "").trim(), requestedBy: String(tr.prop(props, "requested_by") ?? "").trim(),
             terms: String(tr.prop(props, "terms") ?? "").trim() || settings.terms, paymentNote: settings.paymentNote,
             billed: billing.snapshot(sel.entries, model, tr), linkText,
-            check: this.beforeSending(sel, tr),
+            check: this.beforeSending(sel, tr, billed),
         }, tr, billing);
         await this.makeFolders(folder);
         const file = await app.vault.create(path, text);
@@ -865,14 +879,26 @@ export default class Invoice {
         return true;
     }
 
-    // The draft's check block, when there's anything to fix before it's sent
+    // The draft's check block, when there's anything to fix before it's sent: what select() found, and a
+    // billed note with no address (OBS-369), which a rebuild puts in once it has one
     /**
      * @param {Selection} sel
      * @param {TimeReport} tr
+     * @param {BillTo} [billed]
      */
-    beforeSending(sel, tr) {
-        const items = this.beforeSendingItems(sel, tr, { others: false });
+    beforeSending(sel, tr, billed) {
+        const items = [...this.beforeSendingItems(sel, tr, { others: false }), ...(billed ? this.addressItems(billed) : [])];
         return items.length ? this.checkLines("Before sending", items) : null;
+    }
+
+    // The Before sending line for a billed note with no address, or none
+    /**
+     * @param {BillTo} billed
+     * @returns {string[]}
+     */
+    addressItems(billed) {
+        if (!billed.path || billed.address?.length) return [];
+        return [`[[${billed.name}]] has no address. Add one to its note, then run Invoice on this draft to rebuild it.`];
     }
 
     // Your details from Settings → Plainday → Invoices, or null after saying what a new invoice (or,
@@ -987,6 +1013,194 @@ export default class Invoice {
         const file = app.vault.getFileByPath(billed.path);
         await app.fileManager.processFrontMatter(file, (/** @type {Record<string, unknown>} */ fm) => { fm.client_code = code.toUpperCase(); });
         return code.toUpperCase();
+    }
+
+    // ---------------------------------------------------------------- who it bills (OBS-369)
+
+    // Who `project`'s invoices bill (readBillTo), asking what it takes to tell instead of stopping. With no
+    // `client` or `bill_to` up the chain, it lists your clients to pick from or make (pickClient); with one
+    // that isn't a note yet, New client's box offers to make it (makeMissing). With `ask` false (a Rebuild)
+    // those two stop with a notice, as before. Either way, a billed note outside the client folders is
+    // offered a move into one (moveIn), and one in them not tagged `client` a tag (tagClient): Plainday reads
+    // a client only there (OBS-342), and the tag says which notes there are clients. Only the billed note
+    // must be a client; the end client an invoice records beside a `bill_to` can be any note, or none.
+    // Resolves to the billed note's BillTo, or null when something was cancelled or can't be done, having
+    // said why.
+    /**
+     * @param {string} project
+     * @param {TimeReport} tr
+     * @param {ReportIndex} index
+     * @param {{ ask?: boolean }} [options]
+     * @returns {Promise<BillTo | null>}
+     */
+    async whoBills(project, tr, index, { ask = true } = {}) {
+        let tagged = false;
+        // Each round settles one thing and reads again: a client picked or made, then moved, then tagged
+        for (let round = 0; round < 5; round++) {
+            const billed = this.readBillTo(project, tr, index);
+            if (billed.need && !ask) { new Notice(billed.error); return null; }
+            if (billed.need === "client") { if (!(await this.pickClient(project, tr))) return null; continue; }
+            if (billed.need === "note") { if (!(await this.makeMissing(billed, tr))) return null; continue; }
+            const file = app.vault.getFileByPath(billed.path);
+            if (billed.outside) { if (!(await this.moveIn(file))) return null; tagged = true; continue; }
+            if (!tagged && !plainday.ProjectNotes.isClient(file)) { if (!(await this.tagClient(file))) return null; tagged = true; continue; }
+            return billed;
+        }
+        new Notice("Invoice couldn't tell who this project bills; run it again", 0);
+        return null;
+    }
+
+    // No `client` or `bill_to`: the list of your clients, with a last row that makes a new one from what's typed.
+    // The one picked or made goes into the project's `client`. Resolves false when nothing was.
+    /**
+     * @param {string} project
+     * @param {TimeReport} tr
+     * @returns {Promise<boolean>}
+     */
+    async pickClient(project, tr) {
+        const picked = await this.pickOrNew(plainday.ProjectNotes.clients(), `Who does ${tr.basename(project)} bill? Pick a client, or type a new one's name (Esc: cancel)`);
+        if (picked === null) return false;
+        const file = typeof picked === "string" ? await this.newClient(picked, plainday.ProjectNotes.problem(picked, "client")) : picked;
+        if (!file) return false;
+        await this.setLink(app.vault.getFileByPath(project), "client", file);
+        return true;
+    }
+
+    // A `client` or `bill_to` naming a note that isn't there: New client's box, with the name it links and a line
+    // saying why (or why the name can't be used). A name changed there goes into that property, on the note it
+    // was found on, a parent's included. Resolves false when nothing was made.
+    /**
+     * @param {BillTo} billed
+     * @param {TimeReport} tr
+     * @returns {Promise<boolean>}
+     */
+    async makeMissing(billed, tr) {
+        const why = plainday.ProjectNotes.problem(billed.target, "client") || `${tr.basename(billed.on)}'s ${billed.key} names ${billed.target}, which isn't a note yet.`;
+        const file = await this.newClient(billed.target, why);
+        if (!file) return false;
+        if (app.metadataCache.getFirstLinkpathDest(billed.target, billed.on) !== file) await this.setLink(app.vault.getFileByPath(billed.on), billed.key, file, billed.alias);
+        return true;
+    }
+
+    // New client's box with `name` and `reason`, then the client it makes (not opened), or null
+    /**
+     * @param {string} name
+     * @param {string} reason
+     * @returns {Promise<TFile | null>}
+     */
+    async newClient(name, reason) {
+        const notes = plainday.ProjectNotes;
+        if (!notes.folderFor("client")) { new Notice("Set a client folder in Settings → Plainday → Folders, then run Invoice again", 0); return null; }
+        const answer = await notes.askClient(name, reason);
+        if (!answer) return null;
+        const file = await notes.make({ kind: "client", ...answer });
+        // Its tag read, so the client is known as one
+        await notes.read(file);
+        return file;
+    }
+
+    // The billed note is outside the client folders: asks to move it into one (a choice when there's more than
+    // one), then moves it as dragging it in the file list would, so links to it follow, and tags it `client`.
+    // A note of its name already there stops it. Resolves false when it isn't moved.
+    /**
+     * @param {TFile} file
+     * @returns {Promise<boolean>}
+     */
+    async moveIn(file) {
+        const folders = plainday.Settings.clientFolders();
+        if (!folders.length) { new Notice(`${file.basename} isn't in a client folder, and there's none set: set one in Settings → Plainday → Folders → Clients, then run Invoice again`, 0); return false; }
+        let into = folders[0];
+        const one = folders.length === 1;
+        const pick = await this.choose("Move to a client folder?", `${file.basename} isn't in a client folder. Move it to ${one ? `${into}?` : "this one?"}`,
+            [["cancel", "Cancel"], ["move", "Move", true]],
+            one ? undefined : (el) => { new Setting(el).setName("Folder").addDropdown((d) => d.addOptions(Object.fromEntries(folders.map((f) => [f, f]))).setValue(into).onChange((f) => { into = f; })); });
+        if (pick !== "move") return false;
+        const folder = this.realFolder(into);
+        const path = `${folder}/${file.name}`;
+        const there = app.vault.getAbstractFileByPath(path);
+        if (there) { new Notice(`${file.path} can't move to ${folder}: ${there.path} is already there. Rename one of them, then run Invoice again.`, 0); return false; }
+        await this.makeFolders(folder);
+        await app.fileManager.renameFile(file, path);
+        if (!plainday.ProjectNotes.isClient(file)) await this.addClientTag(file);
+        return true;
+    }
+
+    // The billed note is in a client folder but not tagged `client`: asks to tag it. Resolves false when it isn't.
+    /**
+     * @param {TFile} file
+     * @returns {Promise<boolean>}
+     */
+    async tagClient(file) {
+        const pick = await this.choose("Tag as a client?", `${file.basename} isn't tagged as a client yet. Tag it?`, [["cancel", "Cancel"], ["tag", "Tag it", true]]);
+        if (pick !== "tag") return false;
+        await this.addClientTag(file);
+        return true;
+    }
+
+    // Adds `client` to a note's `tags`, keeping the ones it has, and waits for the metadata cache to read it
+    /** @param {TFile} file */
+    async addClientTag(file) {
+        const read = this.nextChange(file);
+        await app.fileManager.processFrontMatter(file, (/** @type {Record<string, unknown>} */ fm) => {
+            const key = Object.keys(fm).find((k) => k.toLowerCase() === "tags") ?? "tags";
+            const tags = /** @type {unknown[]} */ ([]).concat(fm[key] ?? []).filter((t) => t !== null && t !== "");
+            if (!tags.some((t) => String(t).replace(/^#/, "").toLowerCase() === "client")) fm[key] = [...tags, "client"];
+        });
+        await read;
+    }
+
+    // Sets `key` on `file` to a link to `target`, as Obsidian would write it from `file`, with `alias` when there
+    // is one: the property as it's already spelled, and the first item of a list. Waits for the metadata cache,
+    // which readBillTo reads, to take it.
+    /**
+     * @param {TFile} file
+     * @param {string} key
+     * @param {TFile} target
+     * @param {string} [alias]
+     */
+    async setLink(file, key, target, alias = "") {
+        const link = `[[${[app.metadataCache.fileToLinktext(target, file.path, true), ...(alias ? [alias] : [])].join("|")}]]`;
+        const read = this.nextChange(file);
+        await app.fileManager.processFrontMatter(file, (/** @type {Record<string, unknown>} */ fm) => {
+            const k = Object.keys(fm).find((x) => x.toLowerCase() === key) ?? key;
+            const now = /** @type {unknown} */ (fm[k]);
+            fm[k] = Array.isArray(now) && now.length > 1 ? [link, .../** @type {unknown[]} */ (now).slice(1)] : link;
+        });
+        await read;
+    }
+
+    // The list of clients to pick from, with a last row, "New client: <typed>", when what's typed isn't one of
+    // their names. Resolves to the client picked, the name typed for a new one, or null.
+    /**
+     * @param {TFile[]} clients
+     * @param {string} placeholder
+     * @returns {Promise<TFile | string | null>}
+     */
+    pickOrNew(clients, placeholder) {
+        /** @typedef {TFile | { typed: string }} Row */
+        const names = new Set(clients.map((f) => f.basename.toLowerCase()));
+        return new Promise((resolve) => {
+            /** @type {TFile | string | null} */
+            let picked = null;
+            const modal = new (class extends FuzzySuggestModal {
+                getItems() { return clients; }
+                /** @param {Row} row */
+                getItemText(row) { return "typed" in row ? `New client: ${row.typed}` : row.basename; }
+                /** @param {string} query */
+                getSuggestions(query) {
+                    const hits = /** @type {FuzzyMatch<Row>[]} */ (super.getSuggestions(query));
+                    const typed = plainday.ProjectNotes.nameOf(query);
+                    if (typed && !names.has(typed.toLowerCase())) hits.push({ item: { typed }, match: { score: 0, matches: [] } });
+                    return hits;
+                }
+                /** @param {Row} row */
+                onChooseItem(row) { picked = "typed" in row ? row.typed : row; }
+                // Obsidian closes the modal before it reports the choice
+                onClose() { window.setTimeout(() => resolve(picked), 0); }
+            })(app);
+            modal.setPlaceholder(placeholder);
+            modal.open();
+        });
     }
 
     // `path` with each folder the vault already has spelled as it is there, matched in any case: on a
@@ -1173,14 +1387,16 @@ export default class Invoice {
         });
     }
 
-    // Asks a yes-or-no question with named buttons. Resolves to the picked button's key, or null.
+    // Asks a yes-or-no question with named buttons. Resolves to the picked button's key, or null. `more`
+    // adds to the box below the text (a choice of folder).
     /**
      * @param {string} title
      * @param {string | string[]} text
      * @param {[key: string, label: string, cta?: boolean][]} buttons
+     * @param {(el: HTMLElement) => void} [more]
      * @returns {Promise<string | null>}
      */
-    choose(title, text, buttons) {
+    choose(title, text, buttons, more) {
         return new Promise((resolve) => {
             /** @type {string | null} */
             let picked = null;
@@ -1193,6 +1409,7 @@ export default class Invoice {
             })(app);
             modal.titleEl.setText(title);
             for (const line of /** @type {string[]} */ ([]).concat(text)) modal.contentEl.createEl("p", { text: line });
+            more?.(modal.contentEl);
             const row = modal.contentEl.createDiv({ cls: "modal-button-container" });
             for (const [key, label, cta] of buttons) {
                 const b = new ButtonComponent(row).setButtonText(label).onClick(() => { picked = key; modal.close(); });
@@ -1398,8 +1615,9 @@ export default class Invoice {
         if (tr.isArchived(invoice.project)) { new Notice(`${tr.basename(invoice.project)} is archived, so it isn't invoiced`); return; }
         const settings = this.settings({ folder: false });
         if (!settings) return;
-        const billed = this.readBillTo(invoice.project, tr, index);
-        if (billed.error) { new Notice(billed.error); return; }
+        // Offers to tag or move the billed note, as a new invoice does, and asks nothing else (OBS-369)
+        const billed = await this.whoBills(invoice.project, tr, index, { ask: false });
+        if (!billed) return;
         const working = new Notice("Rebuilding…", 0);
         let model, sel;
         try {
@@ -1416,10 +1634,10 @@ export default class Invoice {
         const d = {
             name: invoice.name, invoiceDate: invoice.invoiceDate ?? /** @type {MomentFn} */ (moment)().format("YYYY-MM-DD"), minutes, cents,
             from: settings, billTo: { name: billed.billingName, address: billed.address },
-            projectId: String(tr.prop(props, "client_project_id") ?? "").trim(), requestedBy: String(tr.prop(props, "requested_by") ?? "").trim(),
+            projectCode: String(tr.prop(props, "project_code") ?? "").trim(), requestedBy: String(tr.prop(props, "requested_by") ?? "").trim(),
             terms: String(tr.prop(props, "terms") ?? "").trim() || settings.terms, paymentNote: settings.paymentNote,
             billed: entries, linkText, descriptions: this.keepDescriptions(text, invoice.rows.map((r) => ({ ...r })), billing, tr),
-            check: this.beforeSending(sel, tr),
+            check: this.beforeSending(sel, tr, billed),
             // The freezes its tables hold now, so one you set or took off stays (OBS-238)
             freezes: tr.freezesIn(this.split(text).body.split(/\r?\n/)),
         };

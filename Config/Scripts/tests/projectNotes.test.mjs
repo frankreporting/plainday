@@ -146,7 +146,7 @@ const TPL = "Templates/Project.md";
 // A new project as Plainday writes it: the old Project template's properties, in its order, without `id`
 const projectText = ({ name, body = "" }) => [
     "---", "aliases:", `  - "⭕.${name}"`, "tags:", "  - project", "status: To Do", "parent:", "start:", "due:",
-    "who:", "client:", "bill_to:", "rate:", "rate_type:", "max_hours:", "include_subprojects: false", "---", body,
+    "who:", "client:", "bill_to:", "project_code:", "rate:", "rate_type:", "max_hours:", "include_subprojects: false", "---", body,
 ].join("\n");
 const props = (text) => YAML.parseYaml(YAML.getFrontMatterInfo(text).frontmatter);
 // Templater as far as write_template_to_file goes: `run(text)` is the note after the template, as Templater 2 leaves

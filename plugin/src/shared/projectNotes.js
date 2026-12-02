@@ -223,7 +223,7 @@ export default class ProjectNotes {
         const props = { aliases: [`${k.mark}${name}`], tags: [k.tag] };
         if (kind !== "project") return props;
         return {
-            ...props, status: "To Do", parent: "", start: "", due: "", who: "", client: "", bill_to: "", rate: "", rate_type: "", max_hours: "",
+            ...props, status: "To Do", parent: "", start: "", due: "", who: "", client: "", bill_to: "", project_code: "", rate: "", rate_type: "", max_hours: "",
             include_subprojects: false,
         };
     }

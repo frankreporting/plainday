@@ -328,7 +328,7 @@ const DATA = (more = {}) => ({
     parent: "[[Harbor Web|Harbor Web]]", clientLink: "Harbor Co", billToLink: "Harbor Co",
     invoiceDate: "2026-09-03", periodStart: "2026-09-01", periodEnd: "2026-09-02",
     from: { name: "Juniper Hale", address: ["418 Larkspur Lane"] }, billTo: { name: "Harbor Co", address: ["1 Dock Street"] },
-    projectId: "", requestedBy: "", terms: "Net 30", paymentNote: "Please pay within 30 days.",
+    projectCode: "", requestedBy: "", terms: "Net 30", paymentNote: "Please pay within 30 days.",
     billed: billing.snapshot(modelOf(NOTES).entries.filter((e) => e.billable), modelOf(NOTES), tr), linkText: (p) => tr.basename(p), ...more,
 });
 // What rebuild() hands body(): the freezes the draft's tables hold now
