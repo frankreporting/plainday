@@ -734,11 +734,22 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                                 input.setValue(pick);
                                 check(pick);
                             }
-                            const folder = waiting;
+                            const folder = waiting, was = now().invoices.folder;
                             waiting = null;
-                            if (folder !== null && folder !== now().invoices.folder) void store(s, "invoices", { folder });
                             if (folder !== null) problem(s, missing(folder) ? `“${folder}” doesn't exist yet. Invoice will create it.` : "", false);
                             input?.setValue(folder ?? now().invoices.folder);
+                            // Plainday reads only the folder set here, so the invoices in the one before move too,
+                            // after asking; Cancel puts the field back (OBS-344)
+                            if (folder !== null && folder !== was) {
+                                void plainday.Invoice.changeFolder(was, folder, async () => {
+                                    await store(s, "invoices", { folder });
+                                    return now().invoices.folder === folder;
+                                }).then((moved) => {
+                                    if (moved !== null) return;
+                                    input?.setValue(now().invoices.folder);
+                                    problem(s, missing(now().invoices.folder) ? `“${now().invoices.folder}” doesn't exist yet. Invoice will create it.` : "", false);
+                                }).catch((e) => console.error("Plainday: couldn't move the invoices", e));
+                            }
                         };
                         /** @param {string} v */
                         const check = (v) => {
@@ -1005,7 +1016,7 @@ export default class PlaindaySettingTab extends PluginSettingTab {
             const rules = plainday.DatePrompt.weekRules(), places = plainday.TimeReport.periodPlaces();
             /** @type {Record<"week" | "month" | "year", TFile[]>} */
             const all = { week: [], month: [], year: [] };
-            for (const f of this.app.vault.getMarkdownFiles()) {
+            for (const f of plainday.TaskIds.ownNotes()) {
                 const unit = plainday.Schedule.periodOf(f, rules, places);
                 if (unit) all[unit].push(f);
             }

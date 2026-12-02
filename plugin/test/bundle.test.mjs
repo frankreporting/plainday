@@ -195,6 +195,7 @@ function load(file = BUNDLE, { stored = null, api13 = true } = {}) {
         addCommand(c) { this.commands.push(c); return c; }
         registerEditorExtension(e) { this.extensions.push(e); }
         addSettingTab(tab) { this.tabs.push(tab); }
+        registerEvent(ref) { (this.events ??= []).push(ref); }
         async loadData() { return stored; }
         async saveData(data) { this.saved.push(JSON.parse(JSON.stringify(data))); }
     }
@@ -227,13 +228,15 @@ function load(file = BUNDLE, { stored = null, api13 = true } = {}) {
     const local = new Map([["plainday-calendar-key", "vault001"]]);
     // The vault the panel's Folders and Note templates rows read (OBS-283): none of their folders or notes, and
     // no Notebook Navigator or Templater, so a blank folder means one beside the daily notes
+    // The vault's listeners, as Plainday registers them: [{ name, cb }]
+    const vaultEvents = [];
     const app = { workspace: { onLayoutReady: (cb) => layout.push(cb) },
-        vault: { getFileByPath: () => null, getFolderByPath: () => null, getMarkdownFiles: () => [], getAllFolders: () => [] },
+        vault: { getFileByPath: () => null, getFolderByPath: () => null, getMarkdownFiles: () => [], getAllFolders: () => [], on: (name, cb) => { const ref = { name, cb }; vaultEvents.push(ref); return ref; } },
         metadataCache: { getFileCache: () => null }, plugins: { plugins: {}, getPlugin: () => null },
         internalPlugins: { plugins: { "daily-notes": { enabled: true, instance: { options: { folder: "Reference/Planner/days", format: "YYYY-MM-DD", template: "Config/Templates/Daily Note" } } } } },
         loadLocalStorage: (k) => local.get(k) ?? null, saveLocalStorage: (k, v) => { local.set(k, v); } };
     const plugin = new module.exports.default(app, { id: "plainday" });
-    return { plugin, layout, notices, suggests };
+    return { plugin, layout, notices, suggests, vaultEvents };
 }
 
 test("every class file is bundled, and made once by name", async () => {
@@ -530,6 +533,20 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
         folder.s.leave();
         await new Promise((r) => setTimeout(r, 0));
         assert.equal(saved()?.folder, "Business/Invoices", "saved on leaving the field");
+        // The invoices in the folder before move too, after asking (OBS-344): Cancel saves nothing and puts the field back
+        const changeFolder = window.plainday.Invoice.changeFolder;
+        const asked = [];
+        window.plainday.Invoice.changeFolder = async (from, to) => { asked.push([from, to]); return null; };
+        const before = plugin.saved.length;
+        folder.s.type("Clients/New");
+        folder.s.leave();
+        assert.equal(folder.s.warning(), "“Clients/New” doesn't exist yet. Invoice will create it.", "while it asks");
+        await new Promise((r) => setTimeout(r, 0));
+        assert.deepEqual(asked, [["Business/Invoices", "Clients/New"]]);
+        assert.equal(plugin.saved.length, before, "Cancel saves nothing");
+        assert.equal(folder.s.control.inputEl.value, "Business/Invoices", "and puts the field back");
+        assert.equal(folder.s.warning(), "", "with the old folder's line, which has none");
+        window.plainday.Invoice.changeFolder = changeFolder;
         // Still typing when Obsidian draws the row again in place: nothing saved
         const count = plugin.saved.length;
         folder.s.type("Clients/Inv");
@@ -881,11 +898,17 @@ test("Settings → Plainday → Folders → Periodic notes: a pattern that would
     // A folder saved before patterns: converted as it loads, to the same place and names
     const stored = { folders: { periodic: "daily-notes", week: "Reference/Planner/weeks" } };
     const { plugin } = load(BUNDLE, { stored });
-    const note = (path) => ({ path, basename: path.slice(path.lastIndexOf("/") + 1, -3), parent: { path: path.slice(0, path.lastIndexOf("/")) } });
+    const note = (path) => ({ path, basename: path.slice(path.lastIndexOf("/") + 1, -3), extension: "md", parent: { path: path.slice(0, path.lastIndexOf("/")) } });
     const files = ["Reference/Planner/weeks/2026w37.md", "Reference/Planner/weeks/2026w38.md", "Reference/Planner/months/2026-09.md", "Reference/Planner/days/2026-09-16.md", "Projects/Kestrel/2026w38.md"].map(note);
-    plugin.app.vault.getMarkdownFiles = () => files;
-    plugin.app.vault.getFolderByPath = (p) => ({ path: p });
-    plugin.app.vault.getRoot = () => ({ name: "", children: [] });
+    // A folder lists the notes and folders directly in it, which Plainday walks (OBS-344)
+    const folderAt = (p) => ({ path: p, name: p.slice(p.lastIndexOf("/") + 1), get children() {
+        const at = p ? `${p}/` : "";
+        const inside = files.filter((f) => f.path.startsWith(at)).map((f) => f.path.slice(at.length));
+        return [...new Set(inside.filter((r) => r.includes("/")).map((r) => r.slice(0, r.indexOf("/"))))].map((d) => folderAt(at + d))
+            .concat(files.filter((f) => f.parent.path === p));
+    } });
+    plugin.app.vault.getFolderByPath = (p) => folderAt(p);
+    plugin.app.vault.getRoot = () => folderAt("");
     await plugin.onload();
     try {
         assert.equal(window.plainday.Settings.get().folders.week, "[Reference/Planner/weeks]/gggg[w]ww");
@@ -1483,6 +1506,22 @@ test("the bundle names no folder on the machine that built it, so a build anywhe
     const text = fs.readFileSync(BUNDLE, "utf8");
     assert.ok(!text.includes(ROOT), `main.js names ${ROOT}`);
     assert.match(text, /^\/\/ plugin\/src\/commands\/schedule\.js$/m, "each class by its path in the repository");
+});
+
+test("a folder Plainday's settings name, renamed in Obsidian, takes its setting with it, through the listener Plainday registers (OBS-344)", async () => {
+    const { plugin, vaultEvents } = load();
+    await plugin.onload();
+    try {
+        const renames = vaultEvents.filter((e) => e.name === "rename");
+        assert.equal(renames.length, 1);
+        assert.ok(plugin.events.includes(renames[0]), "registered, so it ends when Plainday unloads");
+        renames[0].cb({ path: "Work" }, "Projects");
+        await new Promise((r) => setTimeout(r, 0));
+        assert.equal(window.plainday.Settings.folders().projects, "Work");
+        assert.equal(plugin.saved.at(-1).folders.projects, "Work", "and saved");
+    } finally {
+        plugin.onunload();
+    }
 });
 
 test("unloading runs every deconstructor and removes the global", async () => {

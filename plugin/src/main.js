@@ -66,6 +66,11 @@ export default class Plainday extends Plugin {
 
         this.addSettingTab(new PlaindaySettingTab(this.app, this));
 
+        // A folder Plainday's settings name, renamed or moved, takes its setting with it (OBS-344)
+        this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+            void this.attempt("following a renamed folder", async () => { await plainday.Settings.followRename(file.path, oldPath); });
+        }));
+
         this.app.workspace.onLayoutReady(async () => {
             // Unloaded before the layout was ready
             if (window.plainday !== plainday) return;

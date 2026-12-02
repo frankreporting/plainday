@@ -315,6 +315,7 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
             getMarkdownFiles: () => [...vault.keys()].map(fileOf),
             getFileByPath: fileOf, getAbstractFileByPath: (p) => fileOf(p) ?? app.vault.getFolderByPath(p),
             getFolderByPath: (p) => (!p || p === "/" || made.has(p) || [...vault.keys()].some((k) => k.startsWith(`${p}/`)) ? folder(p) : null),
+            getRoot: () => folder(""),
             createFolder: async (p) => {
                 if (made.has(p) || [...vault.keys()].some((k) => k.startsWith(`${p}/`))) throw new Error("Folder already exists.");
                 made.add(p);
@@ -356,7 +357,7 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
         TaskChange: make("taskChange", "TaskChange"), TaskBackfill: make("taskBackfill", "TaskBackfill"), Billing: make("billing", "Billing"), SyncArea: make("syncArea", "SyncArea"),
         PeriodicNotes: make("periodicNotes", "PeriodicNotes"), Plan: make("plan", "Plan"), EventLog: make("eventLog", "EventLog"),
         ProjectNotes: make("projectNotes", "ProjectNotes"), ConvertToProject: make("convertToProject", "ConvertToProject"),
-        CheckOff: make("checkOff", "CheckOff"), CalendarSync: make("calendarSync", "CalendarSync"),
+        CheckOff: make("checkOff", "CheckOff"), CalendarSync: make("calendarSync", "CalendarSync"), Invoice: make("invoice", "Invoice"),
         RefoldDailyNotes: { onLeave: async (f) => { left.push(f.path); } },
     });
     if (!aliases) plainday.PeriodicNotes.alias = () => null;
@@ -366,6 +367,8 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
     Object.assign(plainday.Settings.get().folders, { periodic }, setFolders);
     // Dates written M/D/YY, whatever the daily notes' names (OBS-309), as the demo vault saves it
     Object.assign(plainday.Settings.get().dates, { custom: true, format: "M/D/YY" });
+    // The invoice folder the demo vault sets, the only place outside Projects and Archive invoices are read (OBS-344)
+    plainday.Settings.get().invoices.folder = "Reference/Invoices";
     const ask = plainday.TaskChange.ask.bind(plainday.TaskChange);
     plainday.TaskChange.ask = async (weighed, ...rest) => {
         const days = (list) => [...new Set([...list].sort((a, b) => a.file.basename.localeCompare(b.file.basename)).map((l) => plainday.TaskChange.dayName(l.file)))].join(", ");

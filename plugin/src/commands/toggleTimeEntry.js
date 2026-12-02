@@ -110,7 +110,7 @@ export default class ToggleTimeEntry {
      * @returns {Promise<Choice[]>}
      */
     async choices(report) {
-        const days = app.vault.getMarkdownFiles()
+        const days = plainday.TaskIds.ownNotes()
             .filter((f) => plainday.Schedule.isDailyNote(f))
             .map((file) => ({ file, daysAgo: this.daysAgo(file) }))
             .sort((a, b) => a.daysAgo - b.daysAgo);

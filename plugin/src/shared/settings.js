@@ -1161,6 +1161,39 @@ export default class Settings {
     }
 
     /**
+     * A folder or note renamed or moved in Obsidian (OBS-344): a setting that names it, or a folder holding
+     * it, follows it, as Obsidian updates links, so the settings always name the folders Plainday reads.
+     * Projects, the Inbox, the archive, the invoice folder, the weekly, monthly and yearly notes' patterns
+     * and the error log note; the daily notes' folder is the Daily notes plugin's, and Notebook Navigator's
+     * patterns its own. Saves only when one changed. Returns the keys that changed.
+     * @param {string} path
+     * @param {string} oldPath
+     * @returns {Promise<string[]>}
+     */
+    async followRename(path, oldPath) {
+        const to = (/** @type {string} */ was) => (!was ? null : was === oldPath ? path : was.startsWith(`${oldPath}/`) ? `${path}${was.slice(oldPath.length)}` : null);
+        const folders = this.data.folders, invoices = this.data.invoices;
+        /** @type {string[]} */
+        const changed = [];
+        for (const key of /** @type {const} */ (["projects", "inbox", "archive"])) {
+            const next = to(folders[key]);
+            if (next !== null) { folders[key] = next; changed.push(key); }
+        }
+        for (const unit of /** @type {const} */ (["week", "month", "year"])) {
+            const { folder, dateFolders, format } = Settings.splitPattern(folders[unit]);
+            const next = to(folder);
+            if (next !== null) { folders[unit] = [`[${next}]`, dateFolders, format].filter(Boolean).join("/"); changed.push(unit); }
+        }
+        // A blank error log setting is the note at the top of the vault, which follows the same way
+        const log = to(this.errorLogPath());
+        if (log !== null) { folders.errorLog = log; changed.push("errorLog"); }
+        const invoice = to(invoices.folder);
+        if (invoice !== null) { invoices.folder = invoice; changed.push("invoices"); }
+        if (changed.length) await this.save();
+        return changed;
+    }
+
+    /**
      * Raises the last invoice number to `n`, never lowering it, and saves
      * @param {number} n
      */
