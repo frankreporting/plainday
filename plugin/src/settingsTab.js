@@ -543,6 +543,8 @@ export default class PlaindaySettingTab extends PluginSettingTab {
     // The line at the top of Note templates (Brian, 11/24; his wording from the test round, 11/25, OBS-335). True of all four kinds: Plainday writes
     // its own properties, then adds the template, through Templater when it's on, else with these three
     // filled in by Plainday (a template with Templater code is then left out, with a notice).
+    // The line under Client folders (OBS-368)
+    static CLIENTS_LINE = "Where your clients are, beside other notes if you like. A note tagged client is a client.";
     static TEMPLATES_LINE = "Use templates to customize your notes. Plainday adds its own properties in addition to yours. Works with the Templater plugin, or Plainday can fill in {{title}}, {{date}} and {{time}}.";
 
     // Obsidian 1.13 and later: the sections as setting definitions, drawn and searched by Obsidian
@@ -602,6 +604,9 @@ export default class PlaindaySettingTab extends PluginSettingTab {
     }
 
     hide() {
+        // A client folder row Add folder made and left empty goes with the panel (OBS-368); one with a folder in it
+        // is saved by its own save below
+        this.addingClient = false;
         for (const save of this.waiting?.splice(0) ?? []) save();
     }
 
@@ -853,9 +858,11 @@ export default class PlaindaySettingTab extends PluginSettingTab {
          * with the list open takes the row it highlights only when you chose it (FolderSuggest.chosen),
          * so a folder you didn't choose never replaces what you typed. `more(box, typed)`, when given, draws
          * the field's other lines for what's typed, above that line (the periodic notes' sample, OBS-349),
-         * and `picked(row)` is what a row chosen from the list puts in the field.
+         * and `picked(row)` is what a row chosen from the list puts in the field. `left(value)`, when given, hears
+         * what leaving the field took: the value that reads, or null (a client folder row added and left empty
+         * goes, OBS-368).
          * @param {string} name @param {string} desc
-         * @param {{ saved: () => string, read: (v: string) => { value: string, error?: undefined } | { error: string, value?: undefined }, save: (s: Setting, value: string) => Promise<void>, placeholder: () => string, note: (value: string) => string, list: ((input: HTMLInputElement) => FolderSuggest) | null, was: (value: string) => string, more?: (box: HTMLElement, typed: string) => void, picked?: (row: string) => string }} how
+         * @param {{ saved: () => string, read: (v: string) => { value: string, error?: undefined } | { error: string, value?: undefined }, save: (s: Setting, value: string) => Promise<void>, placeholder: () => string, note: (value: string) => string, list: ((input: HTMLInputElement) => FolderSuggest) | null, was: (value: string) => string, more?: (box: HTMLElement, typed: string) => void, picked?: (row: string) => string, left?: (value: string | null) => void }} how
          * @returns {Row}
          */
         const pathField = (name, desc, how) => field(name, desc, (s) => {
@@ -894,6 +901,7 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                 if (value !== null) problem(s, how.note(value), false);
                 input?.setValue(value ?? how.saved());
                 more(value ?? how.saved());
+                how.left?.(value);
             };
             s.addText((t) => {
                 input = t;
@@ -970,6 +978,9 @@ export default class PlaindaySettingTab extends PluginSettingTab {
             if (wrong) return { error: wrong.problem };
             const planned = meetsPlanner(folder, plan);
             if (planned) return { error: planned };
+            // Nor meet a client folder (OBS-368)
+            const client = settings.meetsClients(folder);
+            if (client) return { error: client };
             // The invoice folder can't be in the archive
             const invoices = now().invoices.folder;
             if (key === "archive" && invoices && billing.folderOf(invoices, folder).taken) return { error: `the invoice folder, ${invoices}, is inside it` };
@@ -988,6 +999,65 @@ export default class PlaindaySettingTab extends PluginSettingTab {
             }),
             was: (value) => `${system[key]} stays ${code(value)}.`,
         });
+        // The client folders (OBS-368): a row each, the first named and saying what they're for, then a row with Add
+        // folder. A row Add folder makes waits, empty and unsaved, until a folder is typed in it; left empty, it
+        // goes. Clearing a saved row takes it out, unless it's the only one. Each follows the rules the three
+        // follow, against them, the periodic notes' folders and the other client folders.
+        /**
+         * @param {number} i the row's place in the list; a row Add folder made is one past its end
+         * @param {string} v
+         * @param {{ plan?: [string, string][], own?: boolean }} [opts]
+         * @returns {{ value: string, error?: undefined } | { error: string, value?: undefined }}
+         */
+        const clientRead = (i, v, { plan = planner(), own = false } = {}) => {
+            const got = billing.pathOf(v);
+            if (got.error) return { error: `it ${got.error}` };
+            const list = now().folders.clients;
+            if (!got.folder) return list.length > 1 || i >= list.length ? { value: "" } : { error: "a folder is needed: New client makes clients there" };
+            const folder = own ? got.folder : spelled(got.folder);
+            if (this.app.vault.getFileByPath(folder)) return { error: "it's a note, not a folder" };
+            const wrong = settings.clientProblem(folder, settings.folders(), list.filter((_, j) => j !== i)) || meetsPlanner(folder, plan);
+            return wrong ? { error: wrong } : { value: folder };
+        };
+        /** @param {number} i @param {string} f @param {[string, string][]} [plan] */
+        const clientTakes = (i, f, plan) => !!clientRead(i, f, { plan, own: true }).value;
+        /** @param {number} i */
+        const clientField = (i) => pathField(i === 0 ? "Client folders" : "", i === 0 ? PlaindaySettingTab.CLIENTS_LINE : "", {
+            saved: () => now().folders.clients[i] ?? "",
+            read: (v) => clientRead(i, v),
+            save: async (s, value) => {
+                const list = [...now().folders.clients];
+                if (value) list[i] = value;
+                else list.splice(i, 1);
+                this.addingClient = false;
+                await store(s, "folders", { clients: list });
+                if (!value) this.redraw();
+            },
+            placeholder: () => (i === 0 ? Settings.CLIENTS[0] : ""),
+            note: (value) => (missingFolder(value) ? `“${value}” doesn't exist yet. Plainday will create it when it first makes a client there.` : ""),
+            list: (input) => new FolderSuggest(this.app, input, i === 0 ? Settings.CLIENTS[0] : "", (f) => clientTakes(i, f), () => {
+                const plan = planner();
+                return (f) => clientTakes(i, f, plan);
+            }),
+            was: (value) => (value ? `The client folder stays ${code(value)}.` : "No folder is added."),
+            // A row Add folder made, left empty, goes
+            left: (value) => {
+                if (value !== "" || i < now().folders.clients.length || !this.addingClient) return;
+                this.addingClient = false;
+                this.redraw();
+            },
+        });
+        /** @returns {Row[]} */
+        const clientRows = () => [
+            ...now().folders.clients.map((_, i) => clientField(i)),
+            ...(this.addingClient ? [clientField(now().folders.clients.length)] : []),
+            row("", "", (s) => {
+                s.addButton((b) => b.setButtonText("Add folder").onClick(() => {
+                    this.addingClient = true;
+                    this.redraw();
+                }));
+            }),
+        ];
         /** @type {Record<"week" | "month" | "year", string>} */
         const periods = { week: "Weekly", month: "Monthly", year: "Yearly" };
         const asBefore = () => plainday.TimeReport.periodFolders({ asBefore: true });
@@ -1005,6 +1075,8 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                 const named = meets.name === meets.folder ? meets.name : `${meets.name} (${meets.folder})`;
                 return { error: meets.how === "is" ? `it's the ${meets.name} folder` : meets.how === "in" ? `it's inside ${named}` : `${named} is inside it` };
             }
+            const client = folder ? settings.meetsClients(folder) : "";
+            if (client) return { error: client };
             return { value: folder === got.folder ? got.pattern : [`[${folder}]`, got.dateFolders, got.format].filter(Boolean).join("/") };
         };
         // The weekly, monthly and yearly notes Plainday finds as the page opens, read once: what a
@@ -1093,15 +1165,15 @@ export default class PlaindaySettingTab extends PluginSettingTab {
             });
         };
 
-        // The Task, Log, Project and Area templates a task note, a log, a project and an area are made with (OBS-283,
-        // OBS-123). Their names are what they make, and their default is the template's name in Templates (OBS-316).
-        // All four are optional (OBS-121, OBS-122, OBS-123).
-        /** @type {Record<"task" | "log" | "project" | "area", string>} */
+        // The Task, Log, Project, Area and Client templates a task note, a log, a project, an area and a client are
+        // made with (OBS-283, OBS-123, OBS-368). Their names are what they make, and their default is the template's
+        // name in Templates (OBS-316). All five are optional (OBS-121, OBS-122, OBS-123).
+        /** @type {Record<"task" | "log" | "project" | "area" | "client", string>} */
         // Named for what they make, without "note": the section says Note templates (Brian, 11/22)
-        const made = { task: "Tasks", log: "Logs", project: "Projects", area: "Areas" };
-        /** @type {Record<"task" | "log" | "project" | "area", string>} */
-        const madeWhat = { task: "task notes", log: "logs", project: "projects", area: "areas" };
-        /** @param {"task" | "log" | "project" | "area"} kind */
+        const made = { task: "Tasks", log: "Logs", project: "Projects", area: "Areas", client: "Clients" };
+        /** @type {Record<"task" | "log" | "project" | "area" | "client", string>} */
+        const madeWhat = { task: "task notes", log: "logs", project: "projects", area: "areas", client: "clients" };
+        /** @param {"task" | "log" | "project" | "area" | "client"} kind */
         const madeField = (kind) => pathField(made[kind], "", {
             saved: () => now().templates[kind],
             read: (v) => {
@@ -1112,8 +1184,8 @@ export default class PlaindaySettingTab extends PluginSettingTab {
             save: (s, value) => store(s, "templates", { [kind]: value }),
             placeholder: () => settings.defaultTemplatePath(kind),
             note: (value) => {
-                // A template you named that isn't there: a task note, a log, a project or an area is made without
-                // one (OBS-121, OBS-122, OBS-123). A blank field whose template isn't there means none, and says
+                // A template you named that isn't there: a task note, a log, a project, an area or a client is made
+                // without one (OBS-121, OBS-122, OBS-123, OBS-368). A blank field whose template isn't there means none, and says
                 // nothing (OBS-335).
                 if (missingNote(value)) return `“${value}” isn't in the vault, so ${madeWhat[kind]} are made without a template.`;
                 const path = value || settings.defaultTemplatePath(kind);
@@ -1247,6 +1319,7 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                     systemField("projects"),
                     systemField("inbox"),
                     systemField("archive"),
+                    ...clientRows(),
                     {
                         ...row("Periodic notes", "", () => {}),
                         page: { displayValue: shownValue, desc: drawn ? cautionLine(drawn) : "", sections: periodicSections() },
@@ -1257,7 +1330,7 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                 heading: "Note templates",
                 // What Plainday does with a template, first in the section: a row with no name and no control,
                 // since a section has no description of its own (OBS-335)
-                rows: [row("", PlaindaySettingTab.TEMPLATES_LINE, () => {}), madeField("task"), madeField("log"), madeField("project"), madeField("area")],
+                rows: [row("", PlaindaySettingTab.TEMPLATES_LINE, () => {}), madeField("task"), madeField("log"), madeField("project"), madeField("area"), madeField("client")],
             },
             {
                 heading: "Other",

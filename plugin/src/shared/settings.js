@@ -50,6 +50,11 @@ export default class Settings {
     //     into the pattern for the same place and names ("Planner/weeks" → "[Planner/weeks]/gggg[w]ww"). Every command reads them from here (folders(), errorLogPath()), so no folder is written
     //     into a command. Changing one moves no notes. The daily notes' folder, name and template are
     //     the Daily notes plugin's, never asked again here.
+    //   - folders.clients (OBS-368): the client folders, one or more ("Clients" as it comes), where New client
+    //     makes a client note. They can hold notes that aren't clients: the `client` tag says which are. Each
+    //     is a folder that isn't Projects, the Inbox or the archive, inside one or holding one, nor inside or
+    //     holding another client folder. One that clashes as Plainday loads is left out, with a notice, and
+    //     never resets the three (normalize, clientsDropped).
     //   - folders.periodic (OBS-283): who owns the daily, weekly, monthly and yearly notes, which is one
     //     choice rather than a rule per note type: "daily-notes" (Plainday + the Daily Notes plugin: the
     //     plugin keeps the daily notes, Plainday the weekly, monthly and yearly folders and templates) or
@@ -112,6 +117,8 @@ export default class Settings {
     // vault from before changes nothing. TimeReport keeps a copy for where Plainday isn't loaded (the
     // Raycast timer, the private tests), which settings.test.mjs holds to this one.
     static FOLDERS = { projects: "Projects", inbox: "Inbox", archive: "Archive" };
+    // The client folders in a new vault (OBS-368), kept apart from FOLDERS, which TimeReport copies
+    static CLIENTS = ["Clients"];
     // What each of the three is called in a message, by its setting's name
     static FOLDER_NAMES = { projects: "Projects", inbox: "Inbox", archive: "Archive" };
     // The weekly, monthly and yearly notes, by their unit
@@ -131,7 +138,7 @@ export default class Settings {
     // at the top of the vault: the same in every vault, and never a folder of this repository's
     // (Brian, 2026-11-17; Templates rather than Templater's folder, OBS-316, 11/22).
     static TEMPLATE_FOLDER = "Templates";
-    static TEMPLATE_NAMES = { task: "Task", log: "Log", project: "Project", area: "Area", week: "Weekly Note", month: "Monthly Note", year: "Yearly Note" };
+    static TEMPLATE_NAMES = { task: "Task", log: "Log", project: "Project", area: "Area", client: "Client", week: "Weekly Note", month: "Monthly Note", year: "Yearly Note" };
     // The error log note a blank setting means: at the top of the vault, in every vault (OBS-295)
     static ERROR_LOG = "Plainday error log.md";
     // The properties Plainday writes itself into each kind of note it makes, which a template's own
@@ -141,8 +148,9 @@ export default class Settings {
     // OBS-122). List properties are combined with a template's, not replaced, so they never warn. A project's or an
     // area's template may set any of Plainday's other properties (a `rate_type`, a `status`), so they never warn
     // either (ProjectNotes, OBS-123).
-    /** @type {Partial<Record<"week" | "month" | "year" | "task" | "log" | "project" | "area", string[]>>} */
-    static WRITES = { week: ["aliases"], month: ["aliases"], year: [], task: ["tags", "parent", "due"], log: ["parent", "date", "time", "endTime", "who"], project: [], area: [] };
+    // A client's template may set them too (OBS-368).
+    /** @type {Partial<Record<"week" | "month" | "year" | "task" | "log" | "project" | "area" | "client", string[]>>} */
+    static WRITES = { week: ["aliases"], month: ["aliases"], year: [], task: ["tags", "parent", "due"], log: ["parent", "date", "time", "endTime", "who"], project: [], area: [], client: [] };
     static COMBINED = ["tags", "aliases"];
     // What loading says when the saved Projects, Inbox or archive didn't read: at the start, and when
     // Sync brings such a file
@@ -171,8 +179,8 @@ export default class Settings {
      *   editor: { listCursor: boolean, taskMarkers: boolean },
      *   dates: { custom: boolean, format: string },
      *   calendars: { range: string, list: Calendar[], recurring: Recurring[] | null },
-     *   folders: { projects: string, inbox: string, archive: string, periodic: string, week: string, month: string, year: string, errorLog: string, patterns: boolean },
-     *   templates: { week: string, month: string, year: string, task: string, log: string, project: string, area: string },
+     *   folders: { projects: string, inbox: string, archive: string, clients: string[], periodic: string, week: string, month: string, year: string, errorLog: string, patterns: boolean },
+     *   templates: { week: string, month: string, year: string, task: string, log: string, project: string, area: string, client: string },
      * }}
      * @typedef {{ id: string, name: string, account: string, address: string, on: boolean }} Calendar
      */
@@ -182,8 +190,8 @@ export default class Settings {
             editor: { listCursor: true, taskMarkers: true },
             dates: { custom: false, format: "" },
             calendars: { range: Settings.DEFAULT_RANGE, list: [], recurring: null },
-            folders: { ...Settings.FOLDERS, periodic: "", week: "", month: "", year: "", errorLog: "", patterns: true },
-            templates: { week: "", month: "", year: "", task: "", log: "", project: "", area: "" },
+            folders: { ...Settings.FOLDERS, clients: [...Settings.CLIENTS], periodic: "", week: "", month: "", year: "", errorLog: "", patterns: true },
+            templates: { week: "", month: "", year: "", task: "", log: "", project: "", area: "", client: "" },
         };
     }
 
@@ -272,7 +280,11 @@ export default class Settings {
             if (read.folder && !read.error) out.folders[key] = read.folder;
         }
         if (this.foldersProblem(out.folders, billing)) Object.assign(out.folders, Settings.FOLDERS);
-        for (const key of /** @type {const} */ (["task", "log", "project", "area"])) out.templates[key] = this.notePathOf(templates[key], billing).path;
+        // The client folders after the three, each on its own: one that clashes is left out, and never
+        // resets the three (OBS-368). None left (all clashed, or a list emptied by hand) is "Clients" again,
+        // unless that clashes too.
+        out.folders.clients = this.clientsOf(folders.clients, out.folders, billing).clients;
+        for (const key of /** @type {const} */ (["task", "log", "project", "area", "client"])) out.templates[key] = this.notePathOf(templates[key], billing).path;
         for (const unit of /** @type {("week" | "month" | "year")[]} */ (Settings.PERIODS)) {
             let typed = typeof folders[unit] === "string" ? folders[unit] : null;
             // From before OBS-349, a plain folder: the pattern for the same place and names
@@ -590,6 +602,89 @@ export default class Settings {
     }
 
     /**
+     * The client folders, as they're set (OBS-368)
+     * @returns {string[]}
+     */
+    clientFolders() {
+        return this.data.folders.clients;
+    }
+
+    /**
+     * The client folder `path` is in, subfolders included, or null: what says a note is where a client goes
+     * @param {string} path a note's or a folder's
+     * @returns {string | null}
+     */
+    clientFolderOf(path) {
+        const p = String(path ?? "").toLowerCase();
+        return this.clientFolders().find((f) => p.startsWith(`${f.toLowerCase()}/`)) ?? null;
+    }
+
+    /**
+     * The client folders a data file or a copy names, read: { clients, dropped }, each that reads and holds
+     * together kept in order, and each that doesn't, with why (clientProblem), in `dropped`. A missing or
+     * empty list is "Clients" as it comes; so is a list none of whose folders is kept, unless "Clients"
+     * clashes too, which leaves none.
+     * @param {unknown} raw
+     * @param {{ projects: string, inbox: string, archive: string }} three
+     * @param {{ pathOf: PathOf }} [billing]
+     * @returns {{ clients: string[], dropped: { folder: string, problem: string }[] }}
+     */
+    clientsOf(raw, three, billing = plainday.Billing) {
+        const given = Array.isArray(raw) && raw.length ? raw : Settings.CLIENTS;
+        /** @type {string[]} */
+        const clients = [];
+        /** @type {{ folder: string, problem: string }[]} */
+        const dropped = [];
+        for (const item of given) {
+            const read = billing.pathOf(typeof item === "string" ? item : null);
+            const shown = typeof item === "string" ? item.trim() : JSON.stringify(item);
+            if (read.error) { dropped.push({ folder: shown, problem: `it ${read.error}` }); continue; }
+            if (!read.folder) continue;
+            const problem = this.clientProblem(read.folder, three, clients);
+            if (problem) dropped.push({ folder: read.folder, problem });
+            else clients.push(read.folder);
+        }
+        if (!clients.length && given !== Settings.CLIENTS) return { clients: this.clientsOf(Settings.CLIENTS, three, billing).clients, dropped };
+        return { clients, dropped };
+    }
+
+    /**
+     * Why `folder` can't be a client folder beside the three system folders and the other client folders
+     * `others`, or "": it's one of them, inside one or holds one ("it's inside Projects")
+     * @param {string} folder
+     * @param {{ projects: string, inbox: string, archive: string }} three
+     * @param {string[]} others
+     * @returns {string}
+     */
+    clientProblem(folder, three, others) {
+        const meets = this.overlap(folder, three);
+        if (meets) {
+            const named = meets.name === meets.folder ? meets.name : `${meets.name} (${meets.folder})`;
+            return meets.how === "is" ? `it's the ${meets.name} folder` : meets.how === "in" ? `it's inside ${named}` : `${named} is inside it`;
+        }
+        return this.meetsClients(folder, others);
+    }
+
+    /**
+     * Where `folder` meets one of the client folders `clients`, said from the folder's side ("it's inside the
+     * client folder Clients"), or "": the check Projects, the Inbox, the archive, a periodic notes folder and
+     * another client folder each make against them (OBS-368)
+     * @param {string} folder
+     * @param {string[]} [clients]
+     * @returns {string}
+     */
+    meetsClients(folder, clients = this.clientFolders()) {
+        const a = String(folder).toLowerCase();
+        for (const f of clients) {
+            const b = f.toLowerCase();
+            if (a === b) return `it's the client folder ${f}`;
+            if (a.startsWith(`${b}/`)) return `it's inside the client folder ${f}`;
+            if (b.startsWith(`${a}/`)) return `the client folder ${f} is inside it`;
+        }
+        return "";
+    }
+
+    /**
      * What's wrong with a set of the three system folders, or null: the first that doesn't read, is the
      * top of the vault, or holds another or sits inside it (or is it), with the one it meets. `first`,
      * the one you're changing, is checked first.
@@ -657,7 +752,7 @@ export default class Settings {
     /**
      * Where a template of `kind` sits when its field is blank: Templates/<its name>.md, in every vault
      * (OBS-316). The panel shows it, and the commands use it.
-     * @param {"task" | "log" | "project" | "area" | "week" | "month" | "year"} kind
+     * @param {"task" | "log" | "project" | "area" | "client" | "week" | "month" | "year"} kind
      * @returns {string}
      */
     defaultTemplatePath(kind) {
@@ -1059,6 +1154,8 @@ export default class Settings {
         this.foldersSaved = this.hasFolders(raw);
         this.data = this.normalize(this.upgraded(raw) ?? {});
         if (this.foldersDropped(raw, this.data)) new Notice(this.droppedNotice(), 0);
+        const clients = this.clientsDropped(raw, this.data);
+        if (clients) new Notice(clients, 0);
         if (this.unreadable) {
             new Notice(`Plainday couldn't read its settings file, ${plugin.manifest.dir}/data.json, so it's using the defaults. It leaves the file as it is until you change a setting in Settings → Plainday or paste your settings again.`, 0);
         }
@@ -1091,6 +1188,22 @@ export default class Settings {
         const f = typeof raw === "object" && raw !== null && typeof raw.folders === "object" && raw.folders !== null ? raw.folders : null;
         if (!f) return false;
         return /** @type {const} */ (["projects", "inbox", "archive"]).some((k) => typeof f[k] === "string" && f[k].trim() !== "" && billing.pathOf(f[k]).folder !== settings.folders[k]);
+    }
+
+    /**
+     * What loading says when a client folder a data file names was left out (OBS-368), or "": each, and why
+     * @param {Raw} raw
+     * @param {ReturnType<Settings["defaults"]>} settings
+     * @param {{ pathOf: PathOf }} [billing]
+     * @returns {string}
+     */
+    clientsDropped(raw, settings, billing = plainday.Billing) {
+        const f = typeof raw === "object" && raw !== null && typeof raw.folders === "object" && raw.folders !== null ? /** @type {Record<string, unknown>} */ (raw.folders) : null;
+        if (!f || !Array.isArray(f.clients)) return "";
+        const { dropped } = this.clientsOf(f.clients, settings.folders, billing);
+        if (!dropped.length) return "";
+        const each = dropped.map((d) => `\`${d.folder}\` (${d.problem})`).join("; ");
+        return `Plainday left out ${dropped.length === 1 ? "a client folder" : "client folders"} its settings file names: ${each}. Check them in Settings → Plainday → Folders.`;
     }
 
     // A data file or a copy with `three` (Projects, the Inbox and the archive) in place of its own
@@ -1163,8 +1276,8 @@ export default class Settings {
     /**
      * A folder or note renamed or moved in Obsidian (OBS-344): a setting that names it, or a folder holding
      * it, follows it, as Obsidian updates links, so the settings always name the folders Plainday reads.
-     * Projects, the Inbox, the archive, the invoice folder, the weekly, monthly and yearly notes' patterns
-     * and the error log note; the daily notes' folder is the Daily notes plugin's, and Notebook Navigator's
+     * Projects, the Inbox, the archive, the client folders (OBS-368), the invoice folder, the weekly, monthly
+     * and yearly notes' patterns and the error log note; the daily notes' folder is the Daily notes plugin's, and Notebook Navigator's
      * patterns its own. Saves only when one changed. Returns the keys that changed.
      * @param {string} path
      * @param {string} oldPath
@@ -1179,6 +1292,9 @@ export default class Settings {
             const next = to(folders[key]);
             if (next !== null) { folders[key] = next; changed.push(key); }
         }
+        // The client folders, each on its own (OBS-368)
+        const clients = folders.clients.map((f) => to(f) ?? f);
+        if (clients.some((f, i) => f !== folders.clients[i])) { folders.clients = clients; changed.push("clients"); }
         for (const unit of /** @type {const} */ (["week", "month", "year"])) {
             const { folder, dateFolders, format } = Settings.splitPattern(folders[unit]);
             const next = to(folder);
@@ -1270,6 +1386,8 @@ export default class Settings {
         if (raw !== null && !this.hasDates(raw)) kept.dates = { ...this.data.dates };
         this.data = kept;
         if (dropped) new Notice(Settings.DROPPED_SYNC, 0);
+        const clients = this.clientsDropped(given, kept);
+        if (clients) new Notice(clients, 0);
         // save() sets both flags once the write lands; until then they stay as they were, so a write
         // that fails can't let the next reload take the defaults over this device's (OBS-283)
         if (keep || keepFolders || dropped || keepRecurring) await this.save();

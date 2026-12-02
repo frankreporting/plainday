@@ -1,7 +1,8 @@
 ---
 id: 2026082710385571
 aliases:
-tags: 
+tags:
+  - client
 email: hello@kestrel-outfitters.example
 phone: 555-0100
 website: https://kestrel-outfitters.example

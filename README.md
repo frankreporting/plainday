@@ -94,6 +94,7 @@ All of them are in the command palette as "Plainday: …". [The manual's *Comman
 | Add project link | Says which project or area a task belongs to, on every line of the task |
 | Move to project | Moves the note you're on into a project or area, and its tasks follow |
 | New project, New area | Makes a project or an area: a folder with its note, in your projects folder |
+| New client | Makes a client's note, tagged `client`, in one of your client folders |
 | Convert to project | Turns the selected text into a new project, and links it there |
 | Toggle time entry | Starts or stops a timer on the task or event you're on; anywhere else, picks one |
 | Jump to date | Opens the note for a date in words: `friday`, `next week`, `oct 2` |
@@ -128,7 +129,7 @@ Each link works like a password, so Plainday keeps it in that device's secret st
 - **Network:** Plainday goes online only to download the calendar links you add, and sends nothing.
 - **No account, no payment, no ads, no telemetry.**
 - **Only your vault:** Plainday reads and writes files only inside your vault. Its settings are in its own data file there (`.obsidian/plugins/plainday/`), calendar links in each device's secret storage, and what the syncing device remembers about events in Obsidian's storage on that device.
-- **Only its own folders:** Plainday reads the notes in the folders its settings name: projects, the inbox, the archive, invoices, and the daily, weekly, monthly and yearly notes. It also reads the templates and error log its settings name, and a note elsewhere only when one of those links to it, such as a project's client note. The settings' note and folder pickers list every note and folder to choose from, as Obsidian's own do.
+- **Only its own folders:** Plainday reads the notes in the folders its settings name: projects, the inbox, the archive, clients, invoices, and the daily, weekly, monthly and yearly notes. It also reads the templates and error log its settings name, and a note elsewhere only when one of those links to it, such as a project's client note. The settings' note and folder pickers list every note and folder to choose from, as Obsidian's own do.
 - **What it changes on its own:**
 	- on a computer, as the vault opens, the time report's blocks in project, area and periodic notes and the timesheets, making a weekly, monthly or yearly note it needs, and its list of Problems in the error log note;
 	- a new daily, weekly, monthly or yearly note's alias and folder;

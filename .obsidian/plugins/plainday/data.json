@@ -28,6 +28,10 @@
     "projects": "Projects",
     "inbox": "Inbox",
     "archive": "Archive",
+    "clients": [
+      "Reference/Entities",
+      "Reference/People"
+    ],
     "periodic": "notebook-navigator",
     "week": "",
     "month": "",
@@ -42,6 +46,7 @@
     "task": "Config/Templates/Task.md",
     "log": "Config/Templates/Log.md",
     "project": "Config/Templates/Project.md",
-    "area": "Config/Templates/Area.md"
+    "area": "Config/Templates/Area.md",
+    "client": "Config/Templates/Client.md"
   }
 }

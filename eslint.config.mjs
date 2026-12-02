@@ -49,6 +49,7 @@ export const TYPED = [
     "plugin/src/commands/jumpToDate.js",
     "plugin/src/commands/moveToProject.js",
     "plugin/src/commands/newArea.js",
+    "plugin/src/commands/newClient.js",
     "plugin/src/commands/newEventLog.js",
     "plugin/src/commands/newProject.js",
     "plugin/src/commands/plan.js",

@@ -43,15 +43,15 @@ Projects/
       Kestrel Fall Catalog/      a sub-project: a project folder inside a project
   Household/                     an area with only task notes
 Reference/
-  Entities/
+  Entities/                      organizations, the clients among them tagged client: a client folder (see Clients)
   Invoices/                      every invoice, with Invoices.base as the folder's note: the invoice folder (see Settings)
   Notes/
-  People/
+  People/                        people, also a client folder
   Planner/
     days/ weeks/ months/ years/  the periodic notes
 ```
 
-Area and project names are yours. The folders above are the ones a new vault starts with, and the names this manual uses for them: `Projects`, `Inbox` and `Archive`, the weekly, monthly and yearly notes' folders, the error log note and the invoice folder are settings, in *Settings → Plainday* (see *Settings → Folders*), and the daily notes' folder is the Daily notes plugin's. Every command reads them from there, and **Plainday reads only the notes in these folders**, the templates and error log its settings name, and a note elsewhere that one of them links to, such as a project's client note. Keep a note Plainday shouldn't read anywhere else. The templates in `Config/Templates/` still name these folders until notes are made in code, so in a vault that uses them, keep the folders as they are for now (see *Settings → Folders*).
+Area and project names are yours. The folders above are the ones a new vault starts with, and the names this manual uses for them: `Projects`, `Inbox` and `Archive`, the client folders (`Clients` in a new vault), the weekly, monthly and yearly notes' folders, the error log note and the invoice folder are settings, in *Settings → Plainday* (see *Settings → Folders*), and the daily notes' folder is the Daily notes plugin's. Every command reads them from there, and **Plainday reads only the notes in these folders**, the templates and error log its settings name, and a note elsewhere that one of them links to, such as a project's client note. Keep a note Plainday shouldn't read anywhere else. The templates in `Config/Templates/` still name these folders until notes are made in code, so in a vault that uses them, keep the folders as they are for now (see *Settings → Folders*).
 
 ## Naming conventions
 
@@ -68,26 +68,28 @@ Area and project names are yours. The folders above are the ones a new vault sta
 
 - Every note has at least `id` and `tags`. The `id` is a 16-digit timestamp in [Moment.js format](https://momentjs.com/docs/#/displaying/format/) `YYYYMMDDHHmmssSS`.
 - Daily and monthly notes are the exception: their frontmatter is only an alias (see *The periodic notes*).
-- Notes are made by Templater, and `Config/Templates/Get Template.md` picks the template from the title you type; the periodic notes, task notes, event logs, projects and areas are Plainday's (see *The periodic notes*, *Add note*, *Log notes* and *New project*). A note made any other way (a script, the CLI) needs its frontmatter written the same way by hand.
+- Notes are made by Templater, and `Config/Templates/Get Template.md` picks the template from the title you type; the periodic notes, task notes, event logs, projects, areas and clients are Plainday's (see *The periodic notes*, *Add note*, *Log notes*, *New project* and *New client*). A note made any other way (a script, the CLI) needs its frontmatter written the same way by hand.
 
 ## Clients
 
-A client is a note of your own, anywhere in the vault. A project's `client` links the note for whoever the work is for, and its `bill_to` the one that pays, when that's someone else. The demo's Kestrel Outfitters 2026 has `client: "[[Kestrel Outfitters]]"`, and its client note holds:
+A client is a note tagged `client` in one of your client folders (*Settings → Plainday → Folders*). The folders can hold notes that aren't clients, such as your people and organizations: the tag says which are. *New client* makes one. A project's `client` links the note for whoever the work is for, and its `bill_to` the one that pays, when that's someone else. The demo's Kestrel Outfitters 2026 has `client: "[[Kestrel Outfitters]]"`, and its client note holds:
 
 ```yaml
+tags:
+  - client
 code: KES
 address:
   - 40 Trailhead Road
   - Pinecrest, ST 00000
 ```
 
-- **The note needs nothing in it.** *Invoice* only needs it to exist: a name typed in `client` or `bill_to` with no note of that name stops it with "isn't a note yet". Make the note, then run *Invoice* again.
+- **The note needs nothing in it.** *Invoice* only needs it to exist: a name typed in `client` or `bill_to` with no note of that name stops it with "isn't a note yet". Make the note with *New client*, then run *Invoice* again.
 - **What an invoice reads from it,** all optional:
 	- `billing_name`: the name on the invoice, when it isn't the note's name (the demo's Friends of Pinecrest Library);
 	- `address`: a list, a line each;
 	- `code`: the letters after an invoice's number (`1001-KES`). *Invoice* asks for it the first time and saves it here.
 - **Which note an invoice bills,** the project's or a parent's: see *Invoices → Making one*.
-- **The demo** keeps clients in `Reference/Entities` and people in `Reference/People`, made with `!entity` and `!person` through its own Templater setup (see *Templates*). Plainday needs neither.
+- **The demo's client folders** are `Reference/Entities` and `Reference/People`. Its three organizations are tagged `client`; its two people, contacts at them, aren't. Its Clients template is `Config/Templates/Client.md`.
 
 ## Areas, projects and task notes
 
@@ -1113,6 +1115,18 @@ Harbor Mural   →   Projects/Harbor Mural/Harbor Mural.md
 
 The same for an area: `Studio` makes `Projects/Studio/Studio.md`, with `aliases: 🗃️.Studio` and `tags: area`, then the Area template. It replaces typing `!area …` as a title, or clicking a `🗃️.Name` link to an area not made yet.
 
+### New client
+
+Asks for a name, and which client folder when you have more than one (the first is picked), and makes the client's note there, then opens it with the cursor below its properties.
+
+```
+Juniper Press, Reference/Entities   →   Reference/Entities/Juniper Press.md
+                                          tags: client, billing_name, address, code
+```
+
+- **What it gets:** `tags: client`, and what an invoice reads from it, empty (see *Clients*), then the Clients template if there is one, run as *New project* runs the Project template. No alias.
+- **A name that can't be used** keeps the box open with a line saying why, by *New project*'s rules: another note has the name, anywhere in the vault; it's how periodic notes are named; or it holds a character a link can't.
+
 ### Convert to project
 
 Turns the selected text into a project, made as *New project* makes one, and puts a link to it in place of the selection. The note isn't opened: you stay where you were. *Move to project* files it under an area or another project afterwards. A selection that can't name a project opens *New project*'s box with the text in it and the reason under it. A name changed there is linked under the words you selected, so the sentence reads as before: `[[Holiday Window Display 2026|Holiday Window Display]]`.
@@ -1160,15 +1174,16 @@ Plainday's settings are in *Settings → Plainday*, not in a note: Plainday keep
 
 ### Folders
 
-Where Plainday finds and files notes. Every command reads them from here, and Plainday reads only the notes in them and in the invoice folder (see *Folder structure*). Three folders, then *Periodic notes*, which opens a page of its own.
+Where Plainday finds and files notes. Every command reads them from here, and Plainday reads only the notes in them and in the invoice folder (see *Folder structure*). Three folders, the client folders, then *Periodic notes*, which opens a page of its own.
 
-- **Renaming or moving a folder in Obsidian** takes its setting with it, as Obsidian updates links: `Projects`, the `Inbox`, `Archive`, the invoice folder, and the folder in a weekly, monthly or yearly pattern, when the folder itself moves or one holding it does. Moving the error log note does the same. The daily notes' folder is the Daily notes plugin's, and Notebook Navigator's patterns are its own, so Plainday leaves them alone.
+- **Renaming or moving a folder in Obsidian** takes its setting with it, as Obsidian updates links: `Projects`, the `Inbox`, `Archive`, each client folder, the invoice folder, and the folder in a weekly, monthly or yearly pattern, when the folder itself moves or one holding it does. Moving the error log note does the same. The daily notes' folder is the Daily notes plugin's, and Notebook Navigator's patterns are its own, so Plainday leaves them alone.
 - **Changing a folder here moves no notes:** to move them, move the folder in Obsidian, which keeps every link, and the setting follows. That holds for every folder here and on the Periodic notes page, so the fields don't each repeat it. The invoice folder is the one exception: changing it moves the invoices, after asking (see *Where invoices live*).
 
 - **Projects:** every project and area, `Projects` as it comes.
 - **Inbox:** where Plainday puts a note it makes before the note has a project, `Inbox` as it comes: *Add note* on a line with no ⭕ or 🗃️ makes its task note or log there, and it waits there, still counted, until *Move to project* or *Add project link* files it. It's Plainday's own: notes you make yourself go where Obsidian's *Default location for new notes* says, which Plainday doesn't read or change.
 - **Archive:** finished projects, which no command works on, `Archive` as it comes.
-- Each of the three is a folder, not the top of the vault, and none is inside another, nor holds the daily notes' folder or the weekly, monthly or yearly notes' folders, nor sits inside one: one that breaks this is refused, with a line under the field that says why ("it's inside Projects"). The archive can't hold the invoice folder either. A folder is taken as the vault spells it, folder by folder (`projects/clients` is `Projects/Clients`), and a path that names a note rather than a folder is refused. A folder whose name holds `[`, `]`, `#` or `^` is refused too, since Plainday writes links to the notes it files and those characters break a link. Each field's list offers only what that field would take; leaving the field while the list is open takes the highlighted row only when you chose it — the highlight has moved off the first row, or the row starts with what you typed — so the row Obsidian highlights by itself never replaces what you typed. Messages name the folders as you've set them: with Projects set to `Work` and the Inbox to `Waiting`, *Due date* says a note "isn't in Work or Waiting".
+- **Client folders:** where your clients are (see *Clients*), `Clients` as it comes, with the line "Where your clients are, beside other notes if you like. A note tagged client is a client." A row each, and *Add folder* for another; clearing a row takes it out, but the last one stays. Folders inside them count too. Each follows the rules below, and can't be inside another client folder or hold one. A client folder that breaks them as Plainday starts (a settings file changed by hand or by Sync) is left out, with a notice saying why; Projects, the Inbox and the archive stay as they are.
+- Each of the three is a folder, not the top of the vault, and none is inside another or a client folder, nor holds one, nor holds the daily notes' folder or the weekly, monthly or yearly notes' folders, nor sits inside one: one that breaks this is refused, with a line under the field that says why ("it's inside Projects"). The archive can't hold the invoice folder either. A folder is taken as the vault spells it, folder by folder (`projects/clients` is `Projects/Clients`), and a path that names a note rather than a folder is refused. A folder whose name holds `[`, `]`, `#` or `^` is refused too, since Plainday writes links to the notes it files and those characters break a link. Each field's list offers only what that field would take; leaving the field while the list is open takes the highlighted row only when you chose it — the highlight has moved off the first row, or the row starts with what you typed — so the row Obsidian highlights by itself never replaces what you typed. Messages name the folders as you've set them: with Projects set to `Work` and the Inbox to `Waiting`, *Due date* says a note "isn't in Work or Waiting".
 - **Not yet:** CalNav's *Open Log Note* still files a new log in `Inbox`.
 
 #### Periodic notes
@@ -1183,13 +1198,13 @@ One choice decides who owns the daily, weekly, monthly and yearly notes, rather 
 	- **The line under the field shows the note it makes now,** as you type: "This week's note: `Journal/2026/2026w48`". The *Daily notes* row shows "Today's note" the same way.
 	- **A name that doesn't give the whole date,** such as `[W]ww`, gets a red line (see *The periodic notes*).
 	- **Notes under the old pattern stay where they are,** and Plainday no longer finds them. While you change a pattern, a line says how many, naming one, until you move or rename them to match.
-	- **Refused:** `#` or `^`, a bracket that doesn't close, and a folder that is Projects, the Inbox or the archive, holds one, or sits inside one.
+	- **Refused:** `#` or `^`, a bracket that doesn't close, and a folder that is Projects, the Inbox, the archive or a client folder, holds one, or sits inside one.
 	- **A folder set before patterns** became the pattern for the same place and names: `Reference/Planner/weeks` is now `[Reference/Planner/weeks]/gggg[w]ww`.
 - **Notebook Navigator:** its calendar keeps all four, folders and templates alike — its patterns under *Calendar*, and its own template per calendar (`calendarCustomWeekTemplate` and the rest, under a template folder of its own). Plainday reads them from it and asks for nothing: each row says they're set in Notebook Navigator, and shows the note it makes now. Plainday still needs the template, because it makes a missing periodic note itself when *Jump to date*, *Schedule* or the time report reaches one. A template only adds content: the folder and the alias are Plainday's. A pattern with folders by date files each note in the folders its date gives, and no periodic notes folder means the top of the vault, so Navigator's own defaults work as they come (see *The periodic notes*). A note type with no pattern is Plainday's own, named and filed as with the Daily notes plugin.
 - **Notes from before folders by date:** until Plainday followed them, it kept the notes of a Navigator pattern with folders by date, or with no periodic notes folder, beside the daily notes. Those stay where they are and no longer count: move each into the folder its date gives.
 - **Nothing is chosen until you choose.** Plainday never picks one itself, so installing Notebook Navigator, whose calendar is on as it comes, never moves where Plainday looks for your daily notes. A vault from before this setting has nothing chosen either: choose once.
 - **An orange line** under *Periodic notes*, and under *Define periodic notes using* on its page, says what's wrong while nothing is chosen ("Choose who keeps your periodic notes. Until then, Plainday finds none."), or while the one chosen is off: the Daily notes core plugin turned off, or Notebook Navigator not on, or its calendar set to the Daily notes plugin's. With nothing chosen, the page shows only the choice.
-- **While the line shows,** *Schedule*, *Due date*, *Add note*, *New event log*, *Add project link*, *Toggle time entry*, *Jump to date*, *Task menu*, *Plan*, *Time report*, *Invoice* and *Sync calendars* change nothing and say what's wrong and where to fix it: "Plainday's periodic notes come from Notebook Navigator, which isn't on. Turn it on, or choose another in Settings → Plainday → Folders → Periodic notes." *New project*, *New area*, *Convert to project*, *Move to project* and *View error logs* work as before. On its own, Plainday writes no time report as the vault opens and finishes no new periodic note; the report catches up at the next start, or with *Time report*, once it's fixed.
+- **While the line shows,** *Schedule*, *Due date*, *Add note*, *New event log*, *Add project link*, *Toggle time entry*, *Jump to date*, *Task menu*, *Plan*, *Time report*, *Invoice* and *Sync calendars* change nothing and say what's wrong and where to fix it: "Plainday's periodic notes come from Notebook Navigator, which isn't on. Turn it on, or choose another in Settings → Plainday → Folders → Periodic notes." *New project*, *New area*, *New client*, *Convert to project*, *Move to project* and *View error logs* work as before. On its own, Plainday writes no time report as the vault opens and finishes no new periodic note; the report catches up at the next start, or with *Time report*, once it's fixed.
 - **A move to Notebook Navigator's calendar** (or away from it) is a change here too: Plainday follows only this choice.
 - **Each folder row without a field** says who sets it, then shows the note it makes now, folders by date included: "Set in Notebook Navigator." and under it "This week's note: `Planner/weeks/2026w48`".
 - **A red line under a row** says the notes' names don't give their whole date, such as daily notes named `MM-DD`, or Navigator's default week pattern `gggg/[W]ww`, which names a week `W40`: "Plainday reads a note's date from its name alone, so it needs the year, month, and day, such as `YYYY-MM-DD`." The name is the part after the format's last `/`; the folders before it say where the note goes, not its date. Navigator's pattern is checked as you typed it. Each row shows the note it makes now, so the line doesn't repeat the name. Nothing else changes: Plainday still takes such notes for this year's, or doesn't find them.
@@ -1202,14 +1217,15 @@ What each kind of note Plainday makes is made from. The periodic notes' template
 > Use templates to customize your notes. Plainday adds its own properties in addition to yours. Works with the Templater plugin, or Plainday can fill in {{title}}, {{date}} and {{time}}.
 
 - **No plugin is needed** for a template: without Templater, Plainday fills in those three itself, and the core Templates plugin needn't be on.
-- **A blank field** means the template's name in `Templates`, at the top of the vault: `Templates/Task.md`, `Log.md`, `Project.md` and `Area.md` here, and `Templates/Weekly Note.md`, `Monthly Note.md` and `Yearly Note.md` under *Periodic notes*. That holds with or without Templater, whose own template folder Plainday doesn't follow. The field's faint text shows it. A blank field whose template isn't there means no template, and says nothing. The demo names its own seven, in `Config/Templates`.
+- **A blank field** means the template's name in `Templates`, at the top of the vault: `Templates/Task.md`, `Log.md`, `Project.md`, `Area.md` and `Client.md` here, and `Templates/Weekly Note.md`, `Monthly Note.md` and `Yearly Note.md` under *Periodic notes*. That holds with or without Templater, whose own template folder Plainday doesn't follow. The field's faint text shows it. A blank field whose template isn't there means no template, and says nothing. The demo names its own eight, in `Config/Templates`.
 - **Tasks:** what *Add note* adds to a task note once Plainday has made it, with its `tags: task`, `parent` and `due` — `Config/Templates/Task.md` in the demo, which writes only an `id`. It's optional:
 	- **with Templater on,** it runs through Templater, which adds its properties to Plainday's;
 	- **with Templater off,** a template with no Templater code goes in with `{{title}}`, `{{date}}` and `{{time}}` filled in, as Obsidian's own Templates plugin fills them; one with Templater code is left out, with a notice;
 	- **with none** (blank with no template there, or a note you named that isn't in the vault, which the row says), the note has Plainday's properties only.
 - **Logs:** what a new event log gets after Plainday's properties (an agenda, headings) — `Config/Templates/Log.md` in the demo, which is empty. It's optional, and runs the way the Tasks template does: through Templater when it's on, filled in without it, left out when it holds Templater code and Templater is off. A template you named that isn't in the vault says so, and logs are made without one.
 - **Projects** and **Areas:** what *New project*, *New area* and *Convert to project* add once Plainday has made the note — `Config/Templates/Project.md` and `Area.md` in the demo, which write only an `id`. They're optional, and run the way the Tasks template does. A template's values fill or replace Plainday's, and Plainday's alias stays first (see *New project*).
-- **A property Plainday writes itself:** when a template sets one that Plainday's own command writes into that kind of note, a line under it says so: "Your template also sets `date`; Plainday writes its own." Plainday's value wins when the note is made, and a list property (`tags`, `aliases`) is combined with the template's, not replaced. Plainday writes an alias into weekly and monthly notes, a list, so their rows never warn; a task note's row warns about `parent` and `due`, a log's about `parent`, `date`, `time`, `endTime` and `who`. The Projects and Areas rows never warn: their templates may set any of Plainday's other properties.
+- **Clients:** what *New client* adds once Plainday has made the note — `Config/Templates/Client.md` in the demo, which writes an `id`, `email`, `phone` and `website`. It's optional, and runs the way the Tasks template does.
+- **A property Plainday writes itself:** when a template sets one that Plainday's own command writes into that kind of note, a line under it says so: "Your template also sets `date`; Plainday writes its own." Plainday's value wins when the note is made, and a list property (`tags`, `aliases`) is combined with the template's, not replaced. Plainday writes an alias into weekly and monthly notes, a list, so their rows never warn; a task note's row warns about `parent` and `due`, a log's about `parent`, `date`, `time`, `endTime` and `who`. The Projects, Areas and Clients rows never warn: their templates may set any of Plainday's other properties.
 
 A settings file that doesn't read (a write cut off, a sync conflict) is left as it is, with a notice: Plainday uses the defaults until you change a setting or paste your settings again.
 
@@ -1301,7 +1317,7 @@ New notes run `Get Template.md`, which picks a template from the title you type:
 | `!person Jane Doe` / `!entity Acme` | Person / Entity | Contact note in `People` / `Entities` |
 | anything else | Empty Note | `id` and `tags` frontmatter |
 
-The periodic notes aren't among them: Plainday makes and finishes those, and keeps the trigger off them (*FinishPeriodicNotes*). Nor are task notes: *Add note* makes them from a task line, with their properties in one write, and keeps the trigger off them too, so a title like `!task Draft the proposal` is a note like any other. Nor are event logs: *Add note* and *New event log* make them (*Log notes*), so a title like `2026-09-16 Kickoff` or `!today Kickoff` is a note like any other too. Nor are projects and areas: *New project*, *New area* and *Convert to project* make them, so `!project Launch plan`, `!area Finance` or a click on `🗃️.Finance` makes a note like any other as well. The four periodic templates are empty, for your own content, and the Task, Project and Area templates hold only an `id`. A note that already has properties is never treated as new: *NewNoteGuard* keeps the trigger off it, and if one still reaches `Get Template.md` that way, the template stops before writing anything, with a notice saying the note already has properties, beside Templater's own error notice (the check is `arrivedNote.js`, below, so it works while the scripts reload). A note made on this device that gets its properties before Templater looks, as a base's *New* button does, still gets its template. No template asks for a project or area, or files a note: Plainday does both.
+The periodic notes aren't among them: Plainday makes and finishes those, and keeps the trigger off them (*FinishPeriodicNotes*). Nor are task notes: *Add note* makes them from a task line, with their properties in one write, and keeps the trigger off them too, so a title like `!task Draft the proposal` is a note like any other. Nor are event logs: *Add note* and *New event log* make them (*Log notes*), so a title like `2026-09-16 Kickoff` or `!today Kickoff` is a note like any other too. Nor are projects and areas: *New project*, *New area* and *Convert to project* make them, so `!project Launch plan`, `!area Finance` or a click on `🗃️.Finance` makes a note like any other as well. The four periodic templates are empty, for your own content, the Task, Project and Area templates hold only an `id`, and the Client template an `id`, `email`, `phone` and `website`. A note that already has properties is never treated as new: *NewNoteGuard* keeps the trigger off it, and if one still reaches `Get Template.md` that way, the template stops before writing anything, with a notice saying the note already has properties, beside Templater's own error notice (the check is `arrivedNote.js`, below, so it works while the scripts reload). A note made on this device that gets its properties before Templater looks, as a base's *New* button does, still gets its template. No template asks for a project or area, or files a note: Plainday does both.
 
 `arrivedNote.js`, the one Templater user script in `Config/Scripts/Templater/`, tells a note that arrived with its properties from a new, empty one (the same rule as *NewNoteGuard*).
 

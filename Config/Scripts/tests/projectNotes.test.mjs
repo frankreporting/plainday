@@ -327,3 +327,86 @@ test("Convert to project: the selection becomes a link to the new project, made 
     assert.equal(x.notes()[DAY], "- [ ] Q4: launch\n");
     assert.deepEqual(Object.keys(x.notes()).filter((k) => k.startsWith("Projects/Q4")), []);
 });
+
+// ------------------------------------------------------------------ clients (OBS-368)
+
+const CLIENT_NOTES = {
+    ...NOTES,
+    "Reference/Entities/Kestrel Outfitters.md": "---\ntags:\n  - client\ncode: KES\n---\n",
+    "Reference/Entities/Harbor Books.md": "---\ntags: [client]\n---\n",
+    "Reference/Entities/Firms/Lark Studio.md": "---\ntags: client\n---\n",
+    "Reference/Entities/Town Council.md": "---\ntags:\n---\n",
+    "Reference/People/Imogen Fenwick.md": "---\ntags:\n---\n",
+    "Elsewhere/Orchard Co.md": "---\ntags: [client]\n---\n",
+};
+const clientVault = (opts = {}) => {
+    const v = standIn({ notes: CLIENT_NOTES, ...opts });
+    v.plainday.Settings.get().folders.clients = ["Reference/Entities", "Reference/People"];
+    return v;
+};
+// A new client as Plainday writes it: its tag and what an invoice reads, empty, and no alias
+const CLIENT_TEXT = "---\ntags:\n  - client\nbilling_name:\naddress:\ncode:\n---\n";
+
+test("make: a client goes straight into the client folder chosen, or the first, tagged client with billing_name, address and code, no alias and no folder of its own", async () => {
+    const v = clientVault();
+    const p = v.plainday.ProjectNotes;
+    const file = await p.make({ kind: "client", name: "Juniper Press" });
+    assert.equal(file.path, "Reference/Entities/Juniper Press.md");
+    assert.equal(v.notes()[file.path], CLIENT_TEXT);
+    const person = await p.make({ kind: "client", name: "Ada Moss", folder: "Reference/People" });
+    assert.equal(person.path, "Reference/People/Ada Moss.md");
+    assert.ok(!v.app.vault.getFolderByPath("Reference/Entities/Juniper Press"), "no folder of its own");
+    // A client folder that isn't there yet is made
+    const w = standIn({ notes: NOTES });
+    assert.equal((await w.plainday.ProjectNotes.make({ kind: "client", name: "Juniper Press" })).path, "Clients/Juniper Press.md", "Clients as it comes");
+});
+
+test("problem: a client's name follows New project's rules, checked against the chosen client folder instead of Projects; with no client folder, make says to set one", async () => {
+    const v = clientVault({ notes: { ...CLIENT_NOTES, "Reference/People/Studio/x.md": "" } });
+    const p = v.plainday.ProjectNotes;
+    assert.equal(p.problem("Kestrel Outfitters", "client"), "A note named “Kestrel Outfitters” already exists. Give this one another name.");
+    assert.equal(p.problem("Q4: Books", "client"), "A name can't contain “:”. Files and links can't hold it.");
+    assert.equal(p.problem("2026-10-01", "client"), "“2026-10-01” is how daily notes are named, so links to it would be mixed up. Give this one another name.");
+    assert.equal(p.problem("", "client"), "Type a name for the client.");
+    assert.equal(p.problem("Studio", "client", "Reference/People"), "A folder named “Studio” is already in Reference/People. Give this one another name.");
+    assert.equal(p.problem("Studio", "client"), "", "the first client folder has none");
+    v.plainday.Settings.get().folders.clients = [];
+    await assert.rejects(p.make({ kind: "client", name: "Juniper Press" }), /Set a client folder in Settings → Plainday → Folders first/);
+});
+
+test("the Clients template: without Templater filled in after Plainday's properties, its id first; through Templater, its id moved first; Plainday's tag kept", async () => {
+    const TPL_CLIENT = "Templates/Client.md";
+    const v = clientVault({ notes: { ...CLIENT_NOTES, [TPL_CLIENT]: "---\nid: 20260916\nemail:\nphone:\nwebsite:\ntags: [contact]\n---\n" } });
+    const file = await v.plainday.ProjectNotes.make({ kind: "client", name: "Juniper Press" });
+    assert.equal(v.notes()[file.path], '---\nid: "20260916"\ntags:\n  - client\n  - contact\nbilling_name:\naddress:\ncode:\nemail:\nphone:\nwebsite:\n---\n');
+    // Through Templater: its properties added after Plainday's, then its id moved first
+    const w = clientVault({ notes: { ...CLIENT_NOTES, "Config/Templates/Client.md": "(the template)" } });
+    w.plainday.Settings.get().templates.client = "Config/Templates/Client.md";
+    const ran = withTemplater(w, (text) => text.replace(/\n---\n$/, "\nid: 2026091612000000\nemail:\nphone:\nwebsite:\n---\n"));
+    const made = await w.plainday.ProjectNotes.make({ kind: "client", name: "Juniper Press" });
+    assert.deepEqual(ran, [`Config/Templates/Client.md on ${made.path}`]);
+    assert.equal(w.notes()[made.path], "---\nid: 2026091612000000\ntags:\n  - client\nbilling_name:\naddress:\ncode:\nemail:\nphone:\nwebsite:\n---\n");
+});
+
+test("New client: the box's name and folder made, then opened with the cursor below the properties; closed, nothing; with no client folder, a notice", async () => {
+    const v = clientVault({ open: DAY, at: 0 });
+    const p = v.plainday.ProjectNotes;
+    p.askClient = async () => ({ name: "Ada Moss", folder: "Reference/People" });
+    const opened = [];
+    v.app.workspace.getLeaf = () => ({ openFile: async (f) => { opened.push(f.path); v.open(f.path, 0); } });
+    Object.defineProperty(v.app.workspace, "activeEditor", { get: () => v.app.workspace.getActiveViewOfType() });
+    await p.create("client");
+    assert.deepEqual(opened, ["Reference/People/Ada Moss.md"]);
+    assert.deepEqual(v.placed(), { line: CLIENT_TEXT.split("\n").length - 1, ch: 0 });
+    p.askClient = async () => null;
+    assert.equal(await p.create("client"), null);
+    v.plainday.Settings.get().folders.clients = [];
+    p.askClient = async () => assert.fail("no box without a client folder");
+    assert.equal(await p.create("client"), null);
+    assert.deepEqual(v.notices, ["Set a client folder in Settings → Plainday → Folders first."]);
+});
+
+test("clients(): the notes tagged client in the client folders, subfolders included, by name; untagged notes and notes elsewhere aren't", () => {
+    const v = clientVault();
+    assert.deepEqual(Array.from(v.plainday.ProjectNotes.clients(), (f) => f.path), ["Reference/Entities/Harbor Books.md", "Reference/Entities/Kestrel Outfitters.md", "Reference/Entities/Firms/Lark Studio.md"]);
+});
