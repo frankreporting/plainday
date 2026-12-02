@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { classScript, readIndex, withWindow } from "../../../plugin/classShape.mjs";
-import { withFolders } from "./standInVault.mjs";
+import { withFolders, YAML } from "./standInVault.mjs";
 const { COMMANDS } = readIndex("commands").exports;
 const { STARTUP } = readIndex("startup").exports;
 
@@ -18,7 +18,7 @@ const here = new URL(".", import.meta.url);
 const notices = [];
 const logged = [];
 const context = withWindow(vm.createContext({
-    plainday: withFolders({}), app: null, window: {}, setTimeout, clearTimeout,
+    plainday: withFolders({}), app: null, window: {}, setTimeout, clearTimeout, getFrontMatterInfo: YAML.getFrontMatterInfo,
     console: { ...console, info: (...a) => logged.push(a) },
     Notice: class { constructor(message) { notices.push(message); } },
 }));
@@ -32,7 +32,8 @@ const TaskIds = load("taskIds.js", "TaskIds");
 const TaskChange = load("taskChange.js", "TaskChange");
 
 // Fresh instances on a stand-in vault. `notes` maps each path to its tags (null: no cache, as for
-// a PDF); `texts` holds the text of the notes that get read; `links` is resolvedLinks.
+// a PDF; { unread: true }: a cache without properties, as for a note whose properties Obsidian can't
+// read); `texts` holds the text of the notes that get read; `links` is resolvedLinks.
 function setup(notes, { texts = {}, links = {}, active = null } = {}) {
     const root = { path: "/", name: "", children: [], parent: null };
     const folders = [];
@@ -54,7 +55,7 @@ function setup(notes, { texts = {}, links = {}, active = null } = {}) {
         file.parent = folderAt(path.slice(0, path.lastIndexOf("/")));
         file.parent.children.push(file);
         files.push(file);
-        caches.set(file, props === null ? null : { frontmatter: { tags: props.tags ?? [], ...(props.status ? { status: props.status } : {}), ...(props.completed ? { completed: props.completed } : {}) } });
+        caches.set(file, props === null ? null : props.unread ? {} : { frontmatter: { tags: props.tags ?? [], ...(props.status ? { status: props.status } : {}), ...(props.completed ? { completed: props.completed } : {}) } });
     }
     const byPath = (p) => [...files, ...folders].find((f) => f.path === p) ?? null;
     const done = { renamed: [], created: [], written: [] };
@@ -66,6 +67,7 @@ function setup(notes, { texts = {}, links = {}, active = null } = {}) {
             getMarkdownFiles: () => files.filter((f) => f.extension === "md"),
             createFolder: async (p) => { done.created.push(p); folderAt(p); },
             read: async (f) => texts[f.path],
+            cachedRead: async (f) => texts[f.path] ?? "",
             process: async (f, fn) => { texts[f.path] = fn(texts[f.path]); done.written.push(f.path); },
         },
         metadataCache: {
@@ -303,6 +305,59 @@ test("move: Esc in the menu changes nothing, and nothing movable means no menu a
     await kept.mover.move([kept.file("Reference/Planner/days/2026-09-18.md"), kept.file("Archive/Freelance/Marlowe/Marlowe.md")]);
     assert.deepEqual(kept.asked.picker, []);
     assert.deepEqual(notices, ["2026-09-18 stays where it is: run AddProjectLink on a line in it\nMarlowe is in Archive, where no command works, so nothing changed"]);
+});
+
+// OBS-365: a project's note with `rate: 100: hourly` typed into its properties, which Obsidian can't read
+const BROKEN = "---\ntags:\n- project\nrate: 100: hourly\n---\nA catalog.\n";
+const UNREAD = { ...VAULT, "Projects/Freelance/Kestrel/Catalog/Catalog.md": { unread: true } };
+const UNREAD_TEXTS = { "Projects/Freelance/Kestrel/Catalog/Catalog.md": BROKEN };
+const CANT_READ = "Catalog's properties can't be read, so it wasn't moved. Fix them, then run Move to project again";
+
+test("OBS-365 move: a project's note whose properties can't be read stays, picked as its note or as its folder", async () => {
+    for (const picked of ["Projects/Freelance/Kestrel/Catalog/Catalog.md", "Projects/Freelance/Kestrel/Catalog"]) {
+        const t = setup(UNREAD, { texts: { ...UNREAD_TEXTS } });
+        t.answer({ pick: "Projects/Household/Household.md" });
+        await t.mover.move([t.file(picked)]);
+        assert.deepEqual(t.asked.picker, [], `${picked}: no menu`);
+        assert.deepEqual(t.done.renamed, [], `${picked}: nothing moved`);
+        assert.deepEqual(notices, [CANT_READ], picked);
+    }
+});
+
+test("OBS-365 move: with several selected, the one whose properties can't be read stays and the rest move", async () => {
+    const t = setup(UNREAD, { texts: { ...UNREAD_TEXTS } });
+    t.answer({ pick: "Projects/Household/Household.md" });
+    await t.mover.move([t.file("Projects/Freelance/Kestrel/Catalog/Catalog.md"), t.file("Projects/Freelance/Pinecrest/Pinecrest.md")]);
+    assert.equal(t.asked.picker[0].name, "Pinecrest");
+    assert.deepEqual(t.done.renamed, [["Projects/Freelance/Pinecrest", "Projects/Household/Pinecrest"]]);
+    assert.deepEqual(notices, ["Moved Pinecrest with everything in it to Projects/Household", CANT_READ]);
+});
+
+test("OBS-365 unreadable: only a note named like its folder, in Projects, with a properties block Obsidian can't read", async () => {
+    const t = setup({
+        ...UNREAD,
+        "Inbox/Loose idea.md": { unread: true },
+        "Projects/Freelance/Bare/Bare.md": { unread: true },
+        "Projects/Freelance/Blank/Blank.md": { unread: true },
+        "Archive/Freelance/Old/Old.md": { unread: true },
+    }, { texts: {
+        ...UNREAD_TEXTS,
+        "Inbox/Loose idea.md": BROKEN,
+        "Projects/Freelance/Bare/Bare.md": "A note with no properties.\n",
+        "Projects/Freelance/Blank/Blank.md": "---\n---\nAn empty properties block.\n",
+        "Archive/Freelance/Old/Old.md": BROKEN,
+    } });
+    const said = async (p) => t.mover.unreadable(t.file(p));
+    assert.equal(await said("Projects/Freelance/Kestrel/Catalog/Catalog.md"), CANT_READ);
+    assert.equal(await said("Projects/Freelance/Kestrel/Catalog"), CANT_READ, "its folder");
+    assert.equal(await said("Inbox/Loose idea.md"), null, "a plain note moves as today, its properties broken or not");
+    assert.equal(await said("Projects/Freelance/Bare/Bare.md"), null, "no properties block: a plain note, as today");
+    assert.equal(t.mover.itemFor(t.file("Projects/Freelance/Bare/Bare.md")).folder, false, "and it moves alone");
+    assert.equal(await said("Projects/Freelance/Blank/Blank.md"), null, "an empty block has nothing to read");
+    assert.equal(await said("Projects/Freelance/Kestrel/Kestrel.md"), null, "properties that can be read");
+    assert.equal(await said("Projects/Freelance/Kestrel"), null);
+    assert.equal(await said("Projects/Freelance/Kestrel/›logs"), null, "a folder with no folder note");
+    assert.equal(await said("Archive/Freelance/Old/Old.md"), null, "outside Projects: Archive's own notice says why it stays");
 });
 
 test("invoke: the note you're on, or Notebook Navigator's selection while it has the focus", () => {

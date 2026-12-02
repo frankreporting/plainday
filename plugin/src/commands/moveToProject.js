@@ -1,4 +1,4 @@
-import { Notice } from "obsidian";
+import { getFrontMatterInfo, Notice } from "obsidian";
 import { app, plainday } from "../host.js";
 
 /** @import { TAbstractFile, TFile } from "obsidian" */
@@ -29,6 +29,9 @@ export default class MoveToProject {
     //     project at a new path, so its lines are left alone. It asks when it's the only thing moving, since
     //     its parent's totals and any rate it inherits change.
     //   - any other note, or a file that isn't a note: nothing, and the notice says why (stays).
+    //   - a note named like its folder, in `Projects`, whose properties Obsidian can't read: nothing, since
+    //     it can't tell a project's note from a plain one, and moving it alone would leave the project's
+    //     folder behind (unreadable, OBS-365).
     // Obsidian's move updates links, and SyncArea sets `parent`; this never writes `parent` itself. It refuses,
     // with a notice, a move whose target already has a note or folder of that name, and a folder into itself;
     // the menu leaves out the projects inside a folder being moved. MoveToProjectMenu puts the same move in
@@ -106,6 +109,8 @@ export default class MoveToProject {
         const told = [];
         const tell = () => { if (told.length) new Notice(told.join("\n")); };
         for (const f of files) {
+            const unread = await this.unreadable(f);
+            if (unread) { told.push(unread); continue; }
             const item = this.itemFor(f);
             const stays = item ? this.stays(item.note) : null;
             if (!item) told.push(`${f.name} isn't a project or area folder, so it wasn't moved`);
@@ -161,6 +166,24 @@ export default class MoveToProject {
         }
         if (movedFolders.length) new Notice(this.summary(movedFolders, home));
         tell();
+    }
+
+    // Why `f` stays, when it's a note named like its folder in `Projects` (or such a folder, by its note) whose
+    // properties Obsidian can't read: whether it's a project's or an area's note decides whether its folder
+    // goes too, and that's in its properties (Brian, 2026-11-30, OBS-365). Null for anything else, a note
+    // with no properties block or an empty one included. Read before the menu, so nothing asks first.
+    /**
+     * @param {TAbstractFile} f
+     * @returns {Promise<string | null>}
+     */
+    async unreadable(f) {
+        const note = f.children ? app.vault.getFileByPath(`${f.path}/${f.name}.md`) : /** @type {TFile} */ (f);
+        if (!note || note.extension !== "md" || !note.parent || note.basename !== note.parent.name) return null;
+        if (!note.parent.path.startsWith(`${plainday.TaskIds.folders().projects}/`)) return null;
+        if (app.metadataCache.getFileCache(note)?.frontmatter) return null;
+        const info = getFrontMatterInfo(await app.vault.cachedRead(note));
+        if (!info.exists || !info.frontmatter.trim()) return null;
+        return `${note.basename}'s properties can't be read, so it wasn't moved. Fix them, then run Move to project again`;
     }
 
     // One note's change (TaskChange), `here` when it's already in the project picked. The menus waited on
