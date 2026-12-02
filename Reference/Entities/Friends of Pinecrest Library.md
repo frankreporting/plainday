@@ -1,7 +1,8 @@
 ---
 id: 2026090109281204
 aliases:
-tags: 
+tags:
+  - client
 email: 
 phone: 555-0172
 website: 

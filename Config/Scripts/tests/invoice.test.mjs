@@ -25,7 +25,7 @@ const CLIENT = "Reference/Entities/Harbor Co.md";
 const INDEX_NOTES = [
     { path: WEB, tags: ["project"], props: { rate: 80, rate_type: "hourly", include_subprojects: true, client: "[[Harbor Co]]" } },
     { path: PHOTO, tags: ["project"], props: { rate: 100, rate_type: "hourly" } },
-    { path: CLIENT, tags: [], props: { code: "hbr", address: ["1 Dock Street", "Port Town, ST 00000"] } },
+    { path: CLIENT, tags: [], props: { client_code: "hbr", address: ["1 Dock Street", "Port Town, ST 00000"] } },
 ];
 const index = tr.makeIndex(INDEX_NOTES);
 const day = (date, text) => ({ date, path: `${DAYS}/${date}.md`, text });
@@ -269,9 +269,9 @@ const BILL_TO_NOTES = [
     { path: WEB, tags: ["project"], props: { rate: 80, rate_type: "hourly", client: "[[Harbor Co]]", bill_to: "[[Tern Agency]]" } },
     { path: PHOTO, tags: ["project"], props: { rate: 100, rate_type: "hourly", client: "[[Harbor Co]]" } },
     { path: PRINT, tags: ["project"], props: { rate: 90, rate_type: "hourly", bill_to: "[[Gull Press]]" } },
-    { path: CLIENT, tags: [], props: { code: "hbr", address: ["1 Dock Street", "Port Town, ST 00000"] } },
+    { path: CLIENT, tags: [], props: { client_code: "hbr", address: ["1 Dock Street", "Port Town, ST 00000"] } },
     { path: AGENCY, tags: [], props: { billing_name: " Tern Agency LLC ", address: "77 Mill Street\nPort Town, ST 00000" } },
-    { path: "Reference/Entities/Gull Press.md", tags: [], props: { code: "gp" } },
+    { path: "Reference/Entities/Gull Press.md", tags: [], props: { client_code: "gp" } },
 ];
 
 test("readBillTo: the nearest bill_to wins over every client, so a sub-project that repeats its client bills its parent's bill-to", () => {

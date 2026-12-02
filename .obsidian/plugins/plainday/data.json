@@ -28,6 +28,16 @@
     "projects": "Projects",
     "inbox": "Inbox",
     "archive": "Archive",
+    "clients": [
+      {
+        "folder": "Reference/Entities",
+        "template": "Config/Templates/Client Organization.md"
+      },
+      {
+        "folder": "Reference/People",
+        "template": "Config/Templates/Client Person.md"
+      }
+    ],
     "periodic": "notebook-navigator",
     "week": "",
     "month": "",

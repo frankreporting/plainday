@@ -1,7 +1,8 @@
 ---
 id: 2026090109221943
 aliases:
-tags: 
+tags:
+  - client
 email: info@pinecrest-library.example
 phone: 555-0163
 website: https://pinecrest-library.example

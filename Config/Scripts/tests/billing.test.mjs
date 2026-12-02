@@ -29,7 +29,7 @@ const NOTES_INDEX = [
     { path: PHOTO, tags: ["project"], props: { rate: 100, rate_type: "hourly" } },
     { path: FLAT, tags: ["project"], props: { rate: 500, rate_type: "flat" } },
     { path: OTHER, tags: ["project"], props: { rate: 60, rate_type: "hourly" } },
-    { path: "Reference/Entities/Harbor Co.md", tags: [], props: { code: "HBR" } },
+    { path: "Reference/Entities/Harbor Co.md", tags: [], props: { client_code: "HBR" } },
 ];
 const index = tr.makeIndex(NOTES_INDEX);
 const day = (date, text) => ({ date, path: `${DAYS}/${date}.md`, text });

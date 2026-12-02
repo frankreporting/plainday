@@ -1,13 +1,13 @@
-import { ButtonComponent, getFrontMatterInfo, Modal, moment, Notice, stringifyYaml, TextComponent } from "obsidian";
+import { ButtonComponent, getFrontMatterInfo, Modal, moment, Notice, Setting, stringifyYaml, TextComponent } from "obsidian";
 import { app, plainday } from "../host.js";
 
-/** @import { TFile } from "obsidian" */
+/** @import { TFile, TFolder } from "obsidian" */
 /** @import { MomentFn, NavigatorPlugin, Templater } from "../host.js" */
 /**
- * A project or an area
- * @typedef {"project" | "area"} Kind
- * Plainday's own properties for a new one (own()), with its alias and its tag first
- * @typedef {{ aliases: string[], tags: string[] } & Record<string, unknown>} OwnProps
+ * A project, an area or a client (OBS-368)
+ * @typedef {"project" | "area" | "client"} Kind
+ * Plainday's own properties for a new one (own()), with its alias (none for a client) and its tag first
+ * @typedef {{ aliases?: string[], tags: string[] } & Record<string, unknown>} OwnProps
  */
 
 export default class ProjectNotes {
@@ -25,9 +25,13 @@ export default class ProjectNotes {
     //   Templater code while Templater is off isn't used, with a notice. Plainday's own values stay: its alias
     //   first, its tag, and any of its values a template would leave empty.
     // - Then its folder's look in Notebook Navigator, and its pin, as Navigator would give a folder note (OBS-142).
+    // A client (OBS-368) is made the same way, with three differences: its note goes straight into a client folder
+    // (Settings → Plainday → Folders), the one New client's box chose, with no folder of its own and so no look;
+    // it gets `tags: client` and what an invoice reads from it, and no alias; and its template is the Clients one.
     static KINDS = {
-        project: { tag: "project", mark: "⭕.", word: "project", title: "New project" },
-        area: { tag: "area", mark: "🗃️.", word: "area", title: "New area" },
+        project: { tag: "project", mark: "⭕.", word: "project", title: "New project", placeholder: "Project name" },
+        area: { tag: "area", mark: "🗃️.", word: "area", title: "New area", placeholder: "Area name" },
+        client: { tag: "client", mark: "", word: "client", title: "New client", placeholder: "Client name" },
     };
     // Characters a file name or a link can't hold
     static BAD = /[\\/:*?"<>|#^[\]\r\n]/g;
@@ -60,15 +64,17 @@ export default class ProjectNotes {
         return String(typed ?? "").trim().replace(/\s+/g, " ");
     }
 
-    // Why `typed` can't name a new project or area, or "" when it can. The note would take over the links of a
-    // note that has its name (Obsidian resolves a shared name to the shortest path), and the time on them; a
-    // folder of its name in Projects may hold a folder note of its own already.
+    // Why `typed` can't name a new project, area or client, or "" when it can. The note would take over the links
+    // of a note that has its name (Obsidian resolves a shared name to the shortest path), and the time on them; a
+    // folder of its name in Projects may hold a folder note of its own already. A client goes into `folder`, the
+    // client folder chosen (the first one when none is given), which is checked instead of Projects.
     /**
      * @param {string} typed
-     * @param {"project" | "area"} [kind]
+     * @param {Kind} [kind]
+     * @param {string} [folder]
      * @returns {string}
      */
-    problem(typed, kind = "project") {
+    problem(typed, kind = "project", folder = "") {
         const raw = String(typed ?? "").trim();
         const name = this.nameOf(raw);
         if (!raw) return `Type a name for the ${ProjectNotes.KINDS[kind].word}.`;
@@ -82,29 +88,77 @@ export default class ProjectNotes {
         if (period) return `“${name}” is how ${ProjectNotes.PERIODS[period.unit]} notes are named, so links to it would be mixed up. Give this one another name.`;
         const lower = name.toLowerCase();
         if (app.metadataCache.getFirstLinkpathDest(name, "")) return `A note named “${name}” already exists. Give this one another name.`;
-        const projects = plainday.Settings.folders().projects;
-        const there = (app.vault.getFolderByPath(projects)?.children ?? []).find((c) => c.name.toLowerCase() === lower);
-        if (there) return `${there.children ? "A folder" : "A file"} named “${there.name}” is already in ${projects}. Give this one another name.`;
+        const into = this.folderFor(kind, folder);
+        const named = kind === "client" ? [lower, `${lower}.md`] : [lower];
+        const there = /** @type {(TFile | TFolder)[]} */ (app.vault.getFolderByPath(into)?.children ?? []).find((c) => named.includes(c.name.toLowerCase()));
+        if (there) return `${"children" in there ? "A folder" : "A file"} named “${there.name}” is already in ${into}. Give this one another name.`;
         return "";
+    }
+
+    // The folder a new one goes into: Projects for a project or an area, else the client folder `folder`, or the
+    // first one
+    /**
+     * @param {Kind} kind
+     * @param {string} [folder]
+     * @returns {string}
+     */
+    folderFor(kind, folder = "") {
+        if (kind !== "client") return plainday.Settings.folders().projects;
+        return folder || plainday.Settings.clientFolders()[0] || "";
+    }
+
+    // ---------------------------------------------------------------- clients (OBS-368)
+
+    // The clients: every note tagged `client` in the client folders, subfolders included, by name. Notes there
+    // without the tag aren't clients.
+    /** @returns {TFile[]} */
+    clients() {
+        /** @type {TFile[]} */
+        const out = [];
+        /** @param {TFolder} folder */
+        const walk = (folder) => {
+            for (const child of folder.children) {
+                if ("children" in child) walk(/** @type {TFolder} */ (child));
+                else if (/** @type {TFile} */ (child).extension === "md" && this.isClient(/** @type {TFile} */ (child))) out.push(/** @type {TFile} */ (child));
+            }
+        };
+        for (const path of plainday.Settings.clientFolders()) {
+            const folder = app.vault.getFolderByPath(path);
+            if (folder) walk(folder);
+        }
+        return out.sort((a, b) => a.basename.localeCompare(b.basename));
+    }
+
+    // Whether a note is tagged `client`
+    /**
+     * @param {TFile} file
+     * @returns {boolean}
+     */
+    isClient(file) {
+        const cache = app.metadataCache.getFileCache(file);
+        return !!cache && plainday.TimeReport.tagsOf(cache).includes("client");
     }
 
     // ---------------------------------------------------------------- making one
 
-    // Makes the project or area `name` (as typed) and resolves to its note, not
-    // opened. Throws when the name can't be used (problem()), for a caller that didn't ask first.
+    // Makes the project, area or client `name` (as typed) and resolves to its note, not opened: a client in the
+    // client folder `folder`, or the first one. Throws when the name can't be used (problem()), for a caller that
+    // didn't ask first.
     /**
-     * @param {{ kind?: "project" | "area", name: string }} note
+     * @param {{ kind?: Kind, name: string, folder?: string }} note
      * @returns {Promise<TFile>}
      */
-    async make({ kind = "project", name: typed }) {
-        const why = this.problem(typed, kind);
+    async make({ kind = "project", name: typed, folder: into = "" }) {
+        if (kind === "client" && !this.folderFor(kind, into)) throw new Error("Set a client folder in Settings → Plainday → Folders first.");
+        const why = this.problem(typed, kind, into);
         if (why) throw new Error(why);
         const name = this.nameOf(typed);
-        const folder = `${plainday.Settings.folders().projects}/${name}`;
+        // A client goes straight into its folder; a project or an area into a folder of its own in Projects
+        const folder = kind === "client" ? this.folderFor(kind, into) : `${this.folderFor(kind)}/${name}`;
         const path = `${folder}/${name}.md`;
         const own = this.own(kind, name);
         const notes = plainday.PeriodicNotes;
-        const tpl = app.vault.getFileByPath(this.templatePath(kind));
+        const tpl = app.vault.getFileByPath(this.templatePath(kind, kind === "client" ? folder : ""));
         const tplText = tpl ? await app.vault.read(tpl) : "";
         const templater = tplText.trim() ? notes.templater() : null;
         // Without Templater, the template's text goes in with Plainday's properties, in the one write
@@ -131,27 +185,33 @@ export default class ProjectNotes {
         notes.hold(file.path);
         if (templater) await this.withTemplater(templater, tpl, file, own);
         if (unused) new Notice(`${tpl.basename} holds Templater code and Templater is off, so the new ${kind} was made without it.`);
-        try {
-            await this.look(file, kind);
-        } catch (e) {
-            console.error(`ProjectNotes: couldn't give ${folder} its look in Notebook Navigator`, e);
+        if (kind !== "client") {
+            try {
+                await this.look(file, kind);
+            } catch (e) {
+                console.error(`ProjectNotes: couldn't give ${folder} its look in Notebook Navigator`, e);
+            }
         }
         // After the look, which Navigator can write into the note's properties
         await this.takeCursor(file);
         return file;
     }
 
-    // The template a project or an area is made with, as Settings → Plainday → Note templates has it; blank means
-    // Templates/Project.md or Templates/Area.md (OBS-316)
+    // The template a project or an area is made with, as Settings → Plainday → Note templates has it, and a
+    // client the template of the client folder `folder`, as Settings → Plainday → Folders → Clients has it;
+    // blank means Templates/Project.md, Templates/Area.md or Templates/Client.md (OBS-316)
     /**
      * @param {Kind} kind
+     * @param {string} [folder]
      * @returns {string}
      */
-    templatePath(kind) {
+    templatePath(kind, folder = "") {
+        if (kind === "client") return plainday.Settings.clientTemplate(folder);
         return plainday.Settings.get().templates[kind] || plainday.Settings.defaultTemplatePath(kind);
     }
 
-    // Plainday's properties for a new project or area, in the Project template's order: { key: value }
+    // Plainday's properties for a new project or area, in the Project template's order: { key: value }. A client's
+    // are its tag and what an invoice reads from it, empty, with no alias (OBS-368).
     /**
      * @param {Kind} kind
      * @param {string} name
@@ -159,6 +219,7 @@ export default class ProjectNotes {
      */
     own(kind, name) {
         const k = ProjectNotes.KINDS[kind];
+        if (kind === "client") return { tags: [k.tag], billing_name: "", address: "", client_code: "" };
         const props = { aliases: [`${k.mark}${name}`], tags: [k.tag] };
         if (kind !== "project") return props;
         return {
@@ -216,8 +277,8 @@ export default class ProjectNotes {
         return this.noteText(ordered, body);
     }
 
-    // `props` with Plainday's own values kept: its alias first, its tag, and any value of Plainday's a template left
-    // empty
+    // `props` with Plainday's own values kept: its alias first (a client has none), its tag, and any value of
+    // Plainday's a template left empty
     /**
      * @param {Record<string, unknown>} props
      * @param {OwnProps} own
@@ -226,8 +287,8 @@ export default class ProjectNotes {
     ownValues(props, own) {
         const out = { ...props };
         const list = (/** @type {unknown} */ v) => /** @type {unknown[]} */ ([]).concat(v ?? []).filter((x) => x !== null && x !== "").map(String);
-        const alias = own.aliases[0], tag = own.tags[0];
-        out.aliases = [alias, ...list(out.aliases).filter((a) => a !== alias)];
+        const alias = own.aliases?.[0], tag = own.tags[0];
+        if (alias) out.aliases = [alias, ...list(out.aliases).filter((a) => a !== alias)];
         const tags = list(out.tags);
         out.tags = tags.some((t) => t.toLowerCase() === tag) ? tags : [tag, ...tags];
         for (const [key, value] of Object.entries(own)) {
@@ -355,7 +416,7 @@ export default class ProjectNotes {
             /** @type {Record<string, string>} */
             let meta = {};
             for (const key of ["icon", "color", "backgroundColor"]) if (look[key]) meta[key] = look[key];
-            if (!Object.keys(meta).length) meta = { ...ProjectNotes.LOOKS[/** @type {Kind} */ (tag)] };
+            if (!Object.keys(meta).length) meta = { ...ProjectNotes.LOOKS[/** @type {"project" | "area"} */ (tag)] };
             if (Object.keys(meta).length) await metadata.setFolderMeta(folder, meta);
         }
         const settings = navigator.settings;
@@ -366,15 +427,19 @@ export default class ProjectNotes {
 
     // ---------------------------------------------------------------- the commands' side
 
-    // New project and New area: asks for a name, makes it, and opens its note
+    // New project, New area and New client: asks for a name (and a client's folder), makes it, and opens its note
     /**
-     * @param {"project" | "area"} kind
+     * @param {Kind} kind
      * @returns {Promise<TFile | null>}
      */
     async create(kind) {
-        const typed = await this.ask(kind);
-        if (typed === null) return null;
-        const file = await this.make({ kind, name: typed });
+        if (kind === "client" && !this.folderFor(kind)) {
+            new Notice("Set a client folder in Settings → Plainday → Folders first.");
+            return null;
+        }
+        const answer = kind === "client" ? await this.askClient() : await this.ask(kind);
+        if (answer === null) return null;
+        const file = await this.make(typeof answer === "string" ? { kind, name: answer } : { kind, ...answer });
         await this.open(file);
         return file;
     }
@@ -388,10 +453,33 @@ export default class ProjectNotes {
      * @param {string} [reason]
      * @returns {Promise<string | null>}
      */
-    ask(kind, value = "", reason = "") {
+    async ask(kind, value = "", reason = "") {
+        return (await this.nameBox(kind, value, reason))?.name ?? null;
+    }
+
+    // New client's box (OBS-368): the name box, with a Folder choice when there's more than one client folder (the
+    // first one picked). Resolves to { name, folder }, or null when it's closed.
+    /**
+     * @param {string} [value]
+     * @param {string} [reason]
+     * @returns {Promise<{ name: string, folder: string } | null>}
+     */
+    askClient(value = "", reason = "") {
+        return this.nameBox("client", value, reason);
+    }
+
+    /**
+     * @param {Kind} kind
+     * @param {string} value
+     * @param {string} reason
+     * @returns {Promise<{ name: string, folder: string } | null>}
+     */
+    nameBox(kind, value, reason) {
         const k = ProjectNotes.KINDS[kind];
+        const folders = kind === "client" ? plainday.Settings.clientFolders() : [];
+        let folder = folders[0] ?? "";
         return new Promise((resolve) => {
-            /** @type {string | null} */
+            /** @type {{ name: string, folder: string } | null} */
             let answer = null;
             const modal = new (class extends Modal {
                 onClose() { window.setTimeout(() => resolve(answer), 0); }
@@ -400,19 +488,24 @@ export default class ProjectNotes {
                 onOpen() { window.requestAnimationFrame(() => { input.inputEl.focus(); input.inputEl.select(); }); }
             })(app);
             modal.titleEl.setText(k.title);
-            const input = new TextComponent(modal.contentEl).setPlaceholder(kind === "project" ? "Project name" : "Area name").setValue(value);
+            const input = new TextComponent(modal.contentEl).setPlaceholder(k.placeholder).setValue(value);
             input.inputEl.addClass("plainday-wide-input");
             const why = modal.contentEl.createDiv({ cls: "setting-item-description plainday-caution plainday-name-problem" });
+            if (folders.length > 1) {
+                new Setting(modal.contentEl).setName("Folder").addDropdown((d) => d
+                    .addOptions(Object.fromEntries(folders.map((f) => [f, f]))).setValue(folder)
+                    .onChange((f) => { folder = f; why.setText(""); }));
+            }
             const accept = () => {
                 const typed = input.getValue().trim();
-                const problem = this.problem(typed, kind);
+                const problem = this.problem(typed, kind, folder);
                 if (problem) {
                     why.setText(problem);
                     input.inputEl.focus();
                     input.inputEl.select();
                     return;
                 }
-                answer = typed;
+                answer = { name: typed, folder };
                 modal.close();
             };
             if (reason) why.setText(reason);

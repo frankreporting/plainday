@@ -23,7 +23,7 @@ const CLIENT = "Reference/Entities/Harbor Co.md";
 const index = tr.makeIndex([
     { path: WEB, tags: ["project"], props: { rate: 80, rate_type: "hourly", include_subprojects: true, client: "[[Harbor Co]]" } },
     { path: PHOTO, tags: ["project"], props: { rate: 100, rate_type: "hourly" } },
-    { path: CLIENT, tags: [], props: { code: "hbr" } },
+    { path: CLIENT, tags: [], props: { client_code: "hbr" } },
 ]);
 const day = (date, text) => ({ date, path: `${DAYS}/${date}.md`, text });
 const NOTES = [
