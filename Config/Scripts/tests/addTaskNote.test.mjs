@@ -29,12 +29,6 @@ test("afterCheckbox: the column right after the checkbox and its space, for any 
     assert.equal(add.afterCheckbox("Just text"), 0);
 });
 
-test("spacer: a space before text that follows a blank link, none before whitespace or the end", () => {
-    assert.equal(add.spacer("for Q4"), " ");
-    assert.equal(add.spacer(""), "");
-    assert.equal(add.spacer("\t…"), "");
-});
-
 test("withoutDates: a date in the task text is its due date, not part of the name", () => {
     assert.equal(add.withoutDates("2026-09-30 Renew the domain"), "Renew the domain");
     assert.equal(add.withoutDates("Renew the domain 2026-09-30"), "Renew the domain");
@@ -54,60 +48,50 @@ test("the Task template holds only its `id`: Plainday writes the rest itself, an
     assert.doesNotMatch(template, /takePresetParent|showNewNote|tp\.file\.move|parent|due/, "no code that files the note or writes Plainday's properties");
 });
 
-test("target: with nothing selected, text after the cursor means use the line's text; only whitespace means a blank link", () => {
-    const t = (line, ch) => JSON.parse(JSON.stringify(add.target(line, ch)));
+test("target: with nothing selected, the task's text names the note, wherever the cursor is; no text, a notice (OBS-348)", () => {
+    const t = (line) => JSON.parse(JSON.stringify(add.target(line)));
     const task = "- [ ] Order new toner [[Hawk Ledger|⭕]]";
-    const name = (line, ch) => { const r = t(line, ch); return r.mode === "text" ? line.slice(r.from, r.to) : r; };
-    // Cursor anywhere text still follows: the task text, up to its first link
-    assert.equal(name(task, "- [ ] Order ".length), "Order new toner");
-    assert.equal(name(task, 0), "Order new toner", "even before the checkbox");
-    assert.equal(name(task, "- [ ] Order new toner ".length), "Order new toner", "just before a link, which is text after the cursor");
-    assert.deepEqual(t(task, "- [ ] Order ".length), { kind: "task", mode: "text", from: 6, to: 21, name: "Order new toner" });
-    // Only whitespace after the cursor, or nothing: a blank link
-    assert.deepEqual(t(task, task.length), { kind: "task", mode: "blank" });
-    assert.deepEqual(t("- [ ] Pick up the proofs   ", "- [ ] Pick up the proofs".length), { kind: "task", mode: "blank" });
-    assert.deepEqual(t("- [ ] ", 6), { kind: "task", mode: "blank" }, "an empty task at its end");
+    const name = (line) => { const r = t(line); return r.mode === "text" ? line.slice(r.from, r.to) : r; };
+    // The task text, up to its first link
+    assert.deepEqual(t(task), { kind: "task", mode: "text", from: 6, to: 21, name: "Order new toner" });
+    // Spaces after it, typed or left over, aren't part of it
+    assert.equal(name("- [ ] Pick up the proofs   "), "Pick up the proofs");
+    // A task with no text has nothing to name the note: no empty link any more
+    assert.deepEqual(t("- [ ] "), { error: "No task text to name the note" }, "an empty task");
+    assert.deepEqual(t("- [ ] ^k3x9m2"), { error: "No task text to name the note" }, "an empty task with an ID");
+    assert.deepEqual(t("- [ ] [[Hawk Ledger|⭕]]"), { error: "No task text to name the note" }, "no task text before the link");
     // Dates stay in the name here; noteFor turns them into the due date
-    assert.equal(name("\t- [ ] 2026-11-01 Plan the offsite", 10), "2026-11-01 Plan the offsite");
+    assert.equal(name("\t- [ ] 2026-11-01 Plan the offsite"), "2026-11-01 Plan the offsite");
     // A block ID at the end isn't part of the name
-    assert.equal(name("- [ ] Order toner ^abc123", 8), "Order toner");
-    assert.equal(t("- [<] 2:00pm\tReview ^mtg1", 8).name, "Review");
-    // Nothing to use
-    // A ⋯ already there, wherever the cursor is: that note goes on the task's other lines, and no second link
+    assert.equal(name("- [ ] Order toner ^abc123"), "Order toner");
+    assert.equal(t("- [<] 2:00pm\tReview ^mtg1").name, "Review");
+    // A ⋯ already there: that note goes on the task's other lines, and no second link
     for (const line of ["- [>] Order paper samples [[Order paper samples|⋯]]", "- [ ] Order paper samples [[Order paper samples|⋯]]   ", "- [x] A [[2026-09-30|🚩 9/30]] [[A|⋯]]"]) {
-        assert.deepEqual(t(line, line.length), { kind: "task", mode: "own" }, line);
-        assert.deepEqual(t(line, 8), { kind: "task", mode: "own" }, line);
+        assert.deepEqual(t(line), { kind: "task", mode: "own" }, line);
     }
     // A ↗ is where the line was sent from, no note of its own
-    for (const mark of ["↗", "↗\uFE0F"]) {
-        assert.equal(name(`- [ ] Call the bank [[Brochure|${mark}]]`, 8), "Call the bank", mark);
-        assert.deepEqual(t(`- [ ] Call the bank [[Brochure|${mark}]]`, `- [ ] Call the bank [[Brochure|${mark}]]`.length), { kind: "task", mode: "blank" }, mark);
-    }
-    assert.ok(t("- [ ] [[Hawk Ledger|⭕]]", 7).error, "no task text before the link");
+    for (const mark of ["↗", "↗\uFE0F"]) assert.equal(name(`- [ ] Call the bank [[Brochure|${mark}]]`), "Call the bank", mark);
 });
 
 test("target: on an event line the time is skipped and the title is used", () => {
-    const t = (line, ch) => JSON.parse(JSON.stringify(add.target(line, ch)));
+    const t = (line) => JSON.parse(JSON.stringify(add.target(line)));
     const ev = "- [<] 2:00pm\tDesign review [[Hawk Ledger|⭕]]";
-    assert.deepEqual(t(ev, 8), { kind: "event", mode: "text", from: "- [<] 2:00pm\t".length, to: "- [<] 2:00pm\tDesign review".length, name: "Design review" }, "cursor in the time");
+    assert.deepEqual(t(ev), { kind: "event", mode: "text", from: "- [<] 2:00pm\t".length, to: "- [<] 2:00pm\tDesign review".length, name: "Design review" });
     // Your 🆓 isn't part of the name either, before or after the mark
-    assert.equal(t("- [<] 2:00pm\tDesign review ℹ️ 🆓 [[Hawk Ledger|⭕]]", 8).name, "Design review");
-    assert.equal(t("- [<] 2:00pm\tDesign review 🆓 ℹ", 8).name, "Design review");
-    assert.equal(t(ev, 16).name, "Design review", "cursor in the title");
-    assert.equal(t("- [<] all day\tConference", 7).name, "Conference");
-    assert.equal(t("- [<] 11:30 AM Budget call", 8).name, "Budget call", "spaced, uppercase time");
+    assert.equal(t("- [<] 2:00pm\tDesign review ℹ️ 🆓 [[Hawk Ledger|⭕]]").name, "Design review");
+    assert.equal(t("- [<] 2:00pm\tDesign review 🆓 ℹ").name, "Design review");
+    assert.equal(t("- [<] all day\tConference").name, "Conference");
+    assert.equal(t("- [<] 11:30 AM Budget call").name, "Budget call", "spaced, uppercase time");
     // A free event's mark (OBS-47) stays outside the link, so the sync still reads the line
-    assert.deepEqual(t("- [<] 2:00pm\tDelivery window ℹ️ [[Hawk Ledger|⭕]]", 8), { kind: "event", mode: "text", from: "- [<] 2:00pm\t".length, to: "- [<] 2:00pm\tDelivery window".length, name: "Delivery window" });
-    assert.equal(t("- [<] 2:00pm\tDelivery window ℹ", 16).name, "Delivery window", "without U+FE0F");
-    assert.equal(t("- [<] 2:00pm\tℹ️", 8).name, "ℹ️", "a title that is only the mark");
-    // On an event line the cursor's place doesn't matter: at the end, it's still the title (fix round 2)
-    assert.equal(t("- [<] all day\tConference", "- [<] all day\tConference".length).name, "Conference");
-    assert.equal(t("- [<] 2:00pm\tDesign review ℹ️ [[Hawk Ledger|⭕]]  ", 40).name, "Design review");
-    // An event never gets a blank link (it would point at the daily note): with no title, it says so
-    assert.deepEqual(t("- [<] 3:00pm\t", "- [<] 3:00pm\t".length), { error: "This event has no title to name its log" });
-    assert.ok(t("- [<] 1:00pm\t[[2026-09-14 Standup|Standup]]", 8).error, "title already a log link");
+    assert.deepEqual(t("- [<] 2:00pm\tDelivery window ℹ️ [[Hawk Ledger|⭕]]"), { kind: "event", mode: "text", from: "- [<] 2:00pm\t".length, to: "- [<] 2:00pm\tDelivery window".length, name: "Delivery window" });
+    assert.equal(t("- [<] 2:00pm\tDelivery window ℹ").name, "Delivery window", "without U+FE0F");
+    assert.equal(t("- [<] 2:00pm\tℹ️").name, "ℹ️", "a title that is only the mark");
+    assert.equal(t("- [<] 2:00pm\tDesign review ℹ️ [[Hawk Ledger|⭕]]  ").name, "Design review");
+    // An event never gets an empty link (it would point at the daily note): with no title, it says so
+    assert.deepEqual(t("- [<] 3:00pm\t"), { error: "This event has no title to name its log" });
+    assert.ok(t("- [<] 1:00pm\t[[2026-09-14 Standup|Standup]]").error, "title already a log link");
     for (const mark of ["⋯", "↗", "↗\uFE0F"]) {
-        assert.equal(t(`- [<] 1:00pm\tStandup [[2026-09-14 Standup|${mark}]] [[Hawk Ledger|⭕]]`, 8).error, "This event already links a log", mark);
+        assert.equal(t(`- [<] 1:00pm\tStandup [[2026-09-14 Standup|${mark}]] [[Hawk Ledger|⭕]]`).error, "This event already links a log", mark);
     }
 });
 
@@ -566,9 +550,9 @@ test("invoke on an event line makes the log right away, without Templater, after
 });
 
 test("an event time with nothing after it is a line with no title; a title a file can't be named after makes a log name that works (fix round 4)", async () => {
-    const t = (line, ch) => JSON.parse(JSON.stringify(add.target(line, ch)));
+    const t = (line) => JSON.parse(JSON.stringify(add.target(line)));
     for (const line of ["- [<] 4:00pm", "- [<] 4:00pm ", "- [<] 4:00pm\t", "- [<] All day"]) {
-        for (const ch of [line.length, 7]) assert.deepEqual(t(line, ch), { error: "This event has no title to name its log" }, `${line} at ${ch}`);
+        assert.deepEqual(t(line), { error: "This event has no title to name its log" }, line);
     }
     // The log's name, like CalNav's: ": " becomes " - ", and characters a file name can't hold go
     assert.equal(add.fileName("Sync: Q3 plan"), "Sync - Q3 plan");
@@ -776,22 +760,19 @@ test("trailingProjectLinks: a forward date after the ⭕ is part of the run, so 
     assert.equal(helper.trailingNote("- [>] Book it [[Book it|⋯]] [[2026-10-08#^k3x9m2|10/8]] ^k3x9m2"), "Book it");
 });
 
-test("invoke on a task with an ID and nothing after the cursor: the empty ⋯ link goes in before the ID (OBS-185)", async () => {
-    const out = await invokeOn("- [ ] Book it ^k3x9m2");
-    assert.equal(out.text, "- [ ] Book it [[|⋯]] ^k3x9m2");
-    assert.deepEqual(out.cursor, { line: 0, ch: "- [ ] Book it [[".length });
+test("invoke on a task with no text: a notice, and the line is left as it is, an ID or a bullet under it included (OBS-348)", async () => {
+    for (const line of ["- [ ] ", "- [ ] ^k3x9m2", "- [ ] [[Hawk Ledger|⭕]]"]) {
+        for (const ch of [line.length, "- [ ] ".length]) {
+            const out = await invokeOn(line, { ch });
+            assert.equal(out.text, line, `${line} at ${ch}`);
+            assert.deepEqual(out.notices, ["No task text to name the note"], `${line} at ${ch}`);
+            assert.ok(!out.calls.includes("write line"), `${line} at ${ch}`);
+        }
+    }
 });
 
-test("invoke at the visible end of a line with an ID, where a click puts the cursor: the empty ⋯ link, before the ID (OBS-185)", async () => {
-    const line = "- [ ] Book it ^k3x9m2";
-    for (const ch of ["- [ ] Book it".length, "- [ ] Book it ".length]) {
-        assert.deepEqual(JSON.parse(JSON.stringify(add.target(line, ch))), { kind: "task", mode: "blank" }, `at ${ch}`);
-        const out = await invokeOn(line, { ch });
-        assert.equal(out.text, "- [ ] Book it [[|⋯]] ^k3x9m2", `at ${ch}`);
-        assert.deepEqual(out.cursor, { line: 0, ch: "- [ ] Book it [[".length }, `at ${ch}`);
-    }
-    // Text after the cursor still names the note
-    assert.equal(add.target(line, "- [ ] Book".length).name, "Book it");
+test("target at the visible end of a line with an ID, where a click puts the cursor: the task's text names the note (OBS-348)", () => {
+    assert.deepEqual(JSON.parse(JSON.stringify(add.target("- [ ] Book it ^k3x9m2"))), { kind: "task", mode: "text", from: 6, to: "- [ ] Book it".length, name: "Book it" });
 });
 
 test("fileName: one cleanup for a task note's name and a log's; a time keeps the log rule; cleaning twice changes nothing (OBS-111)", () => {
