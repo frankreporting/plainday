@@ -16,8 +16,9 @@ import { app, plainday } from "../host.js";
  * start's task's lines, the notes its links name (null for a link to no note), `gone` once a
  * write has moved it to a project's To Do, and `sub` for a nested line (a day's [>] line, TaskIds.isDayLine,
  * OBS-254). `mine`: one of the task the change starts from, from a line or from a note (OBS-256); `up`: the task
- * note or log such a line sits in, its parent, which the change doesn't take along.
- * @typedef {{ file: TFile, at: number, raw: string, seen: string, task: boolean, targets: (TFile | null)[], gone?: boolean, sub?: boolean, mine?: boolean, up?: TFile }} ChangeLine
+ * note or log such a line sits in, its parent, which the change doesn't take along. `beneath`: one of a nested task's
+ * lines that Schedule sent from under a line of the change (OBS-357).
+ * @typedef {{ file: TFile, at: number, raw: string, seen: string, task: boolean, targets: (TFile | null)[], gone?: boolean, sub?: boolean, mine?: boolean, up?: TFile, beneath?: boolean }} ChangeLine
  *
  * What a change covers (find): the notes that move with it, own notes it doesn't move, its lines, the
  * notes the start's task's lines link (null from a note), the one task ID the start's task's lines carry, as
@@ -202,6 +203,27 @@ export default class TaskChange {
         return out;
     }
 
+    // The nested tasks under line `at` that Schedule sent on their own (OBS-254), by their line there: a day's [>]
+    // line (TaskIds.isDayLine) in a periodic note, a nested sent line (TaskIds.isNestedSent) anywhere else. Each is
+    // one of a subtask's lines, which a change takes along with the task it's under (OBS-357).
+    /**
+     * @param {TFile} file
+     * @param {Shown} shown
+     * @param {number} at
+     * @returns {LineAt[]}
+     */
+    sentUnder(file, { visible, hidden }, at) {
+        const tr = plainday.TimeReport, T = plainday.TaskIds.constructor;
+        const periodic = this.placeOf(file) === "periodic";
+        /** @type {LineAt[]} */
+        const out = [];
+        for (let j = at + 1, end = tr.subtreeEnd(visible, at); j <= end; j++) {
+            if (hidden[j] || !visible[j].includes("^")) continue;
+            if (periodic ? T.isDayLine(visible, j) : T.isNestedSent(visible, j)) out.push({ file, at: j });
+        }
+        return out;
+    }
+
     // Whether `note` is a parent: a task note or a log in the system, whose subtasks (its follow-ups, for a log)
     // share its project (Brian, 2026-11-02). A plain note, a project's or area's own note and a periodic note
     // aren't. Read from its own text when the cache doesn't know it yet, as for a note made a moment ago.
@@ -281,8 +303,10 @@ export default class TaskChange {
     //   everything under it.
     //   And downward (OBS-194): the note a nested task under any of those lines links with its ⋯ moves too, with
     //   every line that links it. Such a nested line ties nothing above it: its parent is the line it's under.
-    //   Nothing else ties: a ↗ alone, a link in a line's text, a nested line without a ⋯, or a plain, project or
-    //   periodic note as a parent. A note in Archive or outside the system, or an invoice or timesheet, never moves.
+    //   So does a nested task Schedule sent on its own from under any of those lines (sentUnder, OBS-357): its
+    //   lines by ID take the project, `beneath`, and tie nothing above them either.
+    //   Nothing else ties: a ↗ alone, a link in a line's text, a nested line with neither a ⋯ nor a forward date
+    //   and an ID, or a plain, project or periodic note as a parent. A note in Archive or outside the system, or an invoice or timesheet, never moves.
     //   With `family: false`, it stops at the start's task: its lines, `own` and `stays` are all DueDate reads,
     //   since a deadline is the task's alone and a subtask keeps its own (OBS-229). Its lines then include
     //   those whose ⋯ links a task note no change moves (in Archive or outside the system), which share that
@@ -319,9 +343,12 @@ export default class TaskChange {
          * @param {LineAt[]} seeds
          * @param {boolean} task
          * @param {boolean} [mine] the start's task's lines, which tie no parent (OBS-256)
+         * @param {boolean} [beneath] the lines of a nested task sent from under one of the change's lines (OBS-357)
          */
-        const walk = async (seeds, task, mine = false) => {
+        const walk = async (seeds, task, mine = false, beneath = false) => {
             const todo = [...seeds];
+            /** @type {LineAt[]} */
+            const sent = [];
             while (todo.length) {
                 const { file, at } = /** @type {LineAt} */ (todo.pop());
                 if (held.has(`${file.path}:${at}`)) continue;
@@ -330,7 +357,7 @@ export default class TaskChange {
                 if (hidden[at] || visible[at] === undefined) continue;
                 const sub = !T.isTop(visible, at);
                 /** @type {ChangeLine} */
-                const line = { file, at, raw: raw[at], seen: visible[at], task, targets: this.targetsOf(raw[at], file.path), ...(sub ? { sub } : {}), ...(mine ? { mine } : {}) };
+                const line = { file, at, raw: raw[at], seen: visible[at], task, targets: this.targetsOf(raw[at], file.path), ...(sub ? { sub } : {}), ...(mine ? { mine } : {}), ...(beneath ? { beneath } : {}) };
                 found.lines.push(line);
                 const id = T.idOf(visible[at])?.toLowerCase();
                 if (id && !idsDone.has(id)) {
@@ -358,14 +385,19 @@ export default class TaskChange {
                 }
                 if (family) {
                     for (const down of this.under(file, { raw, visible, hidden }, at)) addNote(down.note);
+                    sent.push(...this.sentUnder(file, { raw, visible, hidden }, at));
                 }
-                if (await this.holds(file, memo)) {
+                // A line of a task sent from under one the change takes ties nothing above it: its task is that line's
+                if (!beneath && await this.holds(file, memo)) {
                     if (mine) line.up = file;
                     // A nested line found by its ⋯ ties nothing above it: its parent is the line it's under (OBS-194).
                     // One Schedule sent, found by its subtask's ID, ties its note as before.
                     else if (!sub || T.idOf(visible[at])) addNote(file);
                 }
             }
+            // Apart, so they take neither `task` nor `mine` from these: a `mine` line leaves its parent (weigh), and a
+            // nested one would be taken out of the block it goes with
+            if (sent.length) await walk(sent, false, false, true);
         };
         if (start.note) addNote(start.note);
         else {
@@ -953,7 +985,8 @@ export default class TaskChange {
             const periodic = this.placeOf(file) === "periodic";
             try {
                 const { missed, changed } = await this.rewrite(file, list, (text, l) => {
-                    const freed = periodic && l.mine && left.size ? this.withoutFrom(text, l, left) : text;
+                    // A nested task sent from under the subtask goes with it: its ↗ would name a line no longer there
+                    const freed = periodic && (l.mine || l.beneath) && left.size ? this.withoutFrom(text, l, left) : text;
                     const homed = periodic && home && !l.sub ? this.withProject(freed, weighed.link) : freed;
                     return this.joined(each && l.task ? each(homed, l) : homed, l, found);
                 });
@@ -971,7 +1004,7 @@ export default class TaskChange {
         const toDo = [];
         // A day line of the subtask that couldn't be written keeps its ↗: its line stays in its parent too, so that
         // running it again finds the parent and finishes, the ↗ taken off
-        const dayFailed = found.lines.some((l) => l.mine && this.placeOf(l.file) === "periodic" && failed.includes(l.file));
+        const dayFailed = found.lines.some((l) => (l.mine || l.beneath) && this.placeOf(l.file) === "periodic" && failed.includes(l.file));
         for (const l of weighed.toDo) {
             if (dayFailed && (l.up || l.sub)) continue;
             try {

@@ -109,6 +109,94 @@ scenario("a nested task sent from a task note: its [>] line leaves its parent fo
     assert.deepEqual(v.problems(), []);
 });
 
+// A task with a nested task Schedule sent on its own (OBS-254): its [>] line stays nested under the task, and its day
+// line takes the task's project with every other line of the task (OBS-357)
+const SENT = {
+    ...base,
+    [NOTE]: taskNote("- [ ] Draft\n\t- [>] Check the quotes [[2026-09-17#^q1w2e3|9/17]] ^q1w2e3\n"),
+    [day("2026-09-11")]: "- [x] Copy: first draft [[Old|⭕]] [[Write copy|⋯]]\n",
+    [day("2026-09-17")]: "- [ ] Check the quotes [[Old|⭕]] [[Write copy#^q1w2e3|↗]] ^q1w2e3\n\t- 9:00am - 9:30am\n",
+};
+const MOVED = "Projects/New/Write copy.md";
+
+scenario("AddProjectLink on a task's day line takes along the nested task Schedule sent from its note: its day line takes the project, and keeps its ↗ (OBS-357)", async ({ lag }) => {
+    const v = standIn({ notes: SENT, open: day("2026-09-11"), at: 0, lag });
+    await v.addProjectLink(NEW);
+    assert.deepEqual(plain(v.asked).map((q) => q.title), ["Move task?"]);
+    assert.equal(v.notes()[MOVED].split("---\n").at(-1), "- [ ] Draft\n\t- [>] Check the quotes [[2026-09-17#^q1w2e3|9/17]] ^q1w2e3\n", "its lines don't change");
+    assert.equal(lineOf(v, day("2026-09-11"), "first draft"), "- [x] Copy: first draft [[New|⭕]] [[Write copy|⋯]]");
+    assert.equal(lineOf(v, day("2026-09-17"), "Check the quotes"), "- [ ] Check the quotes [[New|⭕]] [[Write copy#^q1w2e3|↗]] ^q1w2e3", "its note moved with it: the ↗ stays");
+    assert.match(v.notices.at(-1), /2 lines now link ⭕ New/);
+    assert.deepEqual(v.problems(), []);
+    assert.deepEqual(v.check(), []);
+});
+
+scenario("MoveToProject on a task note takes along the nested task Schedule sent from it (OBS-357)", async ({ lag }) => {
+    const v = standIn({ notes: SENT, open: NOTE, at: 0, lag });
+    await v.moveToProject(NEW);
+    assert.deepEqual(plain(v.asked).map((q) => q.title), ["Move task?"]);
+    assert.ok(v.notes()[MOVED]);
+    assert.equal(lineOf(v, day("2026-09-11"), "first draft"), "- [x] Copy: first draft [[New|⭕]] [[Write copy|⋯]]");
+    assert.equal(lineOf(v, day("2026-09-17"), "Check the quotes"), "- [ ] Check the quotes [[New|⭕]] [[Write copy#^q1w2e3|↗]] ^q1w2e3");
+    assert.match(v.notices.at(-1), /2 lines now link ⭕ New/);
+    assert.deepEqual(v.problems(), []);
+});
+
+scenario("a task's line in a project's To Do takes along the nested task sent from under it: the block goes to the new To Do, and both day lines take the project, without a question (OBS-357)", async ({ lag }) => {
+    const v = standIn({ notes: {
+        [OLD]: `${PROJECT}## To Do\n\n- [ ] Stay here\n- [>] Shoot day [[2026-09-18#^s1d2e3|9/18]] ^s1d2e3\n\t- [>] Book two staff [[2026-09-18#^b1c2d3|9/18]] ^b1c2d3\n\t- bring the jackets\n`,
+        [NEW]: PROJECT,
+        [day("2026-09-18")]: "- [ ] Book two staff [[Old#^b1c2d3|⭕]] ^b1c2d3\n- [ ] Shoot day [[Old#^s1d2e3|⭕]] ^s1d2e3\n",
+    }, open: day("2026-09-18"), at: 1, lag });
+    await v.addProjectLink(NEW);
+    assert.deepEqual(plain(v.asked), []);
+    assert.equal(v.notes()[OLD], `${PROJECT}## To Do\n\n- [ ] Stay here\n`);
+    assert.equal(v.notes()[NEW], `${PROJECT}## To Do\n\n- [>] Shoot day [[2026-09-18#^s1d2e3|9/18]] ^s1d2e3\n\t- [>] Book two staff [[2026-09-18#^b1c2d3|9/18]] ^b1c2d3\n\t- bring the jackets\n`);
+    assert.equal(v.notes()[day("2026-09-18")], "- [ ] Book two staff [[New|⭕]] ^b1c2d3\n- [ ] Shoot day [[New|⭕]] ^s1d2e3\n");
+    assert.equal(v.notices.at(-1), "2 lines now link ⭕ New. Its line in Old went to New's To Do");
+    assert.deepEqual(v.problems(), []);
+    assert.deepEqual(v.check(), []);
+});
+
+scenario("MoveToProject on a log takes along the nested task sent from under one of its follow-ups (OBS-357)", async ({ lag }) => {
+    const v = standIn({ notes: {
+        ...base,
+        [LOG]: "---\ntags: [log]\n---\n## Follow-ups\n\n- [ ] Write the brief\n\t- [>] Ask for the logo files [[2026-09-19#^l1g2o3|9/19]] ^l1g2o3\n",
+        [day("2026-09-16")]: "- [<] 10:00am\tPlanning [[Old|⭕]] [[2026-09-16 Planning|⋯]]\n\t- 10:00am - 11:00am\n",
+        [day("2026-09-19")]: "- [ ] Ask for the logo files [[Old|⭕]] [[2026-09-16 Planning#^l1g2o3|↗]] ^l1g2o3\n",
+    }, open: LOG, at: 0, lag });
+    await v.moveToProject(NEW);
+    assert.ok(v.notes()["Projects/New/›logs/2026-09-16 Planning.md"]);
+    assert.equal(lineOf(v, day("2026-09-16"), "Planning"), "- [<] 10:00am\tPlanning [[New|⭕]] [[2026-09-16 Planning|⋯]]");
+    assert.equal(lineOf(v, day("2026-09-19"), "logo"), "- [ ] Ask for the logo files [[New|⭕]] [[2026-09-16 Planning#^l1g2o3|↗]] ^l1g2o3");
+    assert.deepEqual(v.problems(), []);
+});
+
+scenario("billed time on the day of a nested task sent from the task refuses the change, and nothing changes (OBS-357)", async ({ lag }) => {
+    const notes = { ...SENT, [INVOICE]: invoice("paid", [["2026-09-17", "9:00am", "9:30am"]]) };
+    const v = standIn({ notes, open: day("2026-09-11"), at: 0, lag, today: "2026-09-20" });
+    await v.addProjectLink(NEW);
+    assert.deepEqual(v.notes(), notes);
+    assert.match(v.notices.at(-1), /^Nothing changed: this task's time on 9\/17 is on 2001-OLD/);
+});
+
+scenario("a subtask that leaves its parent takes along the nested task sent from under it: its day line drops the ↗ to the note it left, and the parent stays (OBS-357)", async ({ lag }) => {
+    const v = standIn({ notes: {
+        ...base,
+        [NOTE]: taskNote("- [x] Outline\n- [>] Draft [[2026-09-16#^d1r2a3|9/16]] ^d1r2a3\n\t- [>] Check the quotes [[2026-09-17#^q1w2e3|9/17]] ^q1w2e3\n"),
+        [day("2026-09-16")]: "- [ ] Draft [[Old|⭕]] [[Write copy#^d1r2a3|↗]] ^d1r2a3\n",
+        [day("2026-09-17")]: "- [ ] Check the quotes [[Old|⭕]] [[Write copy#^q1w2e3|↗]] ^q1w2e3\n",
+    }, open: day("2026-09-16"), at: 0, lag });
+    await v.addProjectLink(NEW);
+    assert.deepEqual(plain(v.asked).map((q) => [q.title, ...q.words]), [["Move subtask?", "Moving this subtask to ⭕ New will remove it from its parent note."]]);
+    assert.equal(v.notes()[NOTE], taskNote("- [x] Outline\n"), "the parent stays where it is");
+    assert.equal(v.notes()[NEW], `${PROJECT}## To Do\n\n- [>] Draft [[2026-09-16#^d1r2a3|9/16]] ^d1r2a3\n\t- [>] Check the quotes [[2026-09-17#^q1w2e3|9/17]] ^q1w2e3\n`);
+    assert.equal(lineOf(v, day("2026-09-16"), "Draft"), "- [ ] Draft [[New|⭕]] ^d1r2a3");
+    assert.equal(lineOf(v, day("2026-09-17"), "Check the quotes"), "- [ ] Check the quotes [[New|⭕]] ^q1w2e3");
+    assert.deepEqual(v.problems(), []);
+    assert.deepEqual(v.check(), []);
+});
+
 scenario("a nested [>] line in a plain note, a note that's no parent, moves out of its nest and stays in the note; its ↗ stays (OBS-256)", async ({ lag }) => {
     const PLAIN = "Projects/Old/Ideas.md";
     const v = standIn({ notes: {
