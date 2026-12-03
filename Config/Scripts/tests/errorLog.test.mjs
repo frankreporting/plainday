@@ -143,12 +143,16 @@ test("fromModel: an invoice with no project says so, and still lists its missing
 test("fromModel: an archived project's invoice whose Billed entries can't be read isn't listed; a live project's is (OBS-359)", () => {
     const OLD = "Archive/Work/Old/Old.md";
     const idx = tr.makeIndex([{ path: WEB, tags: ["project"], props: { rate: 80, rate_type: "hourly" } }, { path: OLD, tags: ["project"], props: { rate: 50, rate_type: "hourly" } }]);
-    const kinds = (project) => {
-        const inv = { path: "Reference/Invoices/0700-OLD.md", props: { status: "paid", parent: `[[${project}]]` }, text: "---\n---\n# Invoice No. 0700-OLD" };
-        return plain(log.fromModel(tr.attachBilling(tr.build([], idx), [inv], idx, billing), link).map((g) => [g.kind, g.name]));
+    const kinds = (project, path) => {
+        // No table; and rows that don't add up to its total, whose one entry is gone
+        const rows = [{ date: "2026-08-03", start: 780, end: 840, minutes: 60, billed: 60, cents: 5000, project: path, task: "Call", note: "" }];
+        const invs = [{ path: "Reference/Invoices/0700-OLD.md", props: { status: "paid", parent: `[[${project}]]` }, text: "---\n---\n# Invoice No. 0700-OLD" },
+            { path: "Reference/Invoices/0701-OLD.md", props: { status: "paid", parent: `[[${project}]]`, total: 80 }, text: billing.billedLines(rows, tr, (p) => tr.basename(p)).join("\n") }];
+        return plain(log.fromModel(tr.attachBilling(tr.build([], idx), invs, idx, billing), link).map((g) => [g.kind, g.name, g.count]));
     };
-    assert.deepEqual(kinds("Old"), []);
-    assert.deepEqual(kinds("Harbor Web"), [["Billed entries need fixing", "Harbor Web"]]);
+    // The gone entry is listed for both; on the archived project, its note lists it too (review round 1)
+    assert.deepEqual(kinds("Old", OLD), [["Billed entry missing", "Old", 1]]);
+    assert.deepEqual(kinds("Harbor Web", WEB), [["Billed entry missing", "Harbor Web", 1], ["Billed entries need fixing", "Harbor Web", 2]]);
 });
 
 const GROUPS = log.group([

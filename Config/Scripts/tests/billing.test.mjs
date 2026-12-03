@@ -822,11 +822,16 @@ test("OBS-359: an archived project's invoice whose Billed entries can't be read 
         const m = tr.attachBilling(tr.build([], idx), invoices(project, path), idx, billing);
         assert.deepEqual(plain(m.billing.invoices.map((i) => [i.project, !!i.problem])), [[path, true], [path, true]], "both read as broken, on the project");
         assert.equal(m.billing.ledger.byKey.size, 1, "the row that reads still counts as billed");
-        return { note: plain(m.projectProblems.filter((p) => p.invoice).map((p) => p.invoice.name)), sheet: plain(tr.sheetProblems(m, new Set([path]), [], (p) => p)) };
+        return { note: plain(m.projectProblems.filter((p) => p.invoice).map((p) => [p.invoice.name, p.problem ? "unreadable" : p.change?.kind])), sheet: plain(tr.sheetProblems(m, new Set([path]), [], (p) => p)) };
     };
-    assert.deepEqual(listed("Old", OLD), { note: [], sheet: [] }, "archived: on neither its note nor its timesheet");
+    // Archived: on neither its note nor its timesheet, but 0701-OLD's row that reads, whose entry is gone,
+    // is listed as any invoice's, as the error log lists it (review round 1)
+    const archived = listed("Old", OLD);
+    assert.deepEqual(archived.note, [["0701-OLD", "gone"]]);
+    assert.equal(archived.sheet.length, 1);
+    assert.match(archived.sheet[0], /^- \[\[0701-OLD\]\] .*was billed, but now it's missing/);
     const live = listed("Dune Books", OTHER);
-    assert.deepEqual(live.note, ["0700-OLD", "0701-OLD"], "live: on its note");
+    assert.deepEqual(live.note, [["0700-OLD", "unreadable"], ["0701-OLD", "unreadable"]], "live: on its note, as before");
     assert.deepEqual(plain(live.sheet.map((l) => l.match(/^- \[\[(.+?)\]\] .*so this project can't be invoiced until it's fixed$/)?.[1])), ["0700-OLD", "0701-OLD"], "and its timesheet");
 });
 

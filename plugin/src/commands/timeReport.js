@@ -2313,7 +2313,8 @@ export default class TimeReport {
     // Invoice notes (OBS-5): read them, keep what they billed on the model for the timesheets, and
     // list on the project's own note (never on weekly, monthly or yearly notes) an invoice whose billed
     // entries changed since it was made (a draft's too, which says to rebuild it, OBS-143), an entry on
-    // two invoices, and an invoice whose Billed entries can't be read. `notes` are [{ path, props, text }];
+    // two invoices, and an invoice whose Billed entries can't be read, unless its project is archived
+    // (OBS-359). `notes` are [{ path, props, text }];
     // `billing` is a Billing.
     /**
      * @param {Model} model
@@ -2337,9 +2338,10 @@ export default class TimeReport {
             }
             // A table that can't be read would let its entries look unbilled; the Invoice command refuses
             // to invoice the project until it's fixed, and says so here. An archived project is never
-            // invoiced, so there it guards nothing and isn't listed (OBS-359); its rows that read still bill.
-            if (invoice.problem) {
-                if (!this.isArchived(invoice.project)) model.projectProblems.push({ project: invoice.project, only: "project", invoice, problem: invoice.problem });
+            // invoiced, so there it guards nothing and isn't listed (OBS-359): its rows that read still bill,
+            // and what changed in them is listed as for any invoice, as the error log lists it.
+            if (invoice.problem && !this.isArchived(invoice.project)) {
+                model.projectProblems.push({ project: invoice.project, only: "project", invoice, problem: invoice.problem });
                 continue;
             }
             for (const change of byInvoice.get(invoice) ?? []) {
@@ -3684,9 +3686,9 @@ export default class TimeReport {
         for (const invoice of b.invoices) {
             if (invoice.status === "canceled") continue;
             if (!invoice.project && b.billing.rowProjects(invoice, model, this, b.index).some(mine)) out.push(this.invoiceProblem({ invoice, noProject: true }, link));
-            if (invoice.problem) {
-                // Not on an archived project, as on its note (OBS-359)
-                if (invoice.project && mine(invoice.project) && !this.isArchived(invoice.project)) out.push(this.invoiceProblem({ invoice, problem: invoice.problem }, link));
+            // Not on an archived project, whose changes are listed instead, as on its note (OBS-359)
+            if (invoice.problem && !(invoice.project && this.isArchived(invoice.project))) {
+                if (mine(invoice.project)) out.push(this.invoiceProblem({ invoice, problem: invoice.problem }, link));
                 continue;
             }
             for (const change of b.byInvoice?.get(invoice) ?? []) {
