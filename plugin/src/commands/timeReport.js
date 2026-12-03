@@ -1284,9 +1284,9 @@ export default class TimeReport {
                 if (top === i || this.indentWidth(lines[top]) > 0) return;
                 const { marks, from } = this.lineLinks(this.classify(text).body);
                 const id = T.idOf(text);
-                // A nested task Schedule sent on its own (OBS-254) is one of its subtask's lines, on a day or in a note:
-                // its ID is the subtask's
-                const sub = note.kind === "day" ? T.isDayLine(lines, i, read) : note.kind === "other" && T.isNestedSent(lines, i, read);
+                // A nested task Schedule sent on its own (OBS-254) is one of its subtask's lines, in a periodic note
+                // (OBS-380) or in a note: its ID is the subtask's. A note given with no kind is neither.
+                const sub = note.kind === "other" ? T.isNestedSent(lines, i, read) : !!note.kind && T.isDayLine(lines, i, read);
                 const home = (/** @type {string} */ symbol) => marks.some((l) => l.alias.startsWith(symbol));
                 const found = [...(home("⭕") ? ["⭕"] : []), ...(home("🗃") ? ["🗃️"] : []), ...(from.length ? ["↗"] : []),
                     ...(id && !sub && tasks.has(id.toLowerCase()) ? ["task ID"] : [])];
@@ -1589,7 +1589,7 @@ export default class TimeReport {
             const lines = this.shown(note), kind = index.kind(note.path);
             lines.forEach((text, i) => {
                 if (!text.includes("⋯") || !this.isNestedTask(lines, i)) return;
-                if (kind === "day" ? T.isDayLine(lines, i, read) : kind === "other" && T.isNestedSent(lines, i, read)) return;
+                if (kind === "other" ? T.isNestedSent(lines, i, read) : T.isDayLine(lines, i, read)) return;
                 const taskProject = this.lineProject(note, i, lines, index, false);
                 if (!taskProject) return;
                 const own = this.ownNote(this.lineLinks(this.classify(text).body), note.path, index)
@@ -1677,7 +1677,7 @@ export default class TimeReport {
             lines.forEach((text, i) => {
                 const nested = !this.isTaskLine(text);
                 if (nested && !((text.includes("🚩") || text.includes("⋯")) && this.isNestedTask(lines, i))) return;
-                const sent = nested && (kind === "day" ? T.isDayLine(lines, i, read) : kind === "other" && T.isNestedSent(lines, i, read));
+                const sent = nested && (kind === "other" ? T.isNestedSent(lines, i, read) : T.isDayLine(lines, i, read));
                 const flagged = marked(text), id = text.includes("^") && (!nested || sent) ? T.idOf(text)?.toLowerCase() ?? null : null;
                 if ((!flagged && !id) || this.eventKind(text) !== null) return;
                 const h = /** @type {DeadlineHit} */ ({ note, path: note.path, line: i, text: text.trim(), task: text.match(T.CHECKBOX)[1], id });

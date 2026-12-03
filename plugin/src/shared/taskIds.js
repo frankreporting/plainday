@@ -10,7 +10,8 @@ import { app, plainday } from "../host.js";
 /** @import { MomentFn, SomeView } from "../host.js" */
 /**
  * A task's checklist line as a command reads it now (gather): its note, its line from 0, its
- * checkbox's status (" ", "x", ">", …) and its text; `sub` for a day's [>] line (isDayLine, OBS-254).
+ * checkbox's status (" ", "x", ">", …) and its text; `sub` for a subtask's line under its task in a daily, weekly,
+ * monthly or yearly note (isDayLine, OBS-254, OBS-380).
  * @typedef {{ file: TFile, line: number, task: string, text: string, sub?: boolean }} TaskLine
  *
  * A list item with a block ID as Obsidian's cache has it (map, linesOf): `task` is undefined for one
@@ -51,7 +52,7 @@ import { app, plainday } from "../host.js";
 /**
  * A task's line as the check finds it (check), in a note of the caller's (`N`): its ID, lowercased,
  * its note's path and kind, its line from 0, its box and its text, the note, the note's lines, and whether
- * it's a day's [>] line (isDayLine).
+ * it's a subtask's line under its task in a periodic note (isDayLine).
  * @template {CheckedNote} [N=CheckedNote]
  * @typedef {{ id: string, path: string, kind: string, line: number, task: string, text: string, note: N, lines: string[], sub: boolean }} TaskHit
  */
@@ -274,7 +275,9 @@ export default class TaskIds {
     // (OBS-364): finished there (CheckOff's Mark done or Cancel it on it, OBS-353), it's done or canceled with no
     // forward date; unticked, it's open there, under its task; scheduled on, it's [>] again. So any nested
     // checklist line ending in an ID passes, and a caller that needs the ID to be a task's checks that (isTask):
-    // a block ID of your own on a nested line that was never sent is on no other line.
+    // a block ID of your own on a nested line that was never sent is on no other line. In a week, a month or a year
+    // it's the subtask's line there too (OBS-380), open or finished: a task takes it along when it moves, and a
+    // subtask that goes on takes it out, so a period never keeps a [>] one. The caller knows the note is periodic.
     /** @param {string[]} lines @param {number} i @param {NameReader} [read] @returns {boolean} */
     static isDayLine(lines, i, read) {
         const text = (lines[i] ?? "").replace(/\r$/, "");
@@ -294,6 +297,14 @@ export default class TaskIds {
         // The cheap tests first: the walk up the nest (isTop) runs only on a line that could be one
         if (!/^\s/.test(text) || !">xX-".includes(text.match(TaskIds.CHECKBOX)?.[1] ?? "?") || !TaskIds.idOf(text) || TaskIds.isEvent(text)) return false;
         return !!TaskIds.forwardOf(text, read) && !TaskIds.isTop(lines, i);
+    }
+
+    // Whether line `i` of `lines`, in a note of `kind` (kindOf's), is one of a subtask's lines nested under its task:
+    // in a daily, weekly, monthly or yearly note its line there (isDayLine, OBS-380), in any other note its sent line
+    // (isNestedSent)
+    /** @param {string[]} lines @param {number} i @param {string} kind @param {NameReader} [read] @returns {boolean} */
+    static isSubLine(lines, i, kind, read) {
+        return kind === "other" ? TaskIds.isNestedSent(lines, i, read) : TaskIds.isDayLine(lines, i, read);
     }
 
     // `text` (a note) with the forward date on each top-level checklist line ending in `id` set to `link`,
@@ -546,7 +557,7 @@ export default class TaskIds {
         return [...files.values()];
     }
 
-    // Several tasks' checklist lines as they are now, top-level lines and day's [>] lines: Map from each of `ids` that is a
+    // Several tasks' checklist lines as they are now, as gather reads them: Map from each of `ids` that is a
     // task's (isTask) to its lines, as gather gives them. `map` is the command's (map()). A block ID of your
     // own on lines that were never sent joins nothing.
     /**
@@ -565,16 +576,16 @@ export default class TaskIds {
         for (const file of files.values()) {
             if (this.ignored(file) || !app.vault.getFileByPath(file.path)) continue;
             const ls = (await this.readNow(file)).split("\n");
-            const kind = this.kindOf(file), day = kind === "day", other = kind === "other";
+            const kind = this.kindOf(file);
             ls.forEach((raw, line) => {
                 const text = raw.replace(/\r$/, "");
                 const box = text.match(TaskIds.CHECKBOX);
                 const id = box && !TaskIds.isEvent(text) ? TaskIds.idOf(text)?.toLowerCase() : null;
                 if (!id || !want.has(id)) return;
                 const nested = !TaskIds.isTop(ls, line);
-                if (nested && !(day ? TaskIds.isDayLine(ls, line) : other && TaskIds.isNestedSent(ls, line))) return;
+                if (nested && !TaskIds.isSubLine(ls, line, kind)) return;
                 if (!out.has(id)) out.set(id, []);
-                out.get(id).push({ file, line, task: box[1], text, ...(nested && day ? { sub: true } : {}) });
+                out.get(id).push({ file, line, task: box[1], text, ...(nested && kind !== "other" ? { sub: true } : {}) });
             });
         }
         for (const [id, lines] of out) if (!TaskIds.isTask(lines)) out.delete(id);
@@ -602,7 +613,8 @@ export default class TaskIds {
     }
 
     // A task's checklist lines as they are now, top-level lines only (rule 5), its nested sent lines in notes
-    // (isNestedSent, OBS-254), and its day's [>] lines (isDayLine, marked `sub`): [{ file, line, task, text }].
+    // (isNestedSent, OBS-254), and a subtask's lines under its task in a daily, weekly, monthly or yearly note
+    // (isDayLine, OBS-380, marked `sub`): [{ file, line, task, text }].
     // The notes the cache names for `id`, every note open in an editor, and `also` (files a caller knows of,
     // such as the note a forward date points at), each read through readNow, so a line written a moment
     // ago isn't missed.
@@ -629,7 +641,7 @@ export default class TaskIds {
                 const box = text.match(TaskIds.CHECKBOX);
                 if (!box || TaskIds.isEvent(text) || TaskIds.idOf(text)?.toLowerCase() !== want) return;
                 if (TaskIds.isTop(ls, line) || (kind === "other" && TaskIds.isNestedSent(ls, line))) out.push({ file, line, task: box[1], text });
-                else if (kind === "day" && TaskIds.isDayLine(ls, line)) out.push({ file, line, task: box[1], text, sub: true });
+                else if (kind !== "other" && TaskIds.isDayLine(ls, line)) out.push({ file, line, task: box[1], text, sub: true });
             });
         }
         return out;
@@ -676,9 +688,10 @@ export default class TaskIds {
     //   ownNote(text, path): the notes a line's ⋯ links, in the system (a ↗ is read by nobody).
     // Only top-level lines are a task's: at the left edge, since a line nested under a checklist line is
     // a sub-task (rule 5) and one under nothing but plain bullets isn't defined in the system. A nested task sent
-    // on its own (OBS-254) is the one nested line that is, in a note (isNestedSent) or on a day (isDayLine): its
-    // forward date is checked as a sent line's. In a note it's its subtask's line there, so its project is compared
-    // as a line at the left edge's is (OBS-372); a day's [>] line carries no project, so its isn't.
+    // on its own (OBS-254) is the one nested line that is, in a note (isNestedSent) or in a daily, weekly, monthly
+    // or yearly note (isDayLine, OBS-380): its forward date is checked as a sent line's. In a note it's its
+    // subtask's line there, so its project is compared as a line at the left edge's is (OBS-372); a periodic
+    // note's carries no project, so its isn't.
     // Returns [{ rule, id, lines: [{ path, line, text }], detail }], in the spec's order: "project" (two
     // projects), "open" (open twice), "finished" (done while open, or done on two days), "forward" (a
     // source's forward date points where the task isn't, or a day's [>] line's at a note with no line of the
@@ -705,9 +718,10 @@ export default class TaskIds {
             /** @type {Map<string, TaskHit<N>>} */
             const seen = new Map();
             lines.forEach((text, line) => {
-                // A day's [>] line is one of its subtask's lines (OBS-254): its forward date is checked, its project isn't.
-                // A nested sent line in a note is its subtask's line there, compared as one (OBS-372)
-                const sub = !topLevel(text) && (note.kind === "day" ? TaskIds.isDayLine(lines, line, read) : note.kind === "other" && TaskIds.isNestedSent(lines, line, read));
+                // A subtask's line under its task in a periodic note is one of its lines (OBS-254, OBS-380): its forward
+                // date is checked, its project isn't. A nested sent line in a note is its subtask's line there, compared
+                // as one (OBS-372)
+                const sub = !topLevel(text) && TaskIds.isSubLine(lines, line, note.kind, read);
                 const box = (topLevel(text) || sub) && !TaskIds.isEvent(text) ? text.match(TaskIds.CHECKBOX) : null;
                 const raw = box ? TaskIds.idOf(text) : null;
                 if (!raw) return;
@@ -732,8 +746,9 @@ export default class TaskIds {
             const finished = hits.filter((h) => h.task === "x" || h.task === "-");
             // No line is let off (OBS-233): a project change writes every line of the task and refuses to move
             // billed time, so two projects are always something to fix. A line with a ⋯ and no project is
-            // Unassigned and isn't listed (rule 4). A day's [>] line names no project (isDayLine), so it isn't compared
-            const named = hits.filter((h) => compared(h.note) && !(h.sub && h.kind === "day")).map((h) => ({ h, project: projectOf(h.note, h.line, h.lines) ?? null })).filter((n) => n.project !== null || !TaskIds.hasOwnNote(n.h.text, read));
+            // Unassigned and isn't listed (rule 4). A subtask's line under its task in a periodic note names no project
+            // (isDayLine), so it isn't compared
+            const named = hits.filter((h) => compared(h.note) && !(h.sub && h.kind !== "other")).map((h) => ({ h, project: projectOf(h.note, h.line, h.lines) ?? null })).filter((n) => n.project !== null || !TaskIds.hasOwnNote(n.h.text, read));
             if (new Set(named.map((n) => n.project)).size > 1) out.push({ rule: "project", id, lines: named.map((n) => TaskIds.where(n.h)), detail: { projects: named.map((n) => n.project) } });
             // `clicked`: which of them, if any, is a sent line a click turned from [>] into [ ] (a line outside
             // the periodic notes with a forward date), so the Problem can say to set it back rather than take off its ID
