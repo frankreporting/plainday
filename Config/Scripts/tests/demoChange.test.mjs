@@ -1115,4 +1115,65 @@ for (const lag of [false, true]) {
         assert.equal(line(CATALOG, STAFF), `\t- [>] ${STAFF} [[2026-09-18#^${staff}|9/18]] ^${staff}`);
         assert.deepEqual(v.problems(), []);
     });
+    test(`OBS-373: a task that brings its subtask back onto a day with the subtask's [>] line opens that line, not a second one${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const at = (p, text) => v.lineOf(p, text);
+        const go = (p, text) => { assert.notEqual(at(p, text), -1, `${p}: ${text}`); v.open(p, at(p, text)); };
+        const pick = (p, re) => v.notes()[p].split("\n").filter((l) => re.test(l));
+        const D17 = day("2026-09-17"), D19 = day("2026-09-19");
+        const HOME = "Homepage build: category pages", HERO = "Pick a hero image for each category";
+        go(D17, HERO);
+        await v.schedule("2026-09-19");
+        go(D17, `] ${HOME}`);
+        await v.schedule("2026-09-19");
+        go(D19, `] ${HOME}`);
+        await v.schedule("2026-09-17");
+        const hero = pick(D17, new RegExp(HERO));
+        assert.equal(hero.length, 1);
+        assert.match(hero[0], /^\t- \[ \] Pick a hero image for each category \^[a-z0-9]+$/);
+        assert.deepEqual(pick(D19, new RegExp(`${HOME}|${HERO}`)), []);
+        assert.match(pick("Projects/Freelance/Kestrel Outfitters 2026/Homepage build - category pages.md", new RegExp(HERO))[0], /\[\[2026-09-17#\^[a-z0-9]+\|9\/17\]\]/);
+        assert.deepEqual(v.problems(), []);
+
+        // With time under the subtask's [>] line at the left edge, that line opens there, and stays
+        const w = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const STAFF = "Book two store staff to model the jackets", SHOOT = "Shoot day on the 24th";
+        const D18 = day("2026-09-18");
+        const wgo = (p, text) => w.open(p, w.lineOf(p, text));
+        wgo(CATALOG, STAFF);
+        await w.schedule("2026-09-18");
+        const n = w.lineOf(D18, `] ${STAFF}`), ed = w.app.workspace.activeLeaf.view.editor;
+        wgo(D18, `] ${STAFF}`);
+        ed.replaceRange("\n\t- 2:00pm - 2:30pm", { line: n, ch: ed.getLine(n).length });
+        wgo(D18, `] ${STAFF}`);
+        await w.schedule("2026-09-19");
+        wgo(CATALOG, `] ${SHOOT}`);
+        await w.schedule("2026-09-19");
+        wgo(day("2026-09-19"), `] ${SHOOT}`);
+        await w.schedule("2026-09-18");
+        const lines = w.notes()[D18].split("\n").filter((l) => /Shoot day|Book two|2:00pm - 2:30pm/.test(l));
+        assert.equal(lines.length, 3);
+        assert.match(lines[0], /^- \[\/\] Book two store staff to model the jackets \[\[Kestrel Fall Catalog#\^[a-z0-9]+\|⭕\]\] \^[a-z0-9]+$/);
+        assert.deepEqual(lines.slice(1, 2), ["\t- 2:00pm - 2:30pm"]);
+        assert.match(lines[2], /^- \[ \] Shoot day on the 24th /);
+        assert.deepEqual(w.problems(), []);
+    });
+
+    test(`OBS-373: a task moved from its open line on a day takes its subtask sent from its note under it on the day it goes to${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const go = (p, text) => v.open(p, v.lineOf(p, text));
+        const STAFF = "Book two store staff to model the jackets", SHOOT = "Shoot day on the 24th";
+        const D18 = day("2026-09-18"), D19 = day("2026-09-19");
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-18");
+        go(CATALOG, `] ${SHOOT}`);
+        await v.schedule("2026-09-19");
+        go(D19, `] ${SHOOT}`);
+        await v.schedule("2026-09-18");
+        const lines = v.notes()[D18].split("\n").filter((l) => /Shoot day|Book two/.test(l));
+        assert.equal(lines.length, 2);
+        assert.match(lines[0], /^- \[ \] Shoot day on the 24th \[\[Kestrel Fall Catalog#\^[a-z0-9]+\|⭕\]\] \^[a-z0-9]+$/);
+        assert.match(lines[1], /^\t- \[ \] Book two store staff to model the jackets \^[a-z0-9]+$/);
+        assert.deepEqual(v.problems(), []);
+    });
 }

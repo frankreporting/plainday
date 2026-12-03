@@ -177,9 +177,10 @@ export default class Schedule {
             // The task's nest as the note is now: from a day, time logged under it keeps it there, and so does a
             // nested task's day [>] line (OBS-254)
             let now = Schedule.editorLines(editor);
-            // What meets on that day (OBS-373): the task's subtasks, read from the nest under its line here, and the
-            // task of a subtask on a day
-            const subs = await this.subtasksOf([{ lines: now, at: lineNum, kind: sourceIsDaily ? "day" : periodic ? null : "other", path: srcFile.path }]);
+            // What meets on that day (OBS-373): the task's subtasks, read from the nest under its line here and under its
+            // other lines, and the task of a subtask on a day
+            const here = { lines: now, at: lineNum, kind: sourceIsDaily ? "day" : periodic ? null : "other", path: srcFile.path };
+            const subs = await this.subtasksOf([here, ...(await this.nestsOf(found.filter((l) => l.file.path !== srcFile.path)))]);
             const parent = destFile && periodic && id ? await this.taskOf(found) : null;
             const weighed = Schedule.nest(now, lineNum);
             const forwarded = sourceIsDaily && status !== ">" && (weighed.time || Schedule.holdsDayLine(now, lineNum, weighed.end));
@@ -1716,10 +1717,12 @@ export default class Schedule {
         // Where each line of the note after placeInTopList is now
         let where = lines.map((_, i) => i);
         for (const { task, subs } of pairs) {
-            const done = Schedule.nestUnder(lines, task, subs);
-            if (done.lines === lines) continue;
-            where = where.map((n) => (n === -1 ? -1 : done.map[n]));
-            lines = done.lines;
+            for (const step of [Schedule.mergeBack, Schedule.nestUnder]) {
+                const done = step(lines, task, subs);
+                if (done.lines === lines) continue;
+                where = where.map((n) => (n === -1 ? -1 : done.map[n]));
+                lines = done.lines;
+            }
         }
         if (lines.join("\n") === placed.content) return placed;
         const { at, count } = placed;
@@ -1737,7 +1740,6 @@ export default class Schedule {
     /** @param {string[]} lines @param {string} task @param {string[]} subs @returns {{ lines: string[], map: number[] }} */
     static nestUnder(lines, task, subs) {
         const T = plainday.TaskIds.constructor, tr = plainday.TimeReport;
-        const cr = lines.length > 1 && lines[0].endsWith("\r") ? "\r" : "";
         /** @type {{ text: string, i: number }[]} */
         let rows = lines.map((text, i) => ({ text, i }));
         let moved = false;
@@ -1778,9 +1780,59 @@ export default class Schedule {
             rows = rest;
             moved = true;
         }
-        if (!moved) return { lines, map: lines.map((_, i) => i) };
+        return moved ? Schedule.rowsOut(lines, rows) : { lines, map: lines.map((_, i) => i) };
+    }
+
+    // `lines` (a day's) where a subtask's open line has come in under `task`'s open line with its task, onto a day that
+    // still holds a [>], done or canceled line of that subtask, at the left edge or under the task (OBS-373): that line
+    // opens again where it is, as [/] when time is logged under it or the incoming line was [/], else [ ], with no
+    // forward date; what came under the incoming line goes under it, and the incoming line goes. A subtask has one line
+    // on a day. nestUnder then takes one at the left edge under its task, unless time keeps it there. { lines, map },
+    // as nestUnder gives them.
+    /** @param {string[]} lines @param {string} task @param {string[]} subs @returns {{ lines: string[], map: number[] }} */
+    static mergeBack(lines, task, subs) {
+        const T = plainday.TaskIds.constructor, tr = plainday.TimeReport;
+        /** @type {{ text: string, i: number }[]} */
+        let rows = lines.map((text, i) => ({ text, i }));
+        let moved = false;
+        for (const sub of subs) {
+            const raw = rows.map((r) => r.text.replace(/\r$/, ""));
+            const t = Schedule.taskLine(raw, task, " /");
+            if (t === -1) break;
+            const { end } = Schedule.nest(raw, t);
+            const box = (/** @type {number} */ k) => raw[k].match(T.CHECKBOX)?.[1] ?? "";
+            const ours = (/** @type {number} */ k) => !!box(k) && !T.isEvent(raw[k]) && T.idOf(raw[k])?.toLowerCase() === sub;
+            let inc = -1;
+            for (let k = t + 1; k <= end && inc === -1; k++) if (ours(k) && " /".includes(box(k))) inc = k;
+            if (inc === -1) continue;
+            const incEnd = tr.subtreeEnd(raw, inc);
+            const old = raw.findIndex((_, k) => (k < inc || k > incEnd) && ours(k) && ">xX-".includes(box(k)) && (T.isTop(raw, k) || (k > t && k <= end)));
+            if (old === -1) continue;
+            const mark = box(inc) === "/" || Schedule.nest(raw, old).time ? "/" : " ";
+            const ending = rows[old].text.endsWith("\r") ? "\r" : "";
+            const reopened = { text: T.withForward(raw[old].replace(/^(\s*[-*+]\s+)\[.\]/, `$1[${mark}]`), null) + ending, i: rows[old].i };
+            // What came under the incoming line, as deep under the old one
+            const from = raw[inc].match(/^\s*/)[0], to = raw[old].match(/^\s*/)[0];
+            const under = rows.slice(inc + 1, incEnd + 1).filter((r) => r.text.trim()).map((r) => ({ text: to + (r.text.startsWith(from) ? r.text.slice(from.length) : r.text.trimStart()), i: r.i }));
+            const at = Schedule.nest(raw, old).end + 1;
+            // Taken out first, then put in, at a place counted as the note is without it
+            const rest = [...rows.slice(0, inc), ...rows.slice(incEnd + 1)];
+            const shift = (/** @type {number} */ n) => (n > incEnd ? n - (incEnd + 1 - inc) : n);
+            rest[shift(old)] = reopened;
+            rest.splice(shift(at), 0, ...under);
+            rows = rest;
+            moved = true;
+        }
+        return moved ? Schedule.rowsOut(lines, rows) : { lines, map: lines.map((_, i) => i) };
+    }
+
+    // A note's lines from `rows` (each a line's text and where it was in `lines`), and where each line of `lines` is now
+    // (-1 for one left out). A CRLF note keeps its line endings: a line that moved from the note's end to its middle
+    // takes the note's, and the note's last line keeps its own.
+    /** @param {string[]} lines @param {{ text: string, i: number }[]} rows @returns {{ lines: string[], map: number[] }} */
+    static rowsOut(lines, rows) {
+        const cr = lines.length > 1 && lines[0].endsWith("\r");
         const out = rows.map((r) => r.text);
-        // A line that moved from the note's end to its middle takes the note's line ending; the note's last line keeps its own
         if (cr) for (let k = 0; k < out.length - 1; k++) if (!out[k].endsWith("\r")) out[k] += "\r";
         if (cr && !lines[lines.length - 1].endsWith("\r")) out[out.length - 1] = out[out.length - 1].replace(/\r$/, "");
         const map = lines.map(() => -1);
@@ -1874,8 +1926,8 @@ export default class Schedule {
     }
 
     // A task's subtasks (`subs`, subtasksOf's) whose open lines went along with it to `dest` (in `outgoing`, nested)
-    // from `left`, which has none of them now: their sent lines in notes, and their [>] lines on days naming `left`,
-    // name `dest` (followForward, followDay), as the task's do (OBS-373)
+    // from `left`, which has none of them now: their sent lines in notes, and their [>] lines on other days naming
+    // `left`, name `dest` (followForward, followDay), as the task's do (OBS-373)
     /**
      * @param {Map<string, TaskLine[]>} subs
      * @param {string[]} outgoing
@@ -1891,7 +1943,8 @@ export default class Schedule {
             if (!went.has(id)) continue;
             const { sources, kept } = this.whereIs(lines);
             await this.followForward(id, dest, sources, { reopen: true });
-            await this.followDay(id, dest, left, kept);
+            // Its line on `dest` is the one it went to
+            await this.followDay(id, dest, left, kept.filter((k) => k.file.path !== dest.path));
         }
     }
 

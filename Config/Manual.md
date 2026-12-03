@@ -633,7 +633,8 @@ Kestrel Fall Catalog:
 ```
 
 - **Its line loses its ⭕ and ↗,** which its task's line has, and keeps its ID, 🚩 and ⋯: it's the subtask's line on that day (above).
-- **The other way round,** a subtask sent to a day its task is open on goes under it there. A `[>]` line of it already under its task there opens again, rather than a second line beside it.
+- **The other way round,** a subtask sent to a day its task is open on goes under it there.
+- **A `[>]`, done or canceled line of the subtask already on that day,** under its task or at the left edge, opens again where it is, whichever arrives, rather than a second line beside it.
 - **From a day** it's the same: the subtask sent by way of its task's note, then the task to the same day.
 - **A subtask's line that's finished, or has time logged under it,** stays where it is: time under a nested task doesn't count.
 
