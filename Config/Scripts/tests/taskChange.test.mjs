@@ -771,16 +771,26 @@ scenario("AddTaskNote on a task in a project note files its note in that project
     assert.equal(lineOf(v, OLD, "Homepage"), "- [ ] Homepage build [[Homepage build|⋯]]");
 });
 
-scenario("an empty link goes ahead of a ↗ and an ID on a line with no ⋯", async ({ lag }) => {
+scenario("with the cursor right after a task's last letter, the task's text names its note: no empty link (OBS-348)", async ({ lag }) => {
+    const line = "- [ ] Send September invoices";
+    for (const after of ["", "  "]) {
+        const v = standIn({ notes: { ...base, [day("2026-09-18")]: `${line}${after}\n` }, open: day("2026-09-18"), at: 0, lag });
+        v.open(day("2026-09-18"), 0, (line + after).length);
+        await v.addTaskNote();
+        assert.ok(v.notes()["Inbox/Send September invoices.md"], `the note, in the Inbox (${JSON.stringify(after)} after the text)`);
+        assert.equal(lineOf(v, day("2026-09-18"), "Send"), "- [ ] Send September invoices [[Send September invoices|⋯]]", JSON.stringify(after));
+    }
+});
+
+scenario("with the cursor at the end of a line with a ↗ and an ID, the task's text names its note, and the ⋯ goes ahead of the ↗ (OBS-348)", async ({ lag }) => {
     const line = "- [ ] Send it [[New|⭕]] [[Write copy#^p7d2qe|↗]] ^p7d2qe";
-    const v = standIn({ notes: { ...base, [NOTE]: taskNote(), [day("2026-09-14")]: `${line}\n` }, open: day("2026-09-14"), at: 0, lag });
-    const editor = v.app.workspace.activeLeaf.view.editor;
-    let wrote = null;
-    editor.transaction = ({ changes }) => { wrote = changes[0]; };
-    v.open(day("2026-09-14"), 0, line.length);
-    await v.addTaskNote();
-    assert.equal(wrote.from.ch, "- [ ] Send it [[New|⭕]]".length);
-    assert.equal(wrote.text, " [[|⋯]]");
+    for (const ch of [line.length, "- [ ] Send it [[New|⭕]] [[Write copy#^p7d2qe|↗]]".length]) {
+        const v = standIn({ notes: { ...base, [NOTE]: taskNote(), [day("2026-09-14")]: `${line}\n` }, open: day("2026-09-14"), at: 0, lag });
+        v.open(day("2026-09-14"), 0, ch);
+        await v.addTaskNote();
+        assert.ok(v.notes()["Projects/New/Send it.md"], `a note made from the text, at ${ch}`);
+        assert.equal(lineOf(v, day("2026-09-14"), "Send it"), "- [ ] Send it [[New|⭕]] [[Send it|⋯]] [[Write copy#^p7d2qe|↗]] ^p7d2qe", `at ${ch}`);
+    }
 });
 
 scenario("the moved note's lines are still found right after a move, when a lookup by name can return a stale entry at the old path", async ({ lag }) => {

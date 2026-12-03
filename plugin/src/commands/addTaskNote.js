@@ -14,8 +14,8 @@ import { app, plainday } from "../host.js";
  * @typedef {{ editor: Editor, source: TFile, at: number, lineText: string, cursor: EditorPosition }} EditorLine
  *
  * What to link with nothing selected (target): the task's text or the event's title ("text"), the note
- * the task links already ("own"), an empty link ("blank"), or why there's nothing (`error`).
- * @typedef {{ kind?: "task" | "event", mode?: "text" | "own" | "blank", from?: number, to?: number, name?: string, error?: string }} LinkTarget
+ * the task links already ("own"), or why there's nothing (`error`).
+ * @typedef {{ kind?: "task" | "event", mode?: "text" | "own", from?: number, to?: number, name?: string, error?: string }} LinkTarget
  *
  * A new task note's own properties (createTaskNote): `parent`, a link or "", and `due`, YYYY-MM-DD or "".
  * @typedef {{ parent: string, due: string }} TaskProps
@@ -105,8 +105,8 @@ export default class AddTaskNote {
 
     // On a task line: link the task's note, making it first when there isn't one (createTaskNote),
     // and put its ⋯ on every line of the task, ahead of any ↗ (rule 8). The cursor stays where it was.
-    // The name is the selected text or, with nothing selected, the task's text, as long as some text comes
-    // after the cursor. With only whitespace after the cursor, insert an empty link to type a name into. On a
+    // The name is the selected text or, with nothing selected, the task's text, wherever the cursor is on the
+    // line (OBS-348: no empty link to type another note's name into; other notes go in a nested bullet). On a
     // line that already has a ⋯, that note's ⋯ goes on the task's other lines (spread). A new note is filed in
     // the line's project, or waits in Inbox. A note of that name already there is settled (attach).
     // On an event line (`- [<]`), link a event log named with the daily note's day and the event's title
@@ -142,24 +142,11 @@ export default class AddTaskNote {
         const line = { editor, source, at: top, lineText, cursor };
 
         if (!selection) {
-            const target = this.target(lineText, from.ch);
+            const target = this.target(lineText);
             if (target.error) {
                 new Notice(target.error);
             } else if (target.mode === "own") {
                 await this.spread(line);
-            } else if (target.mode === "blank") {
-                // From a line under it, the empty link goes on the task, and ahead of a ↗ and a task's ID, which
-                // stay last (OBS-181): insert() types at the cursor, so with one of those behind it, this places it
-                const stop = this.beforeRun(lineText);
-                if (nested || stop !== null) {
-                    const at = stop ?? lineText.length;
-                    const gap = /\S/.test(lineText[at - 1] ?? "") ? " " : "";
-                    const text = `${gap}[[|${AddTaskNote.NOTE_MARK}]]`;
-                    editor.transaction({ changes: [{ from: { line: from.line, ch: at }, text }], selection: { from: { line: from.line, ch: at + text.indexOf("|") } } });
-                    return;
-                }
-                const before = /\S/.test(lineText.slice(from.ch - 1, from.ch)) ? " " : "";
-                this.insert(editor, from, "", before + `[[|${AddTaskNote.NOTE_MARK}]]` + this.spacer(lineText.slice(from.ch)));
             } else if (target.kind === "event") {
                 await this.linkEvent(line, target.name);
             } else {
@@ -189,18 +176,6 @@ export default class AddTaskNote {
         while (start < end && /\s/.test(lineText[start])) start++;
         while (end > start && /\s/.test(lineText[end - 1])) end--;
         await this.linkTask(line, selection, { from: start, to: end }, { selected: true });
-    }
-
-    // Where an empty link goes when a ↗ or an ID ends the line, or null when neither does
-    /**
-     * @param {string} lineText
-     * @returns {number | null}
-     */
-    beforeRun(lineText) {
-        const from = lineText.match(AddTaskNote.FROM_LINK);
-        if (from) return lineText.slice(0, from.index).replace(/\s+$/, "").length;
-        const id = lineText.match(AddTaskNote.BLOCK_ID);
-        return id ? id.index : null;
     }
 
     // The project or area note line `at` of the note at `path` says, a finished one included, or null: in a
@@ -457,7 +432,7 @@ export default class AddTaskNote {
             return null;
         }
         const line = { editor, source, at, lineText, cursor: editor.getCursor("from") };
-        const target = this.target(lineText, this.afterCheckbox(lineText));
+        const target = this.target(lineText);
         if (target.error || target.mode !== "text") {
             new Notice(target.error ?? "No task text to name the note");
             return null;
@@ -1152,30 +1127,22 @@ export default class AddTaskNote {
         return null;
     }
 
-    // With nothing selected, what to link:
-    //   { kind, mode: "text", from, to, name }: the task's text (up to its first link), when some text
-    //     comes after the cursor; on an event line, its title (after its time), wherever the cursor is
-    //   { kind: "task", mode: "own" }: the task has a ⋯ already, wherever the cursor is, so that note goes on
-    //     its other lines (spread). A ↗ is no note of its own: it's where the line was sent from.
-    //   { kind: "task", mode: "blank" }: only whitespace follows the cursor on a task line with no ⋯ (a block
-    //     ID at its end aside), so insert an empty link to type a name into. An event never gets one:
-    //     `[[2026-09-14 |⋯]]` would point at the daily note itself.
+    // With nothing selected, what to link, wherever the cursor is on the line (OBS-348):
+    //   { kind, mode: "text", from, to, name }: the task's text (up to its first link); on an event line,
+    //     its title (after its time)
+    //   { kind: "task", mode: "own" }: the task has a ⋯ already, so that note goes on its other lines
+    //     (spread). A ↗ is no note of its own: it's where the line was sent from.
     //   { error }: there's no text to use, or the event links a log already
     // `kind` is "task" or "event".
     /**
      * @param {string} lineText
-     * @param {number} ch
      * @returns {LinkTarget}
      */
-    target(lineText, ch) {
+    target(lineText) {
         const kind = this.isEvent(lineText) ? "event" : "task";
         if (kind === "event" && this.linksLog(lineText)) return { error: "This event already links a log" };
-        // Wherever the cursor is: a task with a note never gets a second, blank link
+        // A task with a note never gets a second one
         if (kind === "task" && AddTaskNote.OWN_NOTE_LINK.test(lineText)) return { kind, mode: "own" };
-        // A task's ID at the end is hidden (OBS-181), so the cursor at the end of the visible text has
-        // nothing after it: the ID doesn't count
-        const id = lineText.match(AddTaskNote.BLOCK_ID);
-        if (kind === "task" && !/\S/.test(lineText.slice(ch, id ? Math.max(ch, id.index) : lineText.length))) return { kind, mode: "blank" };
         let from = this.afterCheckbox(lineText);
         if (kind === "event") from += lineText.slice(from).match(AddTaskNote.EVENT_TIME)?.[0].length ?? 0;
         from += lineText.slice(from).match(/^\s*/)[0].length;
@@ -1360,23 +1327,6 @@ export default class AddTaskNote {
         return AddTaskNote.NOTE_LINK.test(lineText) || AddTaskNote.LOG_TITLE.test(lineText);
     }
 
-    // Replace the selection with `template`; with nothing selected, put the cursor where the link's name goes
-    /**
-     * @param {Editor} editor
-     * @param {EditorPosition} from
-     * @param {string} selection
-     * @param {string} template
-     * @returns {void}
-     */
-    insert(editor, from, selection, template) {
-        if (selection) {
-            editor.replaceSelection(template);
-        } else {
-            const target = { line: from.line, ch: from.ch + template.indexOf("|") };
-            editor.transaction({ replaceSelection: template, selection: { from: target } });
-        }
-    }
-
     // An event line: a [<] line, and, told by their form (rule 1, OBS-193), a [-] line the calendar sync wrote
     // and a meeting line in the form used before August 2025
     /**
@@ -1385,15 +1335,6 @@ export default class AddTaskNote {
      */
     isEvent(lineText) {
         return /^\s*[-*+]\s+\[<\]/.test(lineText) || ["canceled", "meeting"].includes(plainday?.TimeReport?.eventKind(lineText));
-    }
-
-    // " " when `followedBy` starts with something other than whitespace, so a link doesn't run into it
-    /**
-     * @param {string} followedBy
-     * @returns {string}
-     */
-    spacer(followedBy) {
-        return /^\S/.test(followedBy) ? " " : "";
     }
 
     // The column right after a line's checkbox and the space that follows it: "- [ ] |Task"

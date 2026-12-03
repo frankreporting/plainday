@@ -168,16 +168,12 @@ test("AddTaskNote, review: on or under a meeting line in the form used before Au
     assert.equal(v.notes()[CANCELED].split("\n")[0], "- [-] 1:00pm\tCanceled call [[2026-09-19 Canceled call|⋯]]");
 });
 
-test("AddTaskNote, review: on a bullet under a task with no text yet, the empty link goes on the task, not the bullet (OBS-193)", async () => {
-    const v = standIn({ notes: { ...NOTES, [day("2026-09-20")]: "- [ ] \n\t- a bullet\n" }, open: day("2026-09-20"), at: 1 });
-    const editor = v.app.workspace.activeLeaf.view.editor;
-    editor.transaction = ({ changes, selection, replaceSelection }) => {
-        assert.ok(changes && !replaceSelection, "an explicit change, not typed at the cursor");
-        for (const c of changes) editor.replaceRange(c.text, c.from, c.to ?? c.from);
-        assert.equal(selection.from.line, 0);
-    };
+test("AddTaskNote, review: on a bullet under a task with no text yet, a notice, and neither line changes (OBS-193, OBS-348)", async () => {
+    const before = "- [ ] \n\t- a bullet\n";
+    const v = standIn({ notes: { ...NOTES, [day("2026-09-20")]: before }, open: day("2026-09-20"), at: 1 });
     await v.plainday.AddTaskNote.invoke();
-    assert.deepEqual(v.notes()[day("2026-09-20")].split("\n").slice(0, 2), ["- [ ] [[|⋯]]", "\t- a bullet"]);
+    assert.equal(v.notes()[day("2026-09-20")], before);
+    assert.equal(v.notices.at(-1), "No task text to name the note");
 });
 
 test("AddTaskNote, review round 2: on a [>] event line the calendar sync wrote, or under one, it says the log is linked from the event's new day (OBS-193, rule 1)", async () => {
