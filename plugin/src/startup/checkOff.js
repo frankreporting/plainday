@@ -342,11 +342,12 @@ export default class CheckOff {
         if (tr.nestTop(lineAt, i) === i) return true;
         // A nested task Schedule sent on its own (OBS-254), its forward date and ID at the end: one of its subtask's
         // lines, on a day (its day's [>] line) or in a note (its sent line), so a tick or a click works as on a task's.
-        // On a day it's the subtask's line whatever its box (OBS-364): finished under its task, or open there again,
-        // it has no forward date. follow leaves a block ID of your own alone (isTask).
+        // In a daily, weekly, monthly or yearly note it's the subtask's line whatever its box (OBS-364, OBS-380):
+        // finished under its task, or open there, it has no forward date. follow leaves a block ID of your own alone
+        // (isTask).
         const T = tasks.constructor, kind = tasks.kindOf(file);
-        if (kind === "day" && CheckOff.markOf(text) !== ">") return true;
-        return !!T.forwardOf(text) && (kind === "day" || kind === "other");
+        if (kind !== "other" && CheckOff.markOf(text) !== ">") return true;
+        return !!T.forwardOf(text);
     }
 
     // Where `text` is among `ls` (a note's lines): at `line` still, or found by its ID when lines above it came or
