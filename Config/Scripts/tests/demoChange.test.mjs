@@ -1231,6 +1231,32 @@ for (const lag of [false, true]) {
         assert.deepEqual(v.problems(), []);
     });
 
+    test(`OBS-373: time under a subtask's second line at the left edge still counts when its task comes back to that day${lag ? " (the cache a command behind)" : ""}`, async () => {
+        // A task typed on a day, with no ID; its step sent away and back leaves the step twice there, as before OBS-373
+        const D21 = day("2026-09-21"), D23 = day("2026-09-23"), STEP = "Ask the printer for a quote", TASK = "Plan the zine";
+        const v = standIn({ notes: { ...notes(), [D21]: `- [ ] ${TASK} [[Block Party Poster|⭕]]\n\t- [ ] ${STEP}\n` }, today: "2026-09-20", lag });
+        const go = (p, text) => v.open(p, v.lineOf(p, text));
+        const counted = () => JSON.parse(JSON.stringify(v.plainday.TimeReport.parseNote(v.notes()[D21], "2026-09-21").entries.map((e) => !e.subTask)));
+        go(D21, STEP);
+        await v.schedule("2026-09-22");
+        go(day("2026-09-22"), STEP);
+        await v.schedule("2026-09-21");
+        const n = v.lineOf(D21, `- [ ] ${STEP}`);
+        v.open(D21, n);
+        const e = v.app.workspace.activeLeaf.view.editor;
+        e.replaceRange("\n\t- 2:00pm - 2:30pm", { line: n, ch: e.getLine(n).length });
+        assert.deepEqual(counted(), [true]);
+        go(D21, TASK);
+        await v.schedule("2026-09-23");
+        go(D23, TASK);
+        await v.schedule("2026-09-21");
+        assert.deepEqual(counted(), [true], "the entry still counts");
+        const lines = v.notes()[D21].split("\n").filter((l) => l.includes(STEP));
+        assert.equal(lines.length, 1);
+        assert.match(lines[0], /^\t- \[ \] Ask the printer for a quote \^[a-z0-9]+$/);
+        assert.deepEqual(v.problems(), []);
+    });
+
     test(`OBS-373: in a week, a subtask and its task stay apart${lag ? " (the cache a command behind)" : ""}`, async () => {
         const v = standIn({ notes: notes(), today: "2026-09-20", lag });
         const go = (p, text) => v.open(p, v.lineOf(p, text));

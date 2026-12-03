@@ -1836,7 +1836,9 @@ export default class Schedule {
             const box = (/** @type {number} */ k) => raw[k].match(T.CHECKBOX)?.[1] ?? "";
             const ours = (/** @type {number} */ k) => !!box(k) && !T.isEvent(raw[k]) && T.idOf(raw[k])?.toLowerCase() === sub && (T.isTop(raw, k) || (k > t && k <= end));
             const inc = raw.findIndex((_, k) => ours(k) && " /".includes(box(k)));
-            if (inc === -1) continue;
+            // A line at the left edge with time under it isn't folded into another: under a nested line its time
+            // wouldn't count. nestUnder moves that time up to the task, or leaves the line where it is.
+            if (inc === -1 || (T.isTop(raw, inc) && Schedule.nest(raw, inc).time)) continue;
             const incEnd = tr.subtreeEnd(raw, inc);
             const old = raw.findIndex((_, k) => (k < inc || k > incEnd) && ours(k) && ">xX-".includes(box(k)));
             if (old === -1) continue;
