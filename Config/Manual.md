@@ -636,7 +636,8 @@ Kestrel Fall Catalog:
 - **The other way round,** a subtask sent to a day its task is open on goes under it there.
 - **A `[>]`, done or canceled line of the subtask already on that day,** under its task or at the left edge, opens again where it is, whichever arrives, rather than a second line beside it.
 - **From a day** it's the same: the subtask sent by way of its task's note, then the task to the same day.
-- **A subtask's line that's finished, or has time logged under it,** stays where it is: time under a nested task doesn't count.
+- **Time logged under the subtask's line** becomes its task's: the entries move up under the task's line, just above the subtask, since time under a nested task doesn't count. A line whose time would then bill otherwise (another ⭕ or 🗃️ than the task's, or 🆓 on one of the two lines only) stays where it is.
+- **A finished subtask line** stays where it is.
 - **In a week, a month or a year** they stay apart, each at the left edge.
 
 ### Checking off a task

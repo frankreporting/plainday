@@ -1733,10 +1733,12 @@ export default class Schedule {
     // nest, moved under `task`'s open line at the top there, after what's under it, one level in: a subtask and its task
     // on the same day are one task there (OBS-373). It loses its ⭕, 🗃️ and ↗, which the task's line has (asNested). The
     // subtask's own nested line already under the task ([>], done or canceled: its day's line) takes it in its place,
-    // keeping what's under it, rather than a second line beside it. A line with time logged under it stays, since time
-    // under a nested task doesn't count (Manual, rule 7); so does one whose subtask is open under the task already.
-    // Blank lines in its nest don't travel. { lines, map }: the lines after (`lines` itself when nothing moved), and
-    // where each line is now (-1 for a blank line left out). A CRLF note keeps its line endings.
+    // keeping what's under it, rather than a second line beside it; one whose subtask is open under the task already
+    // stays. Time logged directly under it becomes the task's, moved up under the task's line just before it, since time
+    // under a nested task doesn't count (Manual, rule 7; Brian, 12/3); a line whose time would then bill otherwise (its
+    // ⭕, 🗃️ or 🆓 isn't the task's, billsAlike) stays where it is. Blank lines in its nest don't travel.
+    // { lines, map }: the lines after (`lines` itself when nothing moved), and where each line is now (-1 for a blank
+    // line left out). A CRLF note keeps its line endings.
     /** @param {string[]} lines @param {string} task @param {string[]} subs @returns {{ lines: string[], map: number[] }} */
     static nestUnder(lines, task, subs) {
         const T = plainday.TaskIds.constructor, tr = plainday.TimeReport;
@@ -1748,47 +1750,78 @@ export default class Schedule {
             const t = Schedule.taskLine(raw, task, " /");
             if (t === -1) break;
             const s = raw.findIndex((l) => /^[-*+]\s+\[[ /]\]/.test(l) && !T.isEvent(l) && T.idOf(l)?.toLowerCase() === sub);
-            if (s === -1 || s === t || Schedule.nest(raw, s).time) continue;
+            if (s === -1 || s === t) continue;
             const sEnd = tr.subtreeEnd(raw, s), { end } = Schedule.nest(raw, t);
             if (t > s && t <= sEnd) continue;
+            const timed = Schedule.nest(raw, s).time;
+            if (timed && !Schedule.billsAlike(raw[s], raw[t])) continue;
             // Its own line under the task already: open, it's there; [>], done or canceled, it takes this one's place
             let own = -1;
             for (let k = t + 1; k <= end && own === -1; k++) if (T.CHECKBOX.test(raw[k]) && T.idOf(raw[k])?.toLowerCase() === sub) own = k;
             if (own !== -1 && " /".includes(raw[own].match(T.CHECKBOX)[1])) continue;
-            const block = rows.slice(s, sEnd + 1).filter((r) => r.text.replace(/\r$/, "").trim());
+            // One level in from the task: as the lines already under it are indented, else a tab
+            const top = raw[t].match(/^\s*/)[0];
+            const child = raw.slice(t + 1, end + 1).find((l) => l.trim())?.match(/^\s*/)[0];
+            const kid = child && child.length > top.length ? child : `${top}\t`;
+            // Its time entries, each with its nest, as the task's
+            const ranges = timed ? Schedule.entriesUnder(raw, s) : [];
+            const timeAt = new Set(ranges.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => a + k)));
+            const entries = ranges.flatMap(([a, b]) => {
+                const from = raw[a].match(/^\s*/)[0];
+                return rows.slice(a, b + 1).filter((r) => r.text.replace(/\r$/, "").trim()).map((r) => ({ text: kid + (r.text.startsWith(from) ? r.text.slice(from.length) : r.text.trimStart()), i: r.i }));
+            });
+            const block = rows.slice(s, sEnd + 1).filter((r, k) => r.text.replace(/\r$/, "").trim() && !timeAt.has(s + k));
             const ending = (/** @type {{ text: string }} */ r) => (r.text.endsWith("\r") ? "\r" : "");
-            let at, indent, head;
-            if (own !== -1) {
-                indent = raw[own].match(/^\s*/)[0];
-                at = Schedule.nest(raw, own).end + 1;
-                head = { text: Schedule.asNested(raw[s], indent) + ending(rows[own]), i: rows[own].i };
-            } else {
-                // One level in: as the lines already under the task are indented, else a tab
-                const top = raw[t].match(/^\s*/)[0];
-                const child = raw.slice(t + 1, end + 1).find((l) => l.trim())?.match(/^\s*/)[0];
-                indent = child && child.length > top.length ? child : `${top}\t`;
-                at = end + 1;
-                head = { text: Schedule.asNested(raw[s], indent) + ending(block[0]), i: block[0].i };
-            }
+            const indent = own !== -1 ? raw[own].match(/^\s*/)[0] : kid;
+            const head = own !== -1 ? { text: Schedule.asNested(raw[s], indent) + ending(rows[own]), i: rows[own].i } : { text: Schedule.asNested(raw[s], indent) + ending(block[0]), i: block[0].i };
             const under = block.slice(1).map((r) => ({ text: indent + r.text, i: r.i }));
-            const incoming = own !== -1 ? under : [head, ...under];
-            // Taken out first, then put in, at a place counted as the note is without it
+            // Taken out first, then put in, at places counted as the note is without it: the entries at the end of the
+            // task's nest, its own line's nest at that line's end
             const rest = [...rows.slice(0, s), ...rows.slice(sEnd + 1)];
             const shift = (/** @type {number} */ n) => (n > sEnd ? n - (sEnd + 1 - s) : n);
-            if (own !== -1) rest[shift(own)] = head;
-            rest.splice(shift(at), 0, ...incoming);
+            if (own !== -1) {
+                rest[shift(own)] = head;
+                rest.splice(shift(end + 1), 0, ...entries);
+                rest.splice(shift(Schedule.nest(raw, own).end + 1), 0, ...under);
+            } else rest.splice(shift(end + 1), 0, ...entries, head, ...under);
             rows = rest;
             moved = true;
         }
         return moved ? Schedule.rowsOut(lines, rows) : { lines, map: lines.map((_, i) => i) };
     }
 
+    // The time entries directly under line `s` of `lines` (the time the report counts there: an entry, a running clock,
+    // or a range it lists as a Problem, not commented out), each as [first, last], its line and the end of its nest
+    /** @param {string[]} raw @param {number} s @returns {[number, number][]} */
+    static entriesUnder(raw, s) {
+        const tr = plainday.TimeReport, end = tr.subtreeEnd(raw, s);
+        const { visible, hidden } = tr.scan(raw.slice(s, end + 1));
+        /** @type {[number, number][]} */
+        const out = [];
+        for (let k = s + 1; k <= end; k++) {
+            if (!raw[k].trim()) continue;
+            const kEnd = tr.subtreeEnd(raw, k);
+            if (!hidden[k - s] && ["entry", "open", "rangeish"].includes(tr.classify(visible[k - s]).kind)) out.push([k, kEnd]);
+            k = kEnd;
+        }
+        return out;
+    }
+
+    // Whether time under line `a` bills as it would under line `b` (OBS-373): the same ⭕ and 🗃️ notes, and 🆓 on both or
+    // neither
+    /** @param {string} a @param {string} b @returns {boolean} */
+    static billsAlike(a, b) {
+        const tr = plainday.TimeReport, helper = plainday.AddTaskNote;
+        const homes = (/** @type {string} */ l) => helper.trailingProjectLinks(l).map((x) => x.linkpath.toLowerCase()).sort().join("\n");
+        return tr.freeLine(a).free === tr.freeLine(b).free && homes(a) === homes(b);
+    }
+
     // `lines` (a day's) where a subtask's open line has come in, under `task`'s line or at the left edge, onto a day that
     // still holds a [>], done or canceled line of that subtask, at the left edge or under the task's line there, in any
-    // box (OBS-373): that line opens again where it is, as [/] when time is logged under it or the incoming line was [/], else [ ], with no
-    // forward date; what came under the incoming line goes under it, and the incoming line goes. A subtask has one line
-    // on a day. nestUnder then takes one at the left edge under its task, unless time keeps it there. { lines, map },
-    // as nestUnder gives them.
+    // box (OBS-373): that line opens again where it is, as [/] when time is logged under it or the incoming line was
+    // [/], else [ ], with no forward date; what came under the incoming line goes under it, and the incoming line goes.
+    // A subtask has one line on a day. nestUnder then takes one at the left edge under its task. { lines, map }, as
+    // nestUnder gives them.
     /** @param {string[]} lines @param {string} task @param {string[]} subs @returns {{ lines: string[], map: number[] }} */
     static mergeBack(lines, task, subs) {
         const T = plainday.TaskIds.constructor, tr = plainday.TimeReport;

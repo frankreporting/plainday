@@ -1005,14 +1005,19 @@ for (const lag of [false, true]) {
         const NOTE = "Homepage build - category pages";
         assert.ok(v.notes()[`Projects/Freelance/Kestrel Outfitters 2026/${NOTE}.md`], "Add note makes its task's note, as before");
         const hero = idOf(line(D19, HERO));
+        // Time logged under it on 9/19 becomes the task's when the task comes (Brian, 12/3)
+        v.open(D19, at(D19, HERO));
+        const ed = v.app.workspace.activeLeaf.view.editor, h = at(D19, HERO);
+        ed.replaceRange("\n\t- 2:00pm - 2:30pm", { line: h, ch: ed.getLine(h).length });
         go(D17, HOME);
         await v.schedule("2026-09-19");
         const home = idOf(line(D17, HOME));
-        assert.deepEqual(nest(D19, HOME, 5), [
+        assert.deepEqual(nest(D19, HOME, 6), [
             `- [ ] ${HOME} [[Kestrel Outfitters 2026|⭕]] [[${NOTE}|⋯]] ^${home}`,
             `\t- [ ] ${BLURBS}`,
             "\t\t- Imogen sent the tone guide",
             "\t\t- [ ] Draft the outerwear blurb",
+            "\t- 2:00pm - 2:30pm",
             `\t- [ ] ${HERO} ^${hero}`,
         ]);
         assert.deepEqual(nest(D17, HOME, 2), [
@@ -1028,18 +1033,20 @@ for (const lag of [false, true]) {
         assert.equal(line(D18, HERO), `- [ ] ${HERO} [[Kestrel Outfitters 2026|⭕]] [[${NOTE}#^${hero}|↗]] ^${hero}`);
         go(D17, HOME);
         await v.schedule("2026-09-18");
+        // Started: the time 9/19 took over from the hero line stays there, under its [>] line
         assert.deepEqual(nest(D18, HOME, 5), [
-            `- [ ] ${HOME} [[Kestrel Outfitters 2026|⭕]] [[${NOTE}|⋯]] ^${home}`,
+            `- [/] ${HOME} [[Kestrel Outfitters 2026|⭕]] [[${NOTE}|⋯]] ^${home}`,
             `\t- [ ] ${BLURBS}`,
             "\t\t- Imogen sent the tone guide",
             "\t\t- [ ] Draft the outerwear blurb",
             `\t- [ ] ${HERO} ^${hero}`,
         ]);
-        assert.deepEqual(nest(D19, HOME, 2), [
+        assert.deepEqual(nest(D19, HOME, 3), [
             `- [>] ${HOME} [[2026-09-18#^${home}|9/18]] [[Kestrel Outfitters 2026|⭕]] [[${NOTE}|⋯]] ^${home}`,
+            "\t- 2:00pm - 2:30pm",
             `\t- [>] ${HERO} [[2026-09-18#^${hero}|9/18]] ^${hero}`,
         ]);
-        assert.ok(!/^\t/.test(lines(D19)[at(D19, HOME) + 2] ?? ""), "and nothing else under it");
+        assert.ok(!/^\t/.test(lines(D19)[at(D19, HOME) + 3] ?? ""), "and nothing else under it");
         assert.deepEqual(v.problems(), []);
 
         // The reports list nothing about any of them
@@ -1051,7 +1058,7 @@ for (const lag of [false, true]) {
     });
 
     // Beyond the test plan: a subtask's line that's finished, or has time under it, stays where it is
-    test(`OBS-373: a finished subtask line, or one with time under it, stays at the left edge${lag ? " (the cache a command behind)" : ""}`, async () => {
+    test(`OBS-373: a subtask line with time under it goes under its task, its entries moved up to the task; a finished one, or one whose time would bill otherwise, stays${lag ? " (the cache a command behind)" : ""}`, async () => {
         const v = standIn({ notes: notes(), today: "2026-09-20", lag });
         const at = (p, text) => v.lineOf(p, text);
         const line = (p, text) => v.notes()[p].split("\n").find((l) => l.includes(text));
@@ -1062,16 +1069,41 @@ for (const lag of [false, true]) {
         go(CATALOG, STAFF);
         await v.schedule("2026-09-18");
         const staff = idOf(line(D18, STAFF));
-        // Time logged under it on 9/18: under a nested task it wouldn't count
+        // Time logged under it on 9/18, with a note: the entries become the task's, so they still count (Brian, 12/3)
         v.open(D18, at(D18, STAFF));
         const e = v.app.workspace.activeLeaf.view.editor, n = at(D18, STAFF);
-        e.replaceRange("\n\t- 2:00pm - 2:30pm", { line: n, ch: e.getLine(n).length });
+        e.replaceRange("\n\t- 2:00pm - 2:30pm\n\t- Ask about sizes\n\t- 3:00pm - 3:15pm: 🆓 quick check", { line: n, ch: e.getLine(n).length });
         go(CATALOG, SHOOT);
         await v.schedule("2026-09-18");
-        assert.equal(line(D18, STAFF), `- [ ] ${STAFF} [[Kestrel Fall Catalog#^${staff}|⭕]] ^${staff}`);
-        assert.equal(v.notes()[D18].split("\n")[at(D18, STAFF) + 1], "\t- 2:00pm - 2:30pm");
-        assert.match(v.notes()[D18].split("\n").at(-2), /^- \[ \] Shoot day on the 24th/);
+        const shoot = idOf(line(D18, SHOOT));
+        const d18 = v.notes()[D18].split("\n");
+        assert.deepEqual(d18.slice(at(D18, SHOOT), at(D18, SHOOT) + 5), [
+            `- [ ] ${SHOOT} [[Kestrel Fall Catalog#^${shoot}|⭕]] ^${shoot}`,
+            "\t- 2:00pm - 2:30pm",
+            "\t- 3:00pm - 3:15pm: 🆓 quick check",
+            `\t- [ ] ${STAFF} ^${staff}`,
+            "\t\t- Ask about sizes",
+        ]);
+        assert.equal(d18.filter((l) => l.includes(STAFF)).length, 1);
         assert.deepEqual(v.problems(), []);
+        assert.deepEqual(v.check(), []);
+
+        // 🆓 on its line and not the task's: under the task its time would bill, so it stays
+        const f = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const fline = (p, text) => f.notes()[p].split("\n").find((l) => l.includes(text));
+        f.open(CATALOG, f.lineOf(CATALOG, STAFF));
+        await f.schedule("2026-09-18");
+        f.open(D18, f.lineOf(D18, STAFF));
+        const fe = f.app.workspace.activeLeaf.view.editor, fn = f.lineOf(D18, STAFF);
+        fe.replaceRange(" 🆓", { line: fn, ch: fe.getLine(fn).indexOf(" [[") });
+        fe.replaceRange("\n\t- 2:00pm - 2:30pm", { line: fn, ch: fe.getLine(fn).length });
+        const free = fline(D18, STAFF);
+        assert.match(free, /^- \[ \] Book two store staff to model the jackets 🆓 \[\[/);
+        f.open(CATALOG, f.lineOf(CATALOG, SHOOT));
+        await f.schedule("2026-09-18");
+        assert.equal(fline(D18, STAFF), free);
+        assert.equal(f.notes()[D18].split("\n")[f.lineOf(D18, STAFF) + 1], "\t- 2:00pm - 2:30pm");
+        assert.deepEqual(f.problems(), []);
 
         // Done on 9/18 before its task came: it stays too
         const w = standIn({ notes: notes(), today: "2026-09-20", lag });
@@ -1135,7 +1167,8 @@ for (const lag of [false, true]) {
         assert.match(pick("Projects/Freelance/Kestrel Outfitters 2026/Homepage build - category pages.md", new RegExp(HERO))[0], /\[\[2026-09-17#\^[a-z0-9]+\|9\/17\]\]/);
         assert.deepEqual(v.problems(), []);
 
-        // With time under the subtask's [>] line at the left edge, that line opens there, and stays
+        // With time under the subtask's [>] line at the left edge, that line opens, and goes under its task with its time
+        // moved up to the task
         const w = standIn({ notes: notes(), today: "2026-09-20", lag });
         const STAFF = "Book two store staff to model the jackets", SHOOT = "Shoot day on the 24th";
         const D18 = day("2026-09-18");
@@ -1153,9 +1186,9 @@ for (const lag of [false, true]) {
         await w.schedule("2026-09-18");
         const lines = w.notes()[D18].split("\n").filter((l) => /Shoot day|Book two|2:00pm - 2:30pm/.test(l));
         assert.equal(lines.length, 3);
-        assert.match(lines[0], /^- \[\/\] Book two store staff to model the jackets \[\[Kestrel Fall Catalog#\^[a-z0-9]+\|⭕\]\] \^[a-z0-9]+$/);
+        assert.match(lines[0], /^- \[ \] Shoot day on the 24th /);
         assert.deepEqual(lines.slice(1, 2), ["\t- 2:00pm - 2:30pm"]);
-        assert.match(lines[2], /^- \[ \] Shoot day on the 24th /);
+        assert.match(lines[2], /^\t- \[\/\] Book two store staff to model the jackets \^[a-z0-9]+$/);
         assert.deepEqual(w.problems(), []);
     });
 
