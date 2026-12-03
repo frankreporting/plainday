@@ -78,6 +78,8 @@ test("fromModel: each kind of project Problem, billing from the model's invoices
             { project: FREE, kind: "parent", path: "Inbox/Lamp.md" },
             // Listed from the model's billing below, not from here
             { project: WEB, invoice: { path: "I/1001-HBR.md" }, change: { kind: "free" } },
+            // An invoice whose Billed entries can't be read is listed as its project's note lists it (OBS-359)
+            { project: WEB, invoice: { path: "I/1002-HBR.md" }, problem: "has no rows in its Billed entries" },
         ],
         billing: {
             invoices: [{ path: "I/1002-HBR.md", project: WEB, status: "sent", problem: "has no rows in its Billed entries" }, { path: "I/1005-HBR.md", status: "canceled", problem: "x" },
@@ -136,6 +138,17 @@ test("fromModel: an invoice with no project says so, and still lists its missing
     const m = tr.attachBilling(tr.build([], index), [inv], index, billing);
     assert.equal(m.billing.invoices[0].project, null);
     assert.deepEqual(plain(log.fromModel(m, link).map((g) => [g.kind, g.name])), [["Billed entry missing", "0900-X"], ["Invoice with no project", "0900-X"]]);
+});
+
+test("fromModel: an archived project's invoice whose Billed entries can't be read isn't listed; a live project's is (OBS-359)", () => {
+    const OLD = "Archive/Work/Old/Old.md";
+    const idx = tr.makeIndex([{ path: WEB, tags: ["project"], props: { rate: 80, rate_type: "hourly" } }, { path: OLD, tags: ["project"], props: { rate: 50, rate_type: "hourly" } }]);
+    const kinds = (project) => {
+        const inv = { path: "Reference/Invoices/0700-OLD.md", props: { status: "paid", parent: `[[${project}]]` }, text: "---\n---\n# Invoice No. 0700-OLD" };
+        return plain(log.fromModel(tr.attachBilling(tr.build([], idx), [inv], idx, billing), link).map((g) => [g.kind, g.name]));
+    };
+    assert.deepEqual(kinds("Old"), []);
+    assert.deepEqual(kinds("Harbor Web"), [["Billed entries need fixing", "Harbor Web"]]);
 });
 
 const GROUPS = log.group([

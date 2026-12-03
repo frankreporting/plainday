@@ -808,6 +808,28 @@ test("OBS-215: an archived invoice's row whose day and times are now on a live p
     assert.deepEqual(plain(sel.changed), [], "only a gone row from another project's invoice is listed");
 });
 
+test("OBS-359: an archived project's invoice whose Billed entries can't be read isn't listed, since it's never invoiced; a live project's still is", () => {
+    const OLD = "Archive/Work/Old/Old.md";
+    const idx = tr.makeIndex([...NOTES_INDEX, { path: OLD, tags: ["project"], props: { rate: 50, rate_type: "hourly" } }]);
+    const invoices = (project, path) => [
+        // Made before invoices kept a table
+        { path: `${INV}/0700-OLD.md`, props: { status: "paid", parent: `[[${project}]]` }, text: "---\n---\n# Invoice No. 0700-OLD" },
+        // Rows that don't add up to its total
+        { path: `${INV}/0701-OLD.md`, props: { status: "paid", parent: `[[${project}]]`, total: 80 },
+            text: billing.billedLines([{ date: "2026-08-03", start: 780, end: 840, minutes: 60, billed: 60, cents: 5000, project: path, task: "Call", note: "" }], tr, name).join("\n") },
+    ];
+    const listed = (project, path) => {
+        const m = tr.attachBilling(tr.build([], idx), invoices(project, path), idx, billing);
+        assert.deepEqual(plain(m.billing.invoices.map((i) => [i.project, !!i.problem])), [[path, true], [path, true]], "both read as broken, on the project");
+        assert.equal(m.billing.ledger.byKey.size, 1, "the row that reads still counts as billed");
+        return { note: plain(m.projectProblems.filter((p) => p.invoice).map((p) => p.invoice.name)), sheet: plain(tr.sheetProblems(m, new Set([path]), [], (p) => p)) };
+    };
+    assert.deepEqual(listed("Old", OLD), { note: [], sheet: [] }, "archived: on neither its note nor its timesheet");
+    const live = listed("Dune Books", OTHER);
+    assert.deepEqual(live.note, ["0700-OLD", "0701-OLD"], "live: on its note");
+    assert.deepEqual(plain(live.sheet.map((l) => l.match(/^- \[\[(.+?)\]\] .*so this project can't be invoiced until it's fixed$/)?.[1])), ["0700-OLD", "0701-OLD"], "and its timesheet");
+});
+
 test("OBS-215: Fix first lists every invoice's gone rows, whatever project is invoiced, and no other project's other changes", () => {
     const rows = billing.snapshot(billing.select(model, tr, index, { project: WEB, through: "2026-09-02", ledger: emptyLedger() }).entries, model, tr);
     const ledger = billing.ledger([read(invoiceNote("1001-HBR", "sent", rows))]);

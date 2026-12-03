@@ -2336,9 +2336,10 @@ export default class TimeReport {
                 continue;
             }
             // A table that can't be read would let its entries look unbilled; the Invoice command refuses
-            // to invoice the project until it's fixed, and says so here
+            // to invoice the project until it's fixed, and says so here. An archived project is never
+            // invoiced, so there it guards nothing and isn't listed (OBS-359); its rows that read still bill.
             if (invoice.problem) {
-                model.projectProblems.push({ project: invoice.project, only: "project", invoice, problem: invoice.problem });
+                if (!this.isArchived(invoice.project)) model.projectProblems.push({ project: invoice.project, only: "project", invoice, problem: invoice.problem });
                 continue;
             }
             for (const change of byInvoice.get(invoice) ?? []) {
@@ -3684,7 +3685,8 @@ export default class TimeReport {
             if (invoice.status === "canceled") continue;
             if (!invoice.project && b.billing.rowProjects(invoice, model, this, b.index).some(mine)) out.push(this.invoiceProblem({ invoice, noProject: true }, link));
             if (invoice.problem) {
-                if (mine(invoice.project)) out.push(this.invoiceProblem({ invoice, problem: invoice.problem }, link));
+                // Not on an archived project, as on its note (OBS-359)
+                if (invoice.project && mine(invoice.project) && !this.isArchived(invoice.project)) out.push(this.invoiceProblem({ invoice, problem: invoice.problem }, link));
                 continue;
             }
             for (const change of b.byInvoice?.get(invoice) ?? []) {
