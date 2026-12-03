@@ -865,3 +865,78 @@ for (const lag of [false, true]) {
         assert.deepEqual(v.problems(), []);
     });
 }
+
+// OBS-372's QA steps: the report lists a nested task Schedule sent on its own whose day is in another project than its
+// task, from a task note and from a project's To Do, and AddProjectLink on the day brings it back
+for (const lag of [false, true]) {
+    test(`OBS-372's QA steps on the demo, in order${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const { readVault, planReports, loadTimeReport, frontmatter, ROOT } = await import("./demo/renderReports.mjs");
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const line = (p, text) => v.notes()[p].split("\n").find((l) => l.includes(text));
+        const go = (p, text) => { assert.notEqual(v.lineOf(p, text), -1, `${p}: ${text}`); v.open(p, v.lineOf(p, text)); };
+        const edit = (p, text, change) => {
+            const at = v.lineOf(p, text);
+            v.open(p, at);
+            const was = v.notes()[p].split("\n")[at];
+            v.app.workspace.activeLeaf.view.editor.replaceRange(change(was), { line: at, ch: 0 }, { line: at, ch: was.length });
+            assert.notEqual(line(p, text), was);
+        };
+        // A TimeReport run on the demo as the stand-in has it now: each note's Problems callout, by path
+        const report = () => {
+            const vault = readVault(ROOT);
+            for (const [p, text] of Object.entries(v.notes())) vault.notes.set(p, { text, fm: frontmatter(text) });
+            const plan = planReports(loadTimeReport(), vault);
+            return (p, text) => (plan.blocks.get(p) ?? "").split("\n").filter((l) => l.startsWith("> - ") && l.includes(text));
+        };
+        const idOf = (l) => l.match(/\^([a-z0-9]+)$/)[1];
+        const WIRES = "Projects/Freelance/Kestrel Outfitters 2026/Draft homepage wireframes.md";
+        const W38 = `${PLANNER}/weeks/2026w38.md`, D18 = day("2026-09-18");
+        const PHONE = "Check the mobile PDF on a phone", STAFF = "Book two store staff to model the jackets";
+        assert.deepEqual(report()(W38, "Project disagreement"), [], "the demo lists none");
+
+        // 1. A nested task sent from a task note, its day's ⭕ changed by hand
+        go(WIRES, PHONE);
+        await v.schedule("2026-09-18");
+        const phone = idOf(line(WIRES, PHONE));
+        assert.equal(line(WIRES, PHONE), `\t- [>] ${PHONE} [[2026-09-18#^${phone}|9/18]] ^${phone}`);
+        assert.deepEqual(report()(W38, PHONE), [], "nothing while the day agrees");
+        edit(D18, PHONE, (l) => l.replace("[[Kestrel Outfitters 2026|⭕]]", "[[Garden Club Newsletter|⭕]]"));
+        let listed = report();
+        const phoneAt = v.lineOf(D18, PHONE) + 1;
+        for (const p of [W38, KESTREL, GARDEN]) {
+            assert.deepEqual(listed(p, PHONE), [`> - Project disagreement on [[2026-09-18|9/18/26]] line ${phoneAt}: \`${PHONE}\` names and counts toward [[Garden Club Newsletter]], but it's a subtask of [[Draft homepage wireframes]], which is filed in [[Kestrel Outfitters 2026]]. Choose one project by running AddProjectLink on one of its task lines or MoveToProject on the task note`], p);
+        }
+
+        // 2. AddProjectLink on that day line, picking the task's project, brings it back
+        go(D18, PHONE);
+        await v.addProjectLink(KESTREL);
+        assert.equal(line(D18, PHONE), `- [ ] ${PHONE} [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes#^${phone}|↗]] ^${phone}`);
+        assert.equal(line(WIRES, PHONE), `\t- [>] ${PHONE} [[2026-09-18#^${phone}|9/18]] ^${phone}`, "still nested under its task");
+        listed = report();
+        for (const p of [W38, KESTREL, GARDEN]) assert.deepEqual(listed(p, PHONE), [], p);
+
+        // 3. A nested task sent from a project's To Do, its day's ⭕ changed by hand
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-18");
+        const staff = idOf(line(CATALOG, STAFF));
+        assert.equal(line(CATALOG, STAFF), `\t- [>] ${STAFF} [[2026-09-18#^${staff}|9/18]] ^${staff}`);
+        assert.deepEqual(report()(W38, STAFF), [], "nothing while the day agrees");
+        edit(D18, STAFF, (l) => l.replace(`[[Kestrel Fall Catalog#^${staff}|⭕]]`, "[[Garden Club Newsletter|⭕]]"));
+        listed = report();
+        const at = v.lineOf(CATALOG, STAFF) + 1, on18 = v.lineOf(D18, STAFF) + 1;
+        assert.deepEqual(listed(W38, STAFF), [`> - [[2026-09-18|9/18/26]] line ${on18}: \`- [ ] ${STAFF} [[Garden Club Newsletter|⭕]] ^${staff.slice(0, 1)}…\` is the same task as [[Kestrel Fall Catalog|Kestrel Fall Catalog]] line ${at}, and they don't name the same project: run AddProjectLink on one of its lines and pick the task's one project`], "as a line at the To Do's left edge is");
+        // Each project lists both lines: the day's, and the To Do's, which its own note calls "This project note"
+        const TWO = "don't name the same project";
+        for (const p of [CATALOG, GARDEN]) assert.equal(listed(p, TWO).length, 2, `${p}:\n${listed(p, TWO).join("\n")}`);
+        assert.ok(listed(CATALOG, TWO).includes(`> - This project note has a task line (line ${at}) that is the same task as [[2026-09-18|9/18/26]] line ${on18}, and they don't name the same project: run AddProjectLink on one of its lines and pick the task's one project`));
+
+        // 4. AddProjectLink on that day line, picking the task's project, brings it back
+        go(D18, STAFF);
+        await v.addProjectLink(CATALOG);
+        assert.equal(line(D18, STAFF), `- [ ] ${STAFF} [[Kestrel Fall Catalog|⭕]] ^${staff}`);
+        assert.equal(line(CATALOG, STAFF), `\t- [>] ${STAFF} [[2026-09-18#^${staff}|9/18]] ^${staff}`, "still nested under its task");
+        listed = report();
+        for (const p of [W38, CATALOG, GARDEN]) assert.deepEqual(listed(p, TWO), [], p);
+        assert.deepEqual(v.problems(), []);
+    });
+}

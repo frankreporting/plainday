@@ -1499,12 +1499,13 @@ export default class TimeReport {
 
     // Every subtask's day line that names another project than the task note or log it's a subtask of (OBS-233):
     // a task and everything under it share one project (Brian, 2026-11-02). A subtask is a top-level checklist
-    // line with a task's ID (isTask) in a task note or log; its day lines are the top-level checklist lines with
-    // that ID in the periodic notes, each read as the report reads it (resolve). Listed when a day line names
-    // another project, or none while its note is filed in one, or one while its note is in none (the Inbox). Its
-    // time still counts where the line says (Brian, 2026-11-07). A task note or log in Archive is compared too.
-    // [{ path, line, text, note, log, noteProject, lineProject, disputed }], line counted from 0; `disputed`: the line
-    // also disagrees with itself, so its time counts nowhere (resolve's `conflict`).
+    // line with a task's ID (isTask) in a task note or log, or a nested task there that Schedule sent on its own
+    // (isNestedSent, OBS-254), whose [>] line stays under its task (OBS-372); its day lines are the top-level
+    // checklist lines with that ID in the periodic notes, each read as the report reads it (resolve). Listed when a
+    // day line names another project, or none while its note is filed in one, or one while its note is in none (the
+    // Inbox). Its time still counts where the line says (Brian, 2026-11-07). A task note or log in Archive is
+    // compared too. [{ path, line, text, note, log, noteProject, lineProject, disputed }], line counted from 0;
+    // `disputed`: the line also disagrees with itself, so its time counts nowhere (resolve's `conflict`).
     /**
      * @param {ReadNote[]} notes
      * @param {ReportIndex} index
@@ -1514,17 +1515,24 @@ export default class TimeReport {
     subtaskProjectProblems(notes, index, T) {
         const read = this.reader();
         const parent = (/** @type {string} */ path) => index.kind(path) === "other" && !this.counts(path, index) && (index.isTaskNote(path) || index.isLog(path));
-        const idIn = (/** @type {string} */ text) => (text.includes("^") && this.isTaskLine(text) ? T.idOf(text)?.toLowerCase() ?? null : null);
+        // A task's line: at the left edge, or in a task note or log (`own`) a nested task sent on its own
+        const idIn = (/** @type {string[]} */ lines, /** @type {number} */ i, /** @type {boolean} */ own) => {
+            const text = lines[i];
+            if (!text.includes("^") || !(this.isTaskLine(text) || (own && T.isNestedSent(lines, i, read)))) return null;
+            return T.idOf(text)?.toLowerCase() ?? null;
+        };
         // The subtasks' IDs first, then every line with one of them, so the rest of the vault's IDs cost nothing
         const byId = /** @type {Map<string, { note: ReadNote, i: number, text: string, task: string }[]>} */ (new Map());
         for (const note of notes) {
             if (!parent(note.path)) continue;
-            this.shown(note).forEach((text) => { const id = idIn(text); if (id) byId.set(id, []); });
+            const lines = this.shown(note);
+            lines.forEach((_, i) => { const id = idIn(lines, i, true); if (id) byId.set(id, []); });
         }
         if (!byId.size) return [];
         for (const note of notes) {
-            this.shown(note).forEach((text, i) => {
-                const id = idIn(text);
+            const lines = this.shown(note), own = parent(note.path);
+            lines.forEach((text, i) => {
+                const id = idIn(lines, i, own);
                 if (id && byId.has(id)) byId.get(id).push({ note, i, text, task: text.match(T.CHECKBOX)[1] });
             });
         }

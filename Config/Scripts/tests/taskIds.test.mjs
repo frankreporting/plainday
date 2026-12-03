@@ -291,6 +291,18 @@ test("check 1: two projects, with no line let off (OBS-233)", () => {
     // of the task and refuses to move billed time, so two projects are always something to fix
     assert.deepEqual(run([SRC, other], { exempt: () => "invoiced" }), [["project", ["P/Kestrel.md:0", "days/2026-10-08.md:0"]]]);
 });
+test("check 1: a nested task sent on its own is its subtask's line in a note, so its project is compared; a day's [>] line names none, so its isn't (OBS-372)", () => {
+    const sent = { path: "P/Kestrel.md", kind: "other", text: "- [ ] Shoot day\n\t- [>] Book it [[2026-10-08#^k3x9m2|10/8]] ^k3x9m2" };
+    const other = { ...OPEN, text: "- [ ] Book it [[Household|⭕]] ^k3x9m2" };
+    assert.deepEqual(run([sent, OPEN]), []);
+    assert.deepEqual(run([sent, other]), [["project", ["P/Kestrel.md:1", "days/2026-10-08.md:0"]]]);
+    assert.deepEqual(run([sent, other], { compared: (n) => n.kind !== "other" }), [], "in a note `compared` leaves out, as at the left edge");
+    // Typed by hand with the ID, never sent: a sub-task, whose ID counts for nothing
+    const typed = { ...sent, text: "- [ ] Shoot day\n\t- [ ] Book it ^k3x9m2" };
+    assert.deepEqual(run([typed, { ...other, path: "days/2026-10-07.md", text: "- [>] Book it [[2026-10-08#^k3x9m2|10/8]] [[Household|⭕]] ^k3x9m2" }, other]), []);
+    const onDay = { path: "days/2026-10-07.md", kind: "day", text: "- [ ] Shoot day\n\t- [>] Book it [[2026-10-08#^k3x9m2|10/8]] ^k3x9m2" };
+    assert.deepEqual(run([onDay, other]), [], "a day's [>] line");
+});
 test("check 2 and 4: a copy on an earlier day is only open twice; the forward date may name either open line, but not neither (OBS-185)", () => {
     const earlier = { path: "days/2026-10-07.md", kind: "day", text: OPEN.text };
     assert.deepEqual(run([SRC, earlier, OPEN]), [["open", ["days/2026-10-07.md:0", "days/2026-10-08.md:0"]]]);

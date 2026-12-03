@@ -20,12 +20,12 @@ const RULES = ["stray", "subtaskProject", "deadline", "nestedNote"];
 
 // What the report lists for `notes`, both ways: [kind, where, path, line, rule, projects], a Problem on a day by its
 // date ("today" when it's today's, which the two ways read from different clocks), one on a project by the project
-const run = (given) => {
+const run = (given, rules = RULES) => {
     // A note set to undefined is left out, so a case can move one
     const notes = Object.fromEntries(Object.entries(given).filter(([, text]) => text !== undefined));
     const rows = (model, today) => [
-        ...model.problems.filter((p) => RULES.includes(p.rule)).map((p) => ["day", p.date === today ? "today" : p.date, p.note ?? p.path, p.line, p.rule, p.projects.slice().sort()]),
-        ...model.projectProblems.filter((p) => RULES.includes(p.rule)).map((p) => ["project", p.project, p.path, p.line, p.rule]),
+        ...model.problems.filter((p) => rules.includes(p.rule)).map((p) => ["day", p.date === today ? "today" : p.date, p.note ?? p.path, p.line, p.rule, p.projects.slice().sort()]),
+        ...model.projectProblems.filter((p) => rules.includes(p.rule)).map((p) => ["project", p.project, p.path, p.line, p.rule]),
     ].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
     const v = standIn({ notes });
     const tr = v.plainday.TimeReport, ids = v.plainday.TaskIds;
@@ -177,6 +177,52 @@ test("check 3: a log's follow-up, a weekly note's line, and a task note in Archi
     const UNTAGGED = "Projects/Freelance/Pinecrest/›logs/2026-09-10 Kickoff.md";
     const folder = run({ [PINE]: PROJECT, [KES]: PROJECT, [UNTAGGED]: "- [>] Confirm the dates [[2026-09-17#^fu0001|9/17]] ^fu0001\n", [day("2026-09-17")]: "- [ ] Confirm the dates [[Kestrel|⭕]] [[2026-09-10 Kickoff#^fu0001|↗]] ^fu0001\n" });
     assert.deepEqual(folder.rows.map((r) => r[4]), ["subtaskProject"]);
+});
+
+// A nested task Schedule sent on its own (OBS-254) keeps its [>] line under its task: it's its subtask's line there,
+// compared as one at the left edge is (OBS-372)
+const SENT = (dayLine, extra = {}) => ({
+    [PINE]: PROJECT, [KES]: PROJECT,
+    [NOTE]: "---\ntags: [task]\n---\n- [ ] First draft\n\t- [>] Send final copy [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n",
+    [day("2026-09-17")]: `${dayLine}\n\t- 9:00am - 10:00am\n`,
+    ...extra,
+});
+
+test("check 3: a nested task sent on its own from a task note or log is listed as a subtask at the left edge is (OBS-372)", () => {
+    const LINE = "- [ ] Send final copy [[Kestrel|⭕]] [[Write copy#^p7d2qe|↗]] ^p7d2qe";
+    const { rows, model } = run(SENT(LINE));
+    assert.deepEqual(rows, [["day", "2026-09-17", day("2026-09-17"), 1, "subtaskProject", [KES, PINE].sort()]]);
+    assert.deepEqual(messages(model, "subtaskProject"), messages(run(SUBTASK(LINE)).model, "subtaskProject"), "the same words as a subtask at the left edge");
+    assert.deepEqual(run(SENT(LINE.replace("[[Kestrel|⭕]]", "[[Pinecrest|⭕]]"))).rows, [], "nothing when the day agrees");
+    // Done there, it's still its subtask's line
+    assert.deepEqual(run(SENT(LINE.replace("[ ]", "[x]"), { [NOTE]: SENT("")[NOTE].replace("[>]", "[x]") })).rows.map((r) => r[4]), ["subtaskProject"]);
+    // A nested line with the ID that was never sent, no forward date, is a sub-task: nothing on it counts
+    const typed = SENT(LINE, { [NOTE]: "---\ntags: [task]\n---\n- [ ] First draft\n\t- [ ] Send final copy ^p7d2qe\n", [day("2026-09-16")]: "- [>] Send final copy [[2026-09-17#^p7d2qe|9/17]] [[Kestrel|⭕]] ^p7d2qe\n" });
+    assert.deepEqual(run(typed).rows, []);
+    const LOG = "Projects/Freelance/Pinecrest/›logs/2026-09-10 Kickoff.md";
+    const log = run({
+        [PINE]: PROJECT, [KES]: PROJECT,
+        [LOG]: "---\ntags: [log]\n---\n- [ ] Send the recap\n\t- [>] Confirm the dates [[2026-09-17#^fu0001|9/17]] ^fu0001\n",
+        [day("2026-09-17")]: "- [ ] Confirm the dates [[Kestrel|⭕]] [[2026-09-10 Kickoff#^fu0001|↗]] ^fu0001\n",
+    });
+    assert.deepEqual(log.rows, [["day", "2026-09-17", day("2026-09-17"), 1, "subtaskProject", [KES, PINE].sort()]]);
+    assert.match(messages(log.model, "subtaskProject")[0], /^names and counts toward \[\[Kestrel\]\], but it's a follow-up from the log \[\[2026-09-10 Kickoff\]\], which is filed in \[\[Pinecrest\]\]\. Choose one project/);
+});
+
+test("a nested task sent on its own from a project's To Do: its line there names the project, so a day in another one is a task in two projects (OBS-372)", () => {
+    const TODO = (dayLine) => ({
+        [PINE]: `${PROJECT}## To Do\n\n- [ ] Shoot day\n\t- [>] Book two staff [[2026-09-17#^st4ff1|9/17]] ^st4ff1\n`, [KES]: PROJECT,
+        [day("2026-09-17")]: `${dayLine}\n\t- 9:00am - 10:00am\n`,
+    });
+    const both = (line) => run(TODO(line), ["project"]).rows;
+    const LISTED = [["day", "2026-09-17", day("2026-09-17"), 1, "project", [KES, PINE].sort()], ["project", KES, PINE, 7, "project"], ["project", PINE, PINE, 7, "project"]].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    assert.deepEqual(both("- [ ] Book two staff [[Kestrel|⭕]] ^st4ff1"), LISTED);
+    // A ⭕ that links the line in a To Do it's no longer in
+    assert.deepEqual(both("- [ ] Book two staff [[Kestrel#^st4ff1|⭕]] ^st4ff1"), LISTED);
+    assert.deepEqual(both("- [ ] Book two staff [[Pinecrest#^st4ff1|⭕]] ^st4ff1"), [], "nothing when the day agrees");
+    assert.deepEqual(both("- [ ] Book two staff [[Pinecrest|⭕]] ^st4ff1"), []);
+    // A day's [>] line under its task names no project, so it isn't compared, as before
+    assert.deepEqual(run({ ...TODO("- [ ] Book two staff [[Pinecrest#^st4ff1|⭕]] ^st4ff1"), [day("2026-09-16")]: "- [ ] Shoot day\n\t- [>] Book two staff [[2026-09-17#^st4ff1|9/17]] ^st4ff1\n" }, ["project"]).rows, []);
 });
 
 test("where the new checks are listed: a line's own periods and its projects, never every period with time on the project", () => {

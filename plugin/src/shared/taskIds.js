@@ -677,7 +677,8 @@ export default class TaskIds {
     // Only top-level lines are a task's: at the left edge, since a line nested under a checklist line is
     // a sub-task (rule 5) and one under nothing but plain bullets isn't defined in the system. A nested task sent
     // on its own (OBS-254) is the one nested line that is, in a note (isNestedSent) or on a day (isDayLine): its
-    // forward date is checked as a sent line's, and its project isn't compared.
+    // forward date is checked as a sent line's. In a note it's its subtask's line there, so its project is compared
+    // as a line at the left edge's is (OBS-372); a day's [>] line carries no project, so its isn't.
     // Returns [{ rule, id, lines: [{ path, line, text }], detail }], in the spec's order: "project" (two
     // projects), "open" (open twice), "finished" (done while open, or done on two days), "forward" (a
     // source's forward date points where the task isn't, or a day's [>] line's at a note with no line of the
@@ -704,7 +705,8 @@ export default class TaskIds {
             /** @type {Map<string, TaskHit<N>>} */
             const seen = new Map();
             lines.forEach((text, line) => {
-                // A day's [>] line is one of its subtask's lines (OBS-254): its forward date is checked, its project isn't
+                // A day's [>] line is one of its subtask's lines (OBS-254): its forward date is checked, its project isn't.
+                // A nested sent line in a note is its subtask's line there, compared as one (OBS-372)
                 const sub = !topLevel(text) && (note.kind === "day" ? TaskIds.isDayLine(lines, line, read) : note.kind === "other" && TaskIds.isNestedSent(lines, line, read));
                 const box = (topLevel(text) || sub) && !TaskIds.isEvent(text) ? text.match(TaskIds.CHECKBOX) : null;
                 const raw = box ? TaskIds.idOf(text) : null;
@@ -730,8 +732,8 @@ export default class TaskIds {
             const finished = hits.filter((h) => h.task === "x" || h.task === "-");
             // No line is let off (OBS-233): a project change writes every line of the task and refuses to move
             // billed time, so two projects are always something to fix. A line with a ⋯ and no project is
-            // Unassigned and isn't listed (rule 4)
-            const named = hits.filter((h) => compared(h.note) && !h.sub).map((h) => ({ h, project: projectOf(h.note, h.line, h.lines) ?? null })).filter((n) => n.project !== null || !TaskIds.hasOwnNote(n.h.text, read));
+            // Unassigned and isn't listed (rule 4). A day's [>] line names no project (isDayLine), so it isn't compared
+            const named = hits.filter((h) => compared(h.note) && !(h.sub && h.kind === "day")).map((h) => ({ h, project: projectOf(h.note, h.line, h.lines) ?? null })).filter((n) => n.project !== null || !TaskIds.hasOwnNote(n.h.text, read));
             if (new Set(named.map((n) => n.project)).size > 1) out.push({ rule: "project", id, lines: named.map((n) => TaskIds.where(n.h)), detail: { projects: named.map((n) => n.project) } });
             // `clicked`: which of them, if any, is a sent line a click turned from [>] into [ ] (a line outside
             // the periodic notes with a forward date), so the Problem can say to set it back rather than take off its ID
