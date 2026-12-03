@@ -1,6 +1,7 @@
 // Tests for plugin/src/startup/trailingLinks.js. Run from the vault root:
 //   node --test "Config/Scripts/tests/*.test.mjs"
-// Only the text rules are pure; the editor extension and its CSS, in styles.css, are checked in a dev vault.
+// Only the text rules are pure; the editor extension and its CSS, in styles.css, are checked in a dev vault,
+// except the hover on a moved link (OBS-377), tested here with stand-ins.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -443,4 +444,110 @@ test("flipped: the lines in one reading and not the other, in order", () => {
     assert.deepEqual(plain(TrailingLinks.flipped([], [91, 41])), [41, 91], "opened");
     assert.deepEqual(plain(TrailingLinks.flipped(new Set([41]), [])), [41], "closed");
     assert.deepEqual(plain(TrailingLinks.flipped([41, 200], [91, 200])), [41, 91], "moved to another line");
+});
+
+// ---------------------------------------------------------------- hover (OBS-377)
+// Stand-ins for what the editor draws: a line element, a pill (.pm-trail) per moved link, each holding
+// the span the pointer lands on, the shown ID's pill, and a span of the text. posAtDOM gives where an
+// element starts in the note, as CodeMirror's does. Every note named here is invented.
+const SENT = "- [ ] Send final copy to the printer [[Pinecrest Brochure|⭕]] [[Write brochure copy#^q1w2e3|↗]] [[2026-09-30|🚩 9/30]] [[2026-09-19#^s3nd01|9/19]] [[Send final copy|⋯]] ^s3nd01";
+const LINE_FROM = 200;
+const hoverSetup = ({ open = false, info = true } = {}) => {
+    const triggered = [];
+    const owner = { file: { path: "Planner/days/2026-09-17.md" } };
+    const context = vm.createContext({
+        plainday: { PeriodicNotes: periodicNames() },
+        editorInfoField: "editorInfoField",
+        app: { workspace: { trigger: (name, data) => triggered.push({ name, data }) } },
+    });
+    const T = vm.runInContext(classScript("trailingLinks.js") + "\n;TrailingLinks", context);
+    const el = (cls, parent, pos) => ({
+        cls, parent, pos,
+        closest(sel) {
+            for (let e = this; e; e = e.parent) if (e.cls.split(" ").includes(sel.slice(1))) return e;
+            return null;
+        },
+        // Only the line is asked, for a link showing its brackets (OPEN_LINK)
+        querySelector: (sel) => (sel === T.OPEN_LINK && open ? {} : null),
+        contains(other) {
+            for (let e = other; e; e = e.parent) if (e === this) return true;
+            return false;
+        },
+    });
+    const line = el("pm-trail-line", null, LINE_FROM);
+    const text = el("cm-hmd-internal-link", line, LINE_FROM + SENT.indexOf("Send final"));
+    const pills = Object.fromEntries(T.trail(SENT).links.map((l) => {
+        const pill = el(`pm-trail pm-trail-${l.kind}`, line, LINE_FROM + l.from);
+        return [l.kind, { pill, inner: el("cm-hmd-internal-link", pill, LINE_FROM + l.from), target: l.target }];
+    }));
+    const idPill = el("pm-trail pm-trail-id", line, LINE_FROM + SENT.lastIndexOf("^s3nd01"));
+    const view = {
+        posAtDOM: (e) => e.pos,
+        state: {
+            doc: { lineAt: () => ({ from: LINE_FROM, to: LINE_FROM + SENT.length, text: SENT }) },
+            field: (f) => (f === "editorInfoField" && info ? owner : undefined),
+        },
+    };
+    const event = (target, relatedTarget = text) => ({ target, relatedTarget, stopped: false, stopPropagation() { this.stopped = true; } });
+    const hover = (target, from) => {
+        const e = event(target, from);
+        T.hover(e, view);
+        return e;
+    };
+    return { T, triggered, owner, pills, idPill, text, view, hover };
+};
+
+test("hover: each moved link asks Page Preview for its own note, with its pill as the element, and stops there", () => {
+    const { triggered, owner, pills, hover } = hoverSetup();
+    for (const [kind, { pill, inner, target }] of Object.entries(pills)) {
+        triggered.length = 0;
+        const e = hover(inner);
+        assert.equal(e.stopped, true, `${kind}: Obsidian's own handler doesn't see it`);
+        assert.equal(triggered.length, 1, kind);
+        const { name, data } = triggered[0];
+        assert.equal(name, "hover-link", kind);
+        assert.equal(data.linktext, target, kind);
+        assert.equal(data.targetEl, pill, `${kind}: the pill, not the span under the pointer`);
+        assert.equal(data.event, e, kind);
+        assert.equal(data.source, "editor", kind);
+        assert.equal(data.hoverParent, owner, kind);
+        assert.equal(data.sourcePath, "Planner/days/2026-09-17.md", kind);
+    }
+    assert.deepEqual(Object.keys(pills), ["project", "from", "due", "forward", "note"], "every kind was asked");
+});
+
+test("hover: moving within a pill asks nothing more; coming from the next pill asks again", () => {
+    const { triggered, pills, hover } = hoverSetup();
+    const { pill, inner } = pills.project;
+    const within = hover(pill, inner);
+    assert.equal(within.stopped, true, "still kept from Obsidian, which would ask for the wrong link");
+    assert.equal(triggered.length, 0);
+    hover(inner, pills.note.inner);
+    assert.equal(triggered.length, 1);
+    assert.equal(triggered[0].data.linktext, "Pinecrest Brochure");
+});
+
+test("hover: the text, a shown ID and a line with a link open for editing are left to Obsidian", () => {
+    const { triggered, text, idPill, hover } = hoverSetup();
+    for (const [what, target] of [["a link in the text", text], ["the shown ID", idPill]]) {
+        const e = hover(target, null);
+        assert.equal(e.stopped, false, what);
+    }
+    const open = hoverSetup({ open: true });
+    assert.equal(open.hover(open.pills.project.inner, null).stopped, false, "a link open for editing");
+    assert.equal(triggered.length + open.triggered.length, 0);
+});
+
+test("hover: an editor outside a note's view is left alone", () => {
+    const { triggered, pills, hover } = hoverSetup({ info: false });
+    assert.equal(hover(pills.due.inner, null).stopped, false);
+    assert.equal(triggered.length, 0);
+});
+
+test("pillAt: a click finds the same link a hover does", () => {
+    const { T, pills, text, view } = hoverSetup();
+    assert.equal(T.pillAt(pills.forward.inner, view).link.target, "2026-09-19#^s3nd01");
+    assert.equal(T.pillAt(pills.forward.inner, view).pill, pills.forward.pill);
+    assert.equal(T.pillAt(text, view), null);
+    assert.equal(T.pillAt(null, view), null);
 });
