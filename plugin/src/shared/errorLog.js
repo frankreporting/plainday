@@ -85,7 +85,8 @@ export default class ErrorLog {
 
     // The time report's Problems as [{ kind, link, name }], one per Problem. `link(path)` is the
     // report's link to a note. Invoices come from the model's billing, every one that isn't canceled,
-    // whether or not it names a project; their lines link the project's note, whose Problems callout
+    // whether or not it names a project, except that one whose Billed entries can't be read is listed
+    // as its project's note lists it; their lines link the project's note, whose Problems callout
     // names the invoice and links the daily note to fix (Brian, 2026-10-29), else the invoice. A task Problem is listed once, at its line's note, not again
     // under each project; time with no project isn't a Problem here: errands have none on purpose.
     /**
@@ -114,7 +115,9 @@ export default class ErrorLog {
         const home = (/** @type {Invoice} */ invoice) => invoice.project ?? invoice.path;
         for (const invoice of b?.invoices ?? []) {
             if (invoice.status === "canceled") continue;
-            if (invoice.problem) add("Billed entries need fixing", home(invoice));
+            // With a project, it's listed as its project's note lists it, which leaves out an archived
+            // project's (OBS-359); with none, here
+            if (invoice.problem && !invoice.project) add("Billed entries need fixing", invoice.path);
             if (!invoice.project) add("Invoice with no project", invoice.path);
         }
         for (const [invoice, list] of b?.byInvoice ?? []) {
@@ -122,6 +125,7 @@ export default class ErrorLog {
         }
         for (const twice of b?.ledger?.twice ?? []) add("Entry on two invoices", twice.invoices[1].project ?? twice.invoices[0].project ?? twice.invoices[1].path);
         for (const p of model.projectProblems ?? []) {
+            if (p.invoice && p.problem) add("Billed entries need fixing", p.project);
             if (p.invoice || p.twice) continue;
             if (p.kind === "task" || p.kind === "subtask") {
                 once(label(p), p.path, p.group ? `group:${p.group}` : `${p.path}:${p.line}:${p.message}`);

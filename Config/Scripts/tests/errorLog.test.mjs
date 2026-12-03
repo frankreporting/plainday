@@ -78,6 +78,8 @@ test("fromModel: each kind of project Problem, billing from the model's invoices
             { project: FREE, kind: "parent", path: "Inbox/Lamp.md" },
             // Listed from the model's billing below, not from here
             { project: WEB, invoice: { path: "I/1001-HBR.md" }, change: { kind: "free" } },
+            // An invoice whose Billed entries can't be read is listed as its project's note lists it (OBS-359)
+            { project: WEB, invoice: { path: "I/1002-HBR.md" }, problem: "has no rows in its Billed entries" },
         ],
         billing: {
             invoices: [{ path: "I/1002-HBR.md", project: WEB, status: "sent", problem: "has no rows in its Billed entries" }, { path: "I/1005-HBR.md", status: "canceled", problem: "x" },
@@ -136,6 +138,21 @@ test("fromModel: an invoice with no project says so, and still lists its missing
     const m = tr.attachBilling(tr.build([], index), [inv], index, billing);
     assert.equal(m.billing.invoices[0].project, null);
     assert.deepEqual(plain(log.fromModel(m, link).map((g) => [g.kind, g.name])), [["Billed entry missing", "0900-X"], ["Invoice with no project", "0900-X"]]);
+});
+
+test("fromModel: an archived project's invoice whose Billed entries can't be read isn't listed; a live project's is (OBS-359)", () => {
+    const OLD = "Archive/Work/Old/Old.md";
+    const idx = tr.makeIndex([{ path: WEB, tags: ["project"], props: { rate: 80, rate_type: "hourly" } }, { path: OLD, tags: ["project"], props: { rate: 50, rate_type: "hourly" } }]);
+    const kinds = (project, path) => {
+        // No table; and rows that don't add up to its total, whose one entry is gone
+        const rows = [{ date: "2026-08-03", start: 780, end: 840, minutes: 60, billed: 60, cents: 5000, project: path, task: "Call", note: "" }];
+        const invs = [{ path: "Reference/Invoices/0700-OLD.md", props: { status: "paid", parent: `[[${project}]]` }, text: "---\n---\n# Invoice No. 0700-OLD" },
+            { path: "Reference/Invoices/0701-OLD.md", props: { status: "paid", parent: `[[${project}]]`, total: 80 }, text: billing.billedLines(rows, tr, (p) => tr.basename(p)).join("\n") }];
+        return plain(log.fromModel(tr.attachBilling(tr.build([], idx), invs, idx, billing), link).map((g) => [g.kind, g.name, g.count]));
+    };
+    // The gone entry is listed for both; on the archived project, its note lists it too (review round 1)
+    assert.deepEqual(kinds("Old", OLD), [["Billed entry missing", "Old", 1]]);
+    assert.deepEqual(kinds("Harbor Web", WEB), [["Billed entry missing", "Harbor Web", 1], ["Billed entries need fixing", "Harbor Web", 2]]);
 });
 
 const GROUPS = log.group([
