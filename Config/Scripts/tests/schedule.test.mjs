@@ -549,3 +549,33 @@ test("reopenIn: the reopened line takes everything from the moving line, its ⭕
     assert.equal(Schedule.reopenIn("- [>] B [[Studio|⭕]] ^bbbbbb", "bbbbbb", ["- [ ] B ^bbbbbb"]), "- [ ] B ^bbbbbb", "a ⭕ the moving line doesn't have comes off");
     assert.equal(Schedule.reopenIn("- [>] B [[Old|⋯]] ^bbbbbb", "bbbbbb", ["- [ ] B [[Kestrel|⭕]] [[New|⋯]] ^bbbbbb"]), "- [ ] B [[Kestrel|⭕]] [[New|⋯]] ^bbbbbb");
 });
+
+// OBS-373: a subtask's line at a day's left edge goes under its task there, its ⭕ and ↗ off, its nest with it
+test("nestUnder: a subtask's line goes under its task with its nest, keeps CRLF, and says where each line went (OBS-373)", () => {
+    const S = standIn({}).plainday.Schedule.constructor;
+    const day = [
+        "- [ ] Book the models [[Kestrel|⭕]] [[2026-09-30|🚩 9/30]] [[Shoot#^sub001|↗]] ^sub001",
+        "\t- call the agency",
+        "",
+        "\t- ask about sizes",
+        "- [ ] Water the plants",
+        "- [ ] Shoot day [[Kestrel|⭕]] ^task01",
+        "\t- [ ] Pack the lights",
+        "",
+    ];
+    const r = S.nestUnder(day.map((l, i) => (i < day.length - 1 ? `${l}\r` : l)), "task01", ["sub001"]);
+    assert.deepEqual(plainOf(r.lines.map((l) => l.replace(/\r$/, ""))), [
+        "- [ ] Water the plants",
+        "- [ ] Shoot day [[Kestrel|⭕]] ^task01",
+        "\t- [ ] Pack the lights",
+        "\t- [ ] Book the models [[2026-09-30|🚩 9/30]] ^sub001",
+        "\t\t- call the agency",
+        "\t\t- ask about sizes",
+        "",
+    ]);
+    assert.ok(r.lines.slice(0, -1).every((l) => l.endsWith("\r")) && r.lines.at(-1) === "", "CRLF kept, the last line as it was");
+    assert.deepEqual(plainOf(r.map), [3, 4, -1, 5, 0, 1, 2, 6]);
+    // Nothing to do: the same array back
+    const same = day.slice(4);
+    assert.equal(S.nestUnder(same, "task01", ["sub001"]).lines, same);
+});

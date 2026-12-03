@@ -35,8 +35,12 @@ import { app, plainday } from "../host.js";
  * @typedef {{ note?: TFile, under?: boolean, make?: boolean, stays?: string }} NotesPlace
  *
  * Where placeInTopList put lines: the note's new content, the line the insert starts at, how many lines
- * it adds, and the line of the first one moved there.
- * @typedef {{ content: string, at: number, count: number, item: number }} Placed
+ * it adds, and the line of the first one moved there. `map`, when nestPlaced moved lines too: where each line of the
+ * note before the write is now (-1 for one that's gone).
+ * @typedef {{ content: string, at: number, count: number, item: number, map?: (n: number) => number }} Placed
+ *
+ * A task and the subtasks of it that nestUnder puts under it on a day (OBS-373): its ID, and theirs, lowercased.
+ * @typedef {{ task: string, subs: string[] }} Pair
  *
  * A note's folds before a write (captureFolds): whether its properties are folded, and its other folds,
  * or null when the saved record no longer matches the note.
@@ -173,6 +177,10 @@ export default class Schedule {
             // The task's nest as the note is now: from a day, time logged under it keeps it there, and so does a
             // nested task's day [>] line (OBS-254)
             let now = Schedule.editorLines(editor);
+            // What meets on that day (OBS-373): the task's subtasks, read from the nest under its line here, and the
+            // task of a subtask on a day
+            const subs = await this.subtasksOf([{ lines: now, at: lineNum, kind: sourceIsDaily ? "day" : periodic ? null : "other", path: srcFile.path }]);
+            const parent = destFile && periodic && id ? await this.taskOf(found) : null;
             const weighed = Schedule.nest(now, lineNum);
             const forwarded = sourceIsDaily && status !== ">" && (weighed.time || Schedule.holdsDayLine(now, lineNum, weighed.end));
             // A day line that stays whose block ID is another task's (foreignId) gets a fresh one, so no line
@@ -282,14 +290,17 @@ export default class Schedule {
             // [>], done or canceled line takes the moving line's place (reopenIn); if it's gone by now, the line
             // goes in as usual, so it can't be lost.
             let reopened;
+            // A task and its subtask on that day are one task there (OBS-373). A task given a fresh ID isn't the subtask
+            // its old one names.
+            const pairs = Schedule.pairs(taskId, subs, taskId === id ? parent : null);
             try {
-                reopened = there ? await this.reopen(file, taskId, outgoing, { started }) : false;
+                reopened = there ? await this.reopen(file, taskId, outgoing, { started, pairs }) : false;
                 if (!reopened) {
                     const before = await tasks.readNow(file);
                     const prevFolds = this.captureFolds(file, before.split("\n").length);
-                    const { content, at, count, item } = await this.appendToTopChecklist(file, outgoing);
+                    const { content, at, count, item, map } = await this.appendToTopChecklist(file, outgoing, pairs);
                     tasks.touched(file);
-                    await this.semiFold(file, content, prevFolds, at, count, item);
+                    await this.semiFold(file, content, prevFolds, at, count, item, map);
                 }
             } catch (err) {
                 console.error(err);
@@ -341,6 +352,8 @@ export default class Schedule {
                     if (!lineSurvives) await this.followDay(taskId, dest, srcFile, days);
                     await this.reopenFinished(taskId, others, [file], T.forwardLink(dest.linktext(), dest.label, taskId));
                 }
+                // Its subtasks open under it went along: their lines elsewhere name where they are now (OBS-373)
+                if (periodic) await this.followSubtasks(subs, outgoing, dest, srcFile);
             } catch (err) {
                 console.error(err);
             }
@@ -456,6 +469,9 @@ export default class Schedule {
             const now = Schedule.editorLines(editor);
             const { end } = Schedule.nest(now, line);
             const { go, split } = Schedule.openSteps(now, line, end, daily ? "day" : periodic ? null : "other");
+            // What meets on that day (OBS-373): its task, open there, and its own subtasks
+            const subs = await this.subtasksOf([{ lines: now, at: line, kind: daily ? "day" : periodic ? null : "other", path: srcFile.path }]);
+            const parentId = T.idOf(parentText)?.toLowerCase() ?? null;
             let taskId = id;
             if (taskId && tasks.linesOf(taskId).some((l) => l.file.path !== srcFile.path)) {
                 new Notice(`This line's block ID ^${taskId} is also on a line in another note, so the task got a new ID; a link to ^${taskId} in this note needs the new one`);
@@ -503,9 +519,9 @@ export default class Schedule {
                 const file = await dest.ensure();
                 const before = await tasks.readNow(file);
                 const prevFolds = this.captureFolds(file, before.split("\n").length);
-                const placed = await this.appendToTopChecklist(file, outgoing);
+                const placed = await this.appendToTopChecklist(file, outgoing, Schedule.pairs(taskId, subs, parentId));
                 tasks.touched(file);
-                await this.semiFold(file, placed.content, prevFolds, placed.at, placed.count, placed.item);
+                await this.semiFold(file, placed.content, prevFolds, placed.at, placed.count, placed.item, placed.map);
             } catch (err) {
                 console.error(err);
                 new Notice(`Couldn't write to the ${dest.kind} note, so nothing was scheduled${note ? `; ${note.basename}'s line for it says ${dest.label}, which the report lists` : ""} — check console`);
@@ -1081,6 +1097,10 @@ export default class Schedule {
         const destFile = app.vault.getFileByPath(dest.path);
         const there = destFile ? await this.taskLineIn(destFile, id) : null;
         if (there && " /".includes(there.task)) return refuse(`This task is already open on ${dest.label}`);
+        // What meets on that day (OBS-373): the task's subtasks, read from the nests under its lines, and the task of a
+        // subtask
+        const subs = await this.subtasksOf(await this.nestsOf(lines));
+        const pairs = Schedule.pairs(id, subs, destFile ? await this.taskOf(lines) : null);
         // A [>] line left on its day names where the task went from there (OBS-354): `forward`. The notes under it
         // go into `place`, once that's known (OBS-211).
         /** @type {NotesPlace | null} */
@@ -1143,13 +1163,13 @@ export default class Schedule {
         }
         try {
             // Reopened there (as in invoke), or in as usual when that line is gone by now
-            const reopened = there ? await this.reopen(file, id, outgoing, { started }) : false;
+            const reopened = there ? await this.reopen(file, id, outgoing, { started, pairs }) : false;
             let said = null;
             if (!reopened) {
                 const before = await tasks.readNow(file);
                 const prevFolds = this.captureFolds(file, before.split("\n").length);
-                const { content, at, count, item } = await this.appendToTopChecklist(file, outgoing);
-                await this.semiFold(file, content, prevFolds, at, count, item);
+                const { content, at, count, item, map } = await this.appendToTopChecklist(file, outgoing, pairs);
+                await this.semiFold(file, content, prevFolds, at, count, item, map);
                 tasks.touched(file);
             }
             if (current) {
@@ -1169,6 +1189,8 @@ export default class Schedule {
             await this.followForward(id, dest, restore !== null ? [...sources, { file: srcFile }] : sources, { reopen: true });
             // The note it left whole has no line of the task now: a day's [>] line naming it names where it went (OBS-354)
             if (current && moved === "moved" && !said) await this.followDay(id, dest, current.file, kept);
+            // Its subtasks open under it went along: their lines elsewhere name where they are now (OBS-373)
+            if (current && !said) await this.followSubtasks(subs, outgoing, dest, current.file);
             // A subtask's line under its task is its day's [>] line again, naming where it went (OBS-353, OBS-364)
             await this.reopenFinished(id, lines, [current?.file, file], forward);
             await this.fillDeadline(outgoing[0], file);
@@ -1195,15 +1217,16 @@ export default class Schedule {
 
     // Reopens the [>], done or canceled line ending in `id` in `file` with `outgoing`, the lines moving there
     // (reopenIn), and refreshes a daily note's fold snapshot. False when `file` has no such line any more, and
-    // is left as it was, so the caller puts the lines in as usual rather than lose them
+    // is left as it was, so the caller puts the lines in as usual rather than lose them. `pairs`: a task and its
+    // subtasks that meet there, put together in the same write (nestPlaced, OBS-373).
     /**
      * @param {TFile} file
      * @param {string} id
      * @param {string[]} outgoing
-     * @param {{ started?: boolean }} [options]
+     * @param {{ started?: boolean, pairs?: Pair[] }} [options]
      * @returns {Promise<Reopened>}
      */
-    async reopen(file, id, outgoing, { started = false } = {}) {
+    async reopen(file, id, outgoing, { started = false, pairs = [] } = {}) {
         // Where that day's time counts, as the report reads it, before and after: the notice says when it changed
         const tr = plainday.TimeReport, index = tr.appIndex();
         const note = { path: file.path, kind: plainday.TaskIds.kindOf(file) };
@@ -1212,10 +1235,12 @@ export default class Schedule {
         let reopened = false;
         await this.rewrite(file, (t) => {
             const before = t.split("\n"), at = Schedule.taskLine(before, id, ">xX-");
-            const next = Schedule.reopenIn(t, id, outgoing, { started });
+            if (at === -1) return t;
+            const opened = Schedule.reopenIn(t, id, outgoing, { started });
+            const next = Schedule.nestPlaced({ content: opened, at: 0, count: 0, item: 0 }, pairs).content;
             // The line is there and already says what the move would write: it's reopened, so no second line goes in
-            if (next === t) { if (at !== -1) reopened = { counts: null }; return t; }
-            const was = tr.lineProject(note, at, before, index), now = tr.lineProject(note, at, next.split("\n"), index);
+            if (opened === t) { reopened = { counts: null }; return next; }
+            const was = tr.lineProject(note, at, before, index), now = tr.lineProject(note, at, opened.split("\n"), index);
             // Only when that day has time logged under the line is there time whose project changed
             reopened = { counts: now !== was && Schedule.nest(before, at).time ? name(now) : null };
             return next;
@@ -1656,16 +1681,218 @@ export default class Schedule {
     // Puts the lines into a day's, a week's, a month's or a year's note (placeInTopList), and returns the new
     // content plus where the block landed, so the fold pass can find it. Written through the note's editor
     // when it's open (rewrite), so an edit there not yet saved is never merged with this one: a line just
-    // taken out in that editor would come back (OBS-232).
-    /** @param {TFile} file @param {string[]} newLines @returns {Promise<Placed>} */
-    async appendToTopChecklist(file, newLines) {
+    // taken out in that editor would come back (OBS-232). `pairs`: a task and its subtasks that meet there, put
+    // together in the same write (nestPlaced, OBS-373).
+    /** @param {TFile} file @param {string[]} newLines @param {Pair[]} [pairs] @returns {Promise<Placed>} */
+    async appendToTopChecklist(file, newLines, pairs = []) {
         /** @type {Placed} */
         let out;
         await this.rewrite(file, (content) => {
-            out = Schedule.placeInTopList(content, newLines);
+            out = Schedule.nestPlaced(Schedule.placeInTopList(content, newLines), pairs);
             return out.content;
         });
         return out;
+    }
+
+    // A task and its subtasks that meet on a day (OBS-373): `task`'s ID with its subtasks' (`subs`, subtasksOf's), and
+    // `task` as a subtask of `parent` (its task's ID, taskOf's), in that order, so a subtask that goes under it first
+    // goes along when it goes under its own task
+    /** @param {string | null} task @param {Map<string, TaskLine[]>} subs @param {string | null} parent @returns {Pair[]} */
+    static pairs(task, subs, parent) {
+        if (!task) return [];
+        const id = task.toLowerCase();
+        /** @type {Pair[]} */
+        const out = [];
+        if (subs.size) out.push({ task: id, subs: [...subs.keys()] });
+        if (parent && parent !== id) out.push({ task: parent, subs: [id] });
+        return out;
+    }
+
+    // `placed` (placeInTopList's) with each pair of `pairs` put together there (nestUnder), and `map` and `item` saying
+    // where the note's lines and the first line moved in are now. As it was when nothing moved.
+    /** @param {Placed} placed @param {Pair[]} pairs @returns {Placed} */
+    static nestPlaced(placed, pairs) {
+        let lines = placed.content.split("\n");
+        // Where each line of the note after placeInTopList is now
+        let where = lines.map((_, i) => i);
+        for (const { task, subs } of pairs) {
+            const done = Schedule.nestUnder(lines, task, subs);
+            if (done.lines === lines) continue;
+            where = where.map((n) => (n === -1 ? -1 : done.map[n]));
+            lines = done.lines;
+        }
+        if (lines.join("\n") === placed.content) return placed;
+        const { at, count } = placed;
+        return { content: lines.join("\n"), at, count, item: where[placed.item], map: (n) => where[n >= at ? n + count : n] ?? -1 };
+    }
+
+    // `lines` (a day's) with each open line at the left edge ending in one of `subs` (subtask IDs, lowercased), and its
+    // nest, moved under `task`'s open line at the top there, after what's under it, one level in: a subtask and its task
+    // on the same day are one task there (OBS-373). It loses its ⭕, 🗃️ and ↗, which the task's line has (asNested). The
+    // subtask's own nested line already under the task ([>], done or canceled: its day's line) takes it in its place,
+    // keeping what's under it, rather than a second line beside it. A line with time logged under it stays, since time
+    // under a nested task doesn't count (Manual, rule 7); so does one whose subtask is open under the task already.
+    // Blank lines in its nest don't travel. { lines, map }: the lines after (`lines` itself when nothing moved), and
+    // where each line is now (-1 for a blank line left out). A CRLF note keeps its line endings.
+    /** @param {string[]} lines @param {string} task @param {string[]} subs @returns {{ lines: string[], map: number[] }} */
+    static nestUnder(lines, task, subs) {
+        const T = plainday.TaskIds.constructor, tr = plainday.TimeReport;
+        const cr = lines.length > 1 && lines[0].endsWith("\r") ? "\r" : "";
+        /** @type {{ text: string, i: number }[]} */
+        let rows = lines.map((text, i) => ({ text, i }));
+        let moved = false;
+        for (const sub of subs) {
+            const raw = rows.map((r) => r.text.replace(/\r$/, ""));
+            const t = Schedule.taskLine(raw, task, " /");
+            if (t === -1) break;
+            const s = raw.findIndex((l) => /^[-*+]\s+\[[ /]\]/.test(l) && !T.isEvent(l) && T.idOf(l)?.toLowerCase() === sub);
+            if (s === -1 || s === t || Schedule.nest(raw, s).time) continue;
+            const sEnd = tr.subtreeEnd(raw, s), { end } = Schedule.nest(raw, t);
+            if (t > s && t <= sEnd) continue;
+            // Its own line under the task already: open, it's there; [>], done or canceled, it takes this one's place
+            let own = -1;
+            for (let k = t + 1; k <= end && own === -1; k++) if (T.CHECKBOX.test(raw[k]) && T.idOf(raw[k])?.toLowerCase() === sub) own = k;
+            if (own !== -1 && " /".includes(raw[own].match(T.CHECKBOX)[1])) continue;
+            const block = rows.slice(s, sEnd + 1).filter((r) => r.text.replace(/\r$/, "").trim());
+            const ending = (/** @type {{ text: string }} */ r) => (r.text.endsWith("\r") ? "\r" : "");
+            let at, indent, head;
+            if (own !== -1) {
+                indent = raw[own].match(/^\s*/)[0];
+                at = Schedule.nest(raw, own).end + 1;
+                head = { text: Schedule.asNested(raw[s], indent) + ending(rows[own]), i: rows[own].i };
+            } else {
+                // One level in: as the lines already under the task are indented, else a tab
+                const top = raw[t].match(/^\s*/)[0];
+                const child = raw.slice(t + 1, end + 1).find((l) => l.trim())?.match(/^\s*/)[0];
+                indent = child && child.length > top.length ? child : `${top}\t`;
+                at = end + 1;
+                head = { text: Schedule.asNested(raw[s], indent) + ending(block[0]), i: block[0].i };
+            }
+            const under = block.slice(1).map((r) => ({ text: indent + r.text, i: r.i }));
+            const incoming = own !== -1 ? under : [head, ...under];
+            // Taken out first, then put in, at a place counted as the note is without it
+            const rest = [...rows.slice(0, s), ...rows.slice(sEnd + 1)];
+            const shift = (/** @type {number} */ n) => (n > sEnd ? n - (sEnd + 1 - s) : n);
+            if (own !== -1) rest[shift(own)] = head;
+            rest.splice(shift(at), 0, ...incoming);
+            rows = rest;
+            moved = true;
+        }
+        if (!moved) return { lines, map: lines.map((_, i) => i) };
+        const out = rows.map((r) => r.text);
+        // A line that moved from the note's end to its middle takes the note's line ending; the note's last line keeps its own
+        if (cr) for (let k = 0; k < out.length - 1; k++) if (!out[k].endsWith("\r")) out[k] += "\r";
+        if (cr && !lines[lines.length - 1].endsWith("\r")) out[out.length - 1] = out[out.length - 1].replace(/\r$/, "");
+        const map = lines.map(() => -1);
+        rows.forEach((r, n) => { map[r.i] = n; });
+        return { lines: out, map };
+    }
+
+    // `line`, a subtask's line at a day's left edge, as it sits under its task there (OBS-373): with `indent`, and
+    // without its ⭕, 🗃️ and ↗, which count for nothing on a nested line; its 🚩, ⋯, 🆓 and ID stay
+    /** @param {string} line @param {string} indent @returns {string} */
+    static asNested(line, indent) {
+        const T = plainday.TaskIds.constructor;
+        const { text, items } = T.splitRun(line);
+        const id = T.idOf(line);
+        const kept = items.filter((i) => !/\|\s*(?:⭕|🗃|↗)️?\s*\]\]$/u.test(i));
+        return indent + [text.trimStart(), ...kept].join(" ") + (id ? ` ^${id}` : "");
+    }
+
+    // The subtasks under a task's lines (OBS-373): the IDs on the nested lines under each of `nests` ({ lines, at, kind,
+    // path }: a note's lines, the task's line there, "day" for a daily note or "other" for a note that isn't a periodic
+    // note, and the note's path) that are a subtask's line there (a day's line, TaskIds.isDayLine; a nested sent line,
+    // isNestedSent), of a nested task Schedule sent on its own (isSubtask): Map from the ID, lowercased, to its lines.
+    // Nothing is read unless a nested line ends in an ID.
+    /** @param {{ lines: string[], at: number, kind: string | null, path: string }[]} nests @returns {Promise<Map<string, TaskLine[]>>} */
+    async subtasksOf(nests) {
+        const tasks = plainday.TaskIds, T = tasks.constructor, tr = plainday.TimeReport, helper = plainday.AddTaskNote;
+        // Each ID, with the notes the lines it's nested under link with their ⋯
+        /** @type {Map<string, Set<string>>} */
+        const ids = new Map();
+        for (const { lines, at, kind, path } of nests) {
+            if (kind !== "day" && kind !== "other") continue;
+            const { end } = Schedule.nest(lines, at);
+            for (let k = at + 1; k <= end; k++) {
+                const id = /\^/.test(lines[k]) ? T.idOf(lines[k].replace(/\r$/, ""))?.toLowerCase() : null;
+                if (!id || !(kind === "day" ? T.isDayLine(lines, k) : T.isNestedSent(lines, k))) continue;
+                if (!ids.has(id)) ids.set(id, new Set());
+                const above = lines[tr.parentAt((n) => lines[n]?.replace(/\r$/, ""), k) ?? at].replace(/\r$/, "");
+                const own = helper.trailingNote(above, helper.constructor.OWN_NOTE_LINK);
+                const note = own ? app.metadataCache.getFirstLinkpathDest(own, path) : null;
+                if (note) ids.get(id).add(note.path);
+            }
+        }
+        if (!ids.size) return new Map();
+        const found = await tasks.gatherMany([...ids.keys()]);
+        for (const [id, lines] of found) if (!Schedule.isSubtask(lines, ids.get(id))) found.delete(id);
+        return found;
+    }
+
+    // Whether a task's lines (from gather) are a subtask's, one Schedule sent on its own as a nested task (OBS-373): one
+    // of them is a nested line it sent, with its forward date (TaskIds.isNestedSent, in a note or on a day), or its line
+    // at the left edge of the note its task's ⋯ links (`notes`, their paths), where it goes from a day (OBS-254). A
+    // task's line nested under another by hand isn't one: its ID counts for nothing there (rule 5).
+    /** @param {TaskLine[]} lines @param {Set<string>} [notes] @returns {boolean} */
+    static isSubtask(lines, notes = new Set()) {
+        const T = plainday.TaskIds.constructor;
+        return lines.some((l) => (/^\s/.test(l.text) ? !!T.forwardOf(l.text) : notes.has(l.file.path)));
+    }
+
+    // The nests under a task's lines (`lines`, from gather), as subtasksOf reads them: its lines at the top of their
+    // nest in a daily note or a note that isn't a periodic note, each note read once
+    /** @param {TaskLine[]} lines @returns {Promise<{ lines: string[], at: number, kind: string, path: string }[]>} */
+    async nestsOf(lines) {
+        const tasks = plainday.TaskIds;
+        /** @type {Map<string, string[]>} */
+        const read = new Map();
+        const out = [];
+        for (const l of lines) {
+            const kind = tasks.kindOf(l.file);
+            if (l.sub || /^\s/.test(l.text) || (kind !== "day" && kind !== "other")) continue;
+            if (!read.has(l.file.path)) read.set(l.file.path, (await tasks.readNow(l.file)).split("\n"));
+            const ls = read.get(l.file.path);
+            if (ls[l.line]?.replace(/\r$/, "") === l.text) out.push({ lines: ls, at: l.line, kind, path: l.file.path });
+        }
+        return out;
+    }
+
+    // The task a subtask is part of (OBS-373): the ID on the checklist line its nested sent line sits under, in a note or
+    // on a day (isSubtask), among `lines` (its lines, from gather), lowercased, or null
+    /** @param {TaskLine[]} lines @returns {Promise<string | null>} */
+    async taskOf(lines) {
+        const tasks = plainday.TaskIds, T = tasks.constructor, tr = plainday.TimeReport;
+        for (const l of lines) {
+            if (!/^\s/.test(l.text) || !T.forwardOf(l.text)) continue;
+            const ls = (await tasks.readNow(l.file)).split("\n").map((x) => x.replace(/\r$/, ""));
+            if (ls[l.line] !== l.text) continue;
+            const p = tr.parentAt((n) => ls[n], l.line);
+            const id = p === null || T.isEvent(ls[p]) ? null : T.idOf(ls[p]);
+            if (id) return id.toLowerCase();
+        }
+        return null;
+    }
+
+    // A task's subtasks (`subs`, subtasksOf's) whose open lines went along with it to `dest` (in `outgoing`, nested)
+    // from `left`, which has none of them now: their sent lines in notes, and their [>] lines on days naming `left`,
+    // name `dest` (followForward, followDay), as the task's do (OBS-373)
+    /**
+     * @param {Map<string, TaskLine[]>} subs
+     * @param {string[]} outgoing
+     * @param {Destination} dest
+     * @param {TFile} left
+     * @returns {Promise<void>}
+     */
+    async followSubtasks(subs, outgoing, dest, left) {
+        if (!subs.size) return;
+        const T = plainday.TaskIds.constructor;
+        const went = new Set(outgoing.filter((l) => /^\s+[-*+]\s+\[[ /]\]/.test(l)).map((l) => T.idOf(l)?.toLowerCase()).filter(Boolean));
+        for (const [id, lines] of subs) {
+            if (!went.has(id)) continue;
+            const { sources, kept } = this.whereIs(lines);
+            await this.followForward(id, dest, sources, { reopen: true });
+            await this.followDay(id, dest, left, kept);
+        }
     }
 
     // Where Schedule puts lines in a note, of any of the four kinds (OBS-280): at the end of the top list,
@@ -1750,7 +1977,7 @@ export default class Schedule {
     // Otherwise (all folded, none folded, or no trustworthy record) fold every list item.
     // applyFoldInfo silently no-ops unless `lines` matches the document.
     // `at` and `count` say where lines went in and how many; `item` is the line of the first one moved
-    // there, when blank lines came before it.
+    // there, when blank lines came before it. `map`, when lines moved too (nestPlaced): where each line is now.
     /**
      * @param {TFile} file
      * @param {string} content
@@ -1758,14 +1985,15 @@ export default class Schedule {
      * @param {number} at
      * @param {number} count
      * @param {number} [item]
+     * @param {(n: number) => number} [map]
      * @returns {Promise<void>}
      */
-    async semiFold(file, content, prev, at, count, item = at) {
+    async semiFold(file, content, prev, at, count, item = at, map = (n) => (n >= at ? n + count : n)) {
         const foldable = this.foldableRanges(content);
         const byLine = new Map(foldable.map(r => [r.from, r]));
 
         const kept = (prev.folds ?? [])
-            .map(f => ({ from: f.from >= at ? f.from + count : f.from }))
+            .map(f => ({ from: map(f.from) }))
             .filter(f => byLine.has(f.from))
             .map(f => byLine.get(f.from));
 

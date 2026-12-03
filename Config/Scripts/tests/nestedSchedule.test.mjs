@@ -108,18 +108,23 @@ scenario("from a bullet under a nested task, that task is sent through its task'
     const task = idOf(d17[3]);
     assert.equal(d17[3], `- [>] Homepage build: category pages [[2026-09-18#^${task}|9/18]] [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|⋯]] ^${task}`);
     assert.ok(d17[4].startsWith("\t- [>] Pick a hero image") && d17[5].startsWith("\t- [>] Write the category blurbs"));
+    // The subtask was there first: it goes under its task there (OBS-373)
     assert.deepEqual(lines(v, day("2026-09-18")).filter(Boolean), [
-        `- [ ] Write the category blurbs [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`,
         `- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|⋯]] ^${task}`,
+        `\t- [ ] Write the category blurbs ^${id}`,
     ]);
     assert.deepEqual(v.check(), []);
 
-    // A project change on the task: its note moves, its lines and its subtasks' day lines take the ⭕; the day [>] lines carry none
-    v.open(day("2026-09-18"), 1);
+    // A project change on the task: its note moves, its lines and its subtasks' day lines take the ⭕; the day [>] lines,
+    // and the subtask's line under it, carry none
+    v.open(day("2026-09-18"), 0);
     await v.addProjectLink(CAT);
     const moved = "Projects/Freelance/Kestrel Outfitters 2026/Kestrel Fall Catalog/Homepage build - category pages.md";
     assert.ok(v.notes()[moved], "the note moved into Kestrel Fall Catalog");
-    assert.ok(lines(v, day("2026-09-18")).filter(Boolean).every((l) => l.includes("[[Kestrel Fall Catalog|⭕]]")));
+    assert.deepEqual(lines(v, day("2026-09-18")).filter(Boolean), [
+        `- [ ] Homepage build: category pages [[Kestrel Fall Catalog|⭕]] [[Homepage build - category pages|⋯]] ^${task}`,
+        `\t- [ ] Write the category blurbs ^${id}`,
+    ]);
     assert.ok(lines(v, day("2026-09-19")).filter(Boolean).every((l) => l.includes("[[Kestrel Fall Catalog|⭕]]")));
     d17 = lines(v, day("2026-09-17"));
     assert.ok(d17[3].includes("[[Kestrel Fall Catalog|⭕]]"));
@@ -127,9 +132,9 @@ scenario("from a bullet under a nested task, that task is sent through its task'
     assert.deepEqual(v.check(), []);
 
     // A deadline on the subtask: its three lines, not the task, and not the note's due
-    v.open(day("2026-09-18"), 0);
+    v.open(day("2026-09-18"), 1);
     await v.dueDate("2026-09-25");
-    assert.ok(lines(v, day("2026-09-18"))[0].includes("[[2026-09-25|🚩 9/25]]"));
+    assert.ok(lines(v, day("2026-09-18"))[1].includes("[[2026-09-25|🚩 9/25]]"));
     assert.ok(lines(v, day("2026-09-17"))[5].includes("[[2026-09-25|🚩 9/25]]"));
     assert.ok(v.notes()[moved].includes(`- [>] Write the category blurbs [[2026-09-25|🚩 9/25]]`));
     assert.ok(!lines(v, day("2026-09-17"))[3].includes("🚩"));
