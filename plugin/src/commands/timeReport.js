@@ -3528,7 +3528,8 @@ export default class TimeReport {
         return `- ${at} links ${link(c.lineProject)}, but its ${kind} ${this.noteLink(c.note)} is filed under ${link(c.noteProject)}, so its time isn't counted on either; run AddProjectLink on the line, which moves the ${it} too, or MoveToProject on the ${it}`;
     }
 
-    // Whether a Problem touches what's billed: every Problem but a mark on a sub-task, a `parent`, a ⭕
+    // Whether a Problem touches what's billed: every Problem but a mark on a sub-task, a `parent`, a
+    // project note and its folder named differently (OBS-360: what it sets off is listed on its own), a ⭕
     // whose note waits in the Inbox (the time counts and bills), and a task whose lines disagree, unless
     // the disagreement is over the project (a stale forward date doesn't change a billable entry): two
     // projects on one task, or a subtask's day in another project than its note (OBS-233)

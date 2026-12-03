@@ -322,7 +322,7 @@ Updated 9/16 9:00pm · 3 open
 - **Each run rewrites its own section, whole:** the time report its section, the calendar sync its own, except other devices' calendar sync lines, which each device's own run keeps current. A Problem you fix leaves the log the next time that command runs. A section is only written when its list changed, so *Updated* says when it last changed.
 - **The order:** billing first, then time entries, then projects' settings, then tasks; within a kind, by note name, so daily notes go by date.
 - **A toast** after a run that finds a line the log didn't have, or more of one, names the new lines (the first three) and links the log. Startup's run shows it too. A Problem already in the log doesn't toast again. A line with several new ones says how many: `Bad formatting ×3 (2026-09-16)`.
-- **Not listed:** time with no project, which the reports count but errands have on purpose. A Problem about a line, or a note's `parent`, is listed once, under the note it's in.
+- **Not listed:** time with no project, which the reports count but errands have on purpose. A Problem about a line, a note's `parent`, or a project note and its folder named differently, is listed once, under the note it's in.
 - **Its own to each vault:** only the desktop creates the note, and a phone updates it when it's there. Git ignores it, so the repository never carries one into another vault.
 
 #### Timesheets
