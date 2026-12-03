@@ -26,6 +26,7 @@ export default class SyncProjectName {
     // below their top, and only a rename in place: a move is SyncArea's.
     // When the name the other one needs is taken (a folder of that name beside it, or another note of
     // that name in it), the one just renamed goes back to its old name, with a notice saying why.
+    // Whoever renamed the note (you, a plugin, or this), its timesheet takes its new name (OBS-378).
     // What this can't follow (a rename made outside Obsidian or on another device, or a folder
     // renamed outside Navigator while its folder notes are on) the time report lists as a Problem
     // until the names match (OBS-360). Obsidian Sync delivers a rename made elsewhere as a delete and
@@ -101,11 +102,42 @@ export default class SyncProjectName {
             try {
                 if (app.vault.getAbstractFileByPath(file.path) !== file) continue; // deleted since
                 const step = this.plan(file, oldPath);
+                // A note this renames to match its folder, and its name before
+                const note = step && !step.notice && !("children" in step.file) ? /** @type {TFile} */ (step.file) : null;
+                const was = note?.basename;
                 if (step) await this.take(step);
+                // Its timesheet takes the note's new name, whoever renamed the note: you, another
+                // plugin, or this
+                if (!("children" in file)) await this.followSheet(/** @type {TFile} */ (file), SyncProjectName.nameOf(oldPath));
+                if (note && was) await this.followSheet(note, was);
             } catch (e) {
                 console.error(`SyncProjectName: couldn't follow the rename of ${oldPath}`, e);
             }
         }
+    }
+
+    // A project's or area's note renamed from `was`: its timesheet, "<was> timesheet" beside it and
+    // tagged timesheet, takes the note's new name (OBS-378), unless a note of that name is already
+    // there. The time report finds a timesheet by its `parent`, so the name is only for you.
+    /**
+     * @param {TFile} note
+     * @param {string} was
+     */
+    async followSheet(note, was) {
+        const folder = note.parent;
+        if (!folder || note.extension !== "md" || note.basename === was) return;
+        if (!this.inProjects(folder) || !plainday.SyncArea.isProjectOrArea(note)) return;
+        const suffix = `${plainday.TimeReport.constructor.SHEET}.md`;
+        const sheet = app.vault.getAbstractFileByPath(`${folder.path}/${was}${suffix}`);
+        if (!sheet || "children" in sheet) return;
+        const cache = app.metadataCache.getFileCache(/** @type {TFile} */ (sheet));
+        if (!cache || !plainday.TimeReport.tagsOf(cache).includes("timesheet")) return;
+        const name = `${note.basename}${suffix}`;
+        if (this.taken(folder, name, sheet)) {
+            console.warn(`SyncProjectName: ${folder.path}/${name} is already there, so ${sheet.path} keeps its name`);
+            return;
+        }
+        await this.take({ file: sheet, to: `${folder.path}/${name}`, notice: null });
     }
 
     // Renames as `step` says, and says so when it went back or failed

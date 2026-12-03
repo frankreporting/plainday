@@ -25,8 +25,8 @@ const notes = () => ({
 });
 
 // The vault, with Plainday loaded; `on` lists the community plugins that are on
-function vault({ on = [], settings = {} } = {}) {
-    const v = standIn({ notes: notes() });
+function vault({ on = [], settings = {}, extra = {} } = {}) {
+    const v = standIn({ notes: { ...notes(), ...extra } });
     v.plainday.plugin = {};
     for (const id of on) v.app.plugins.enabledPlugins.add(id);
     Object.assign(v.app.plugins.plugins, settings);
@@ -323,4 +323,65 @@ test("keeping focus ends after a second, and does nothing when nothing had focus
     const end = timers.find((t) => t.ms === 1000);
     end.fn();
     assert.equal(listening(), 0);
+});
+
+// A project's timesheet (OBS-378): named after the project, tagged timesheet, linked from its note
+const SHEET = "---\ntags: [timesheet]\nparent: \"[[Block Party Poster]]\"\n---\n";
+const withSheet = (more = {}) => ({
+    [`${POSTER}/Block Party Poster.md`]: `${PROJECT}[[Block Party Poster timesheet|Timesheet]]\n`,
+    [`${POSTER}/Block Party Poster timesheet.md`]: SHEET,
+    ...more,
+});
+// Renames, as you or another plugin would, each with its event, then lets the queue run
+async function renamed(t, ...pairs) {
+    t.sync.queue = new Map();
+    t.sync.own = new Set();
+    for (const [from, to] of pairs) t.sync.onRename(...(await t.rename(from, to)));
+    await t.sync.flush();
+}
+
+test("a project's timesheet takes its note's new name, whether its note or its folder was renamed", async () => {
+    const t = vault({ extra: withSheet() });
+    await renamed(t, [`${POSTER}/Block Party Poster.md`, `${POSTER}/Poster 2026.md`]);
+    assert.ok(t.get(`${AREA}/Poster 2026/Poster 2026 timesheet.md`), "the note renamed: the folder follows, and the timesheet");
+    assert.equal(t.get(`${AREA}/Poster 2026/Block Party Poster timesheet.md`), null);
+    assert.match(t.v.notes()[`${AREA}/Poster 2026/Poster 2026.md`], /\[\[Poster 2026 timesheet\|Timesheet\]\]/, "the note's link to it follows");
+    assert.deepEqual(t.v.notices, []);
+    await renamed(t, [`${AREA}/Poster 2026`, `${AREA}/Poster 2027`]);
+    assert.ok(t.get(`${AREA}/Poster 2027/Poster 2027.md`), "the folder renamed: the note follows");
+    assert.ok(t.get(`${AREA}/Poster 2027/Poster 2027 timesheet.md`), "and the timesheet");
+    assert.deepEqual(Object.keys(t.v.notes()).filter((p) => p.includes("Poster")).sort(),
+        [`${AREA}/Poster 2027/Notes.md`, `${AREA}/Poster 2027/Poster 2027 timesheet.md`, `${AREA}/Poster 2027/Poster 2027.md`]);
+});
+
+test("a timesheet follows a note another plugin renamed: Navigator after its folder, or a note whose folder Folder Notes renames", async () => {
+    const nav = vault({ extra: withSheet(), on: ["notebook-navigator"], settings: { "notebook-navigator": { settings: { enableFolderNotes: true, folderNoteNamePattern: "{{folder}}" } } } });
+    await renamed(nav, [POSTER, `${AREA}/Poster 2026`], [`${AREA}/Poster 2026/Block Party Poster.md`, `${AREA}/Poster 2026/Poster 2026.md`]);
+    assert.ok(nav.get(`${AREA}/Poster 2026/Poster 2026 timesheet.md`), "Navigator's Rename folder");
+    const fn = vault({ extra: withSheet(), on: ["folder-notes"], settings: { "folder-notes": { settings: { syncFolderName: true } } } });
+    await renamed(fn, [`${POSTER}/Block Party Poster.md`, `${POSTER}/Poster 2026.md`], [POSTER, `${AREA}/Poster 2026`]);
+    assert.ok(fn.get(`${AREA}/Poster 2026/Poster 2026 timesheet.md`), "Folder Notes' name sync");
+});
+
+test("a timesheet keeps its name when the note's rename is undone, when its new name is taken, or when it isn't tagged timesheet", async () => {
+    // The note's new name is a folder beside it: the note goes back, and the timesheet stays as it was
+    const back = vault({ extra: withSheet({ [`${AREA}/Poster 2027/Sketches.md`]: "" }) });
+    await renamed(back, [`${POSTER}/Block Party Poster.md`, `${POSTER}/Poster 2027.md`]);
+    assert.ok(back.get(`${POSTER}/Block Party Poster.md`), "the note went back");
+    assert.ok(back.get(`${POSTER}/Block Party Poster timesheet.md`));
+    // A note of yours already has the timesheet's new name
+    const mine = "my own note\n";
+    const taken = vault({ extra: withSheet({ [`${POSTER}/Poster 2026 timesheet.md`]: mine }) });
+    await renamed(taken, [`${POSTER}/Block Party Poster.md`, `${POSTER}/Poster 2026.md`]);
+    assert.ok(taken.get(`${AREA}/Poster 2026/Poster 2026.md`), "the folder still follows");
+    assert.ok(taken.get(`${AREA}/Poster 2026/Block Party Poster timesheet.md`), "the timesheet keeps its name");
+    assert.equal(taken.v.notes()[`${AREA}/Poster 2026/Poster 2026 timesheet.md`], mine, "and yours is left as it was");
+    // A note named like a timesheet but not tagged one
+    const plain = vault({ extra: withSheet({ [`${POSTER}/Block Party Poster timesheet.md`]: "just a note\n" }) });
+    await renamed(plain, [`${POSTER}/Block Party Poster.md`, `${POSTER}/Poster 2026.md`]);
+    assert.ok(plain.get(`${AREA}/Poster 2026/Block Party Poster timesheet.md`));
+    // A note that isn't a project's, renamed: its "timesheet" stays
+    const loose = vault({ extra: { [`${POSTER}/Notes timesheet.md`]: SHEET } });
+    await renamed(loose, [`${POSTER}/Notes.md`, `${POSTER}/Jottings.md`]);
+    assert.ok(loose.get(`${POSTER}/Notes timesheet.md`));
 });
