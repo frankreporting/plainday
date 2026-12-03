@@ -37,7 +37,7 @@ export default class ErrorLog {
         "Unmatched time marker", "Unclosed code block or comment",
         "No rate_type", "Rate isn't a number", "Hourly with no rate", "Rate under a non-billable parent",
         "Area with a rate and no rate_type", "Earned date problem", "Projects inside each other",
-        "Note's parent differs from its folder", "Project setting",
+        "Note's parent differs from its folder", "Project note and folder named differently", "Project setting",
         "Line and note name different projects", "Two project links on one line", "Line's note waits in the Inbox", "Project outside Plainday's folders",
         "Subtask in another project than its note", "Nested task's note in another project", "⭕ outside a periodic note",
         "Mark on a nested task", "Task lines disagree", "Task in two notes", "Two ⋯ notes on one task", "Two deadlines on one task",
@@ -127,6 +127,8 @@ export default class ErrorLog {
                 once(label(p), p.path, p.group ? `group:${p.group}` : `${p.path}:${p.line}:${p.message}`);
             } else if (p.kind === "parent") {
                 once("Note's parent differs from its folder", p.path, `parent:${p.path}`);
+            } else if (p.kind === "folderName") {
+                once("Project note and folder named differently", p.path, `folderName:${p.path}`);
             } else if (p.conflict) {
                 const { links, inbox, path, line } = p.conflict;
                 once(links ? "Two project links on one line" : inbox ? "Line's note waits in the Inbox" : "Line and note name different projects", path, `line:${path}:${line}`);

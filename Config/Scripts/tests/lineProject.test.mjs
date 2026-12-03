@@ -497,6 +497,66 @@ test("a `parent` that differs from its folder is said on both projects' notes, w
     assert.deepEqual(plain(log.fromModel(m, link).map((g) => [g.kind, g.name])), [["Note's parent differs from its folder", "Lamp"], ["Note's parent differs from its folder", "Wrong"]]);
 });
 
+// ------------------------------------------------------------------ a project note and its folder named differently (OBS-360)
+
+const folderNames = (ix) => plain(tr.folderNameProblems(ix).map((p) => [p.path, p.project, p.folderName, p.above, !!p.area]));
+
+test("folderNameProblems: a project or area note whose folder has another name, on the note and on what its folder's notes are filed under", () => {
+    const ix = tr.makeIndex([
+        { path: "Projects/Work/Work.md", tags: ["area"] },
+        { path: "Projects/Work/Old name/New name.md", tags: ["project"] },
+        { path: "Projects/Work/Old name/Plan.md", tags: ["task"] },
+        { path: "Projects/Work/Big/Big.md", tags: ["project"] },
+        { path: "Projects/Work/Big/Small/Smaller.md", tags: ["project"] },
+        { path: "Projects/Home/House.md", tags: ["area"] },
+        { path: "Archive/Work/Gone/Went.md", tags: ["project"] },
+    ], { inSystem: SYSTEM });
+    assert.deepEqual(folderNames(ix), [
+        ["Projects/Work/Old name/New name.md", "Projects/Work/Old name/New name.md", "Old name", "Projects/Work/Work.md", false],
+        ["Projects/Work/Old name/New name.md", "Projects/Work/Work.md", "Old name", "Projects/Work/Work.md", false],
+        ["Projects/Work/Big/Small/Smaller.md", "Projects/Work/Big/Small/Smaller.md", "Small", "Projects/Work/Big/Big.md", false],
+        ["Projects/Work/Big/Small/Smaller.md", "Projects/Work/Big/Big.md", "Small", "Projects/Work/Big/Big.md", false],
+        ["Projects/Home/House.md", "Projects/Home/House.md", "Home", null, true],
+        ["Archive/Work/Gone/Went.md", "Archive/Work/Gone/Went.md", "Gone", null, false],
+    ]);
+});
+
+test("folderNameProblems: what isn't listed", () => {
+    const ix = tr.makeIndex([
+        { path: "Projects/Work/Work.md", tags: ["area"] },
+        { path: "Projects/Loose.md", tags: ["project"] },                       // the top of Projects
+        { path: "Archive/Loose old.md", tags: ["project"] },                    // the top of Archive
+        { path: "Projects/Work/Moved in.md", tags: ["project"] },               // a folder with a note of its own name
+        { path: "Projects/Work/›logs/Logged.md", tags: ["project"] },           // a logs folder
+        { path: "Projects/Work/Plain/Note.md", tags: ["task"] },                // not a project or area
+        { path: "Inbox/Idea.md", tags: ["project"] },
+        { path: "Reference/Elsewhere/Other.md", tags: ["project"] },
+    ], { inSystem: SYSTEM });
+    const was = context.plainday.AddTaskNote;
+    context.plainday.AddTaskNote = { isLogsFolderName: (name) => name === "›logs" };
+    try {
+        assert.deepEqual(folderNames(ix), []);
+    } finally {
+        context.plainday.AddTaskNote = was;
+    }
+});
+
+test("a project note and its folder named differently is said on the note and the project above it, in no week, once in the error log, and changes nothing billed", () => {
+    const RENAMED = "Projects/Freelance/Kestrel/Catalog/Catalogue.md";
+    const ix = tr.makeIndex([...VAULT.filter((n) => n.path !== CAT), { path: RENAMED, tags: ["project"], parent: "[[Kestrel]]" }, { path: "Projects/Home/House.md", tags: ["area"] }], { inSystem: SYSTEM });
+    const m = tr.attachBilling(tr.build([day("- [x] Task [[Catalogue|⭕]]\n\t- 9:00am - 9:30am")], ix), [], ix, billing);
+    tr.addTaskProblems(m, ix, [], TaskIds);
+    const tail = "so the menus leave it out and the notes in that folder are filed under [[Kestrel]]; give the folder and the note the same name";
+    assert.deepEqual(problemsIn(tr.render(m, { kind: "project", path: RENAMED }, "s", link)), [`- This project note's folder is named Catalog, ${tail}`]);
+    assert.deepEqual(problemsIn(tr.render(m, { kind: "project", path: KES }, "s", link)), [`- [[Catalogue]]'s folder is named Catalog, ${tail}`], "said once, though both entries are in Kestrel's report");
+    assert.deepEqual(problemsIn(tr.render(m, { kind: "project", path: "Projects/Home/House.md", area: true }, "s", link)),
+        ["- This area note's folder is named Home, so the menus leave it out and the notes in that folder are filed in no project; give the folder and the note the same name"]);
+    assert.deepEqual(problemsIn(tr.render(m, { kind: "period", unit: "week", key: WEEK_KEY }, "s", link)), []);
+    assert.deepEqual(plain(log.fromModel(m, link).map((g) => [g.kind, g.name, g.count])), [["Project note and folder named differently", "Catalogue", 1], ["Project note and folder named differently", "House", 1]]);
+    assert.ok(m.projectProblems.filter((p) => p.kind === "folderName").every((p) => !tr.changesBilling(p)));
+    assert.deepEqual(plain(m.entries.map((e) => e.project)), [RENAMED], "its ⭕ still counts toward it");
+});
+
 // ------------------------------------------------------------------ an invoice with no project
 
 test("an invoice with no project is listed on each project its rows bill, on its note and timesheet, and stops nothing", () => {

@@ -114,7 +114,7 @@ import { app, plainday } from "../host.js";
  *   project: string | null, parent?: string | null, message?: string, said?: string, only?: string,
  *   invoice?: Invoice, noProject?: boolean, problem?: string | null, change?: BilledChange, twice?: { row: BilledRow, invoices: Invoice[] },
  *   kind?: string, path?: string, line?: number, rule?: string, group?: string, named?: string | null, folder?: string | null,
- *   conflict?: LineConflict,
+ *   conflict?: LineConflict, folderName?: string, above?: string | null, area?: boolean,
  * }} ProjectProblem
  *
  * A project's money (moneyOf): its rate, `rate_type`, Rate label, cap in minutes, the rate that
@@ -1869,6 +1869,35 @@ export default class TimeReport {
         return out;
     }
 
+    // Every project or area note in Projects or Archive whose folder has another name and no note of its
+    // own name (OBS-360): a rename done on one side only. Its folder then holds no project, so the menus
+    // leave the project out, and the notes in the folder are filed under the project or area above
+    // (`above`). On the note and on that one: { project, kind: "folderName", only: "project", path,
+    // folderName, above, area }. A note at the top of Projects or Archive isn't listed, nor one in a folder
+    // that has a note of its own name (a project note filed in another project as a plain note) or in a
+    // logs folder.
+    /**
+     * @param {ReportIndex} index
+     * @returns {ProjectProblem[]}
+     */
+    folderNameProblems(index) {
+        const { projects, archive } = this.systemFolders();
+        const counts = (/** @type {string} */ p) => this.counts(p, index);
+        /** @type {ProjectProblem[]} */
+        const out = [];
+        for (const path of index.paths()) {
+            if (!counts(path)) continue;
+            const dir = this.dirname(path);
+            if (dir === projects || dir === archive || !(this.inFolder(dir, projects) || this.inFolder(dir, archive))) continue;
+            const folderName = this.basename(dir);
+            if (folderName === this.basename(path) || index.exists(`${dir}/${folderName}.md`) || this.inLogsFolder(path)) continue;
+            const above = this.nearestProjectFolder(this.dirname(dir), path, index, counts);
+            const area = this.isAreaOnly(path, index);
+            for (const project of [path, above]) if (project) out.push({ project, kind: "folderName", only: "project", path, folderName, above, area });
+        }
+        return out;
+    }
+
     // Same answers as appIndex, from [{ path, tags, parent, props }] (tags as Obsidian collects them,
     // frontmatter and inline; props is the frontmatter, for rate and caps). `area` stands in for
     // `parent` on a note that has none, as in an older note's frontmatter. `kind`, `inSystem` and `inInbox`
@@ -3454,6 +3483,13 @@ export default class TimeReport {
                     : `- ${note} is in no project's folder, but its \`parent\` names ${link(p.named)}; clear \`parent\`, or file the note`);
                 continue;
             }
+            // One fix either way round: Plainday can't tell which of the two was renamed
+            if (p.kind === "folderName") {
+                const whose = here && p.path === here.path ? `This ${p.area ? "area" : "project"} note's` : `${link(p.path)}'s`;
+                const filed = p.above ? `filed under ${link(p.above)}` : "filed in no project";
+                once(`- ${whose} folder is named ${p.folderName}, so the menus leave it out and the notes in that folder are ${filed}; give the folder and the note the same name`);
+                continue;
+            }
             if (p.said && here && p.path === here.path) {
                 once(`- This ${here.area ? "area" : "project"} note has a task line (line ${p.line}) that ${p.said}`);
                 continue;
@@ -3492,7 +3528,8 @@ export default class TimeReport {
         return `- ${at} links ${link(c.lineProject)}, but its ${kind} ${this.noteLink(c.note)} is filed under ${link(c.noteProject)}, so its time isn't counted on either; run AddProjectLink on the line, which moves the ${it} too, or MoveToProject on the ${it}`;
     }
 
-    // Whether a Problem touches what's billed: every Problem but a mark on a sub-task, a `parent`, a ⭕
+    // Whether a Problem touches what's billed: every Problem but a mark on a sub-task, a `parent`, a
+    // project note and its folder named differently (OBS-360: what it sets off is listed on its own), a ⭕
     // whose note waits in the Inbox (the time counts and bills), and a task whose lines disagree, unless
     // the disagreement is over the project (a stale forward date doesn't change a billable entry): two
     // projects on one task, or a subtask's day in another project than its note (OBS-233)
@@ -3501,7 +3538,7 @@ export default class TimeReport {
      * @returns {boolean}
      */
     changesBilling(p) {
-        return (!["task", "subtask", "parent"].includes(p.kind) && !p.conflict?.inbox) || p.rule === "project" || p.rule === "subtaskProject";
+        return (!["task", "subtask", "parent", "folderName"].includes(p.kind) && !p.conflict?.inbox) || p.rule === "project" || p.rule === "subtaskProject";
     }
 
     // A billed entry that changed since its invoice was made, or an entry on two invoices (OBS-5). A
@@ -4989,7 +5026,7 @@ export default class TimeReport {
             const message = this.deadlineText(t);
             for (const l of t.at) place(l, { kind: "task", rule: "deadline", message, group: t.key, own: true }, t.projects);
         }
-        model.projectProblems.push(...this.parentProblems(index));
+        model.projectProblems.push(...this.parentProblems(index), ...this.folderNameProblems(index));
         // In the order build sorts the rest
         model.problems.sort((a, b) => a.date.localeCompare(b.date) || a.line - b.line);
     }
