@@ -38,8 +38,10 @@ import { app, plainday } from "../host.js";
  * What a run keeps on the window, so the next run reuses its slot and undoes the rest: the editor
  * extension's slot, the listeners, the measured widths by what the links show, the character size
  * they were measured at, and the two timers. And for the last words' widths (OBS-347): a canvas to
- * measure them on, the editor's font, and the widths by the word's text.
- * @typedef {{ slot: Extension[], refs: EventRef[], widths: Map<string, number>, size: string | null, timer: number | null, midnight: number | null, ctx: CanvasRenderingContext2D | null, font: string | null, words: Map<string, number> }} Handles
+ * measure them on, the editor's font, and the widths by the word's text. And while Plainday's
+ * stylesheet isn't in place (OBS-388): the timer to measure again, the editors it measures, and
+ * when it gives up.
+ * @typedef {{ slot: Extension[], refs: EventRef[], widths: Map<string, number>, size: string | null, timer: number | null, midnight: number | null, ctx: CanvasRenderingContext2D | null, font: string | null, words: Map<string, number>, retry: number | null, waiting: Set<EditorView>, until: number | null }} Handles
  * @typedef {Window & { pmTrailingLinks?: Handles }} HandleWindow
  */
 export default class TrailingLinks {
@@ -86,6 +88,11 @@ export default class TrailingLinks {
     // Edits bigger than this many lines redraw every line on screen
     static MAX_PIECEMEAL = 40;
     static REDRAW_MS = 250;
+    // Links are measured only once Plainday's stylesheet is in place (OBS-388). Obsidian adds it a
+    // moment after Plainday loads, and without it a ⭕ link shows only the ⭕. Until then they're
+    // measured again this often, for this long at most; after that the guess stays.
+    static RETRY_MS = 100;
+    static RETRY_FOR_MS = 5000;
 
     // The layout is in styles.css, keyed to the classes the extension puts on a line:
     //   .pm-trail-line  the line, with --pm-run-w (the links' width) and --pm-word-w (the last word's,
@@ -431,6 +438,41 @@ export default class TrailingLinks {
     // A link in the run that shows its brackets: the line reads as its markdown then (OBS-341)
     static OPEN_LINK = ".pm-trail-run :is(.cm-formatting-link, .cm-link-alias-pipe)";
 
+    // ---------------------------------------------------------------- measuring the links
+
+    // The widths of an editor's runs not measured yet (`known` holds the rest), by what their links
+    // show, and whether they were left because Plainday's stylesheet isn't in place yet (OBS-388).
+    // Only that stylesheet sets --pm-need on a line; without it a ⭕ link shows only the ⭕, and a
+    // width read then would stay too narrow. Not a line whose link shows its brackets: its markdown is
+    // wider than the pills.
+    /**
+     * @param {HTMLElement} contentDOM
+     * @param {Map<string, number>} known
+     * @returns {{ found: [string, number][], unstyled: boolean }}
+     */
+    static widthsOf(contentDOM, known) {
+        const runs = /** @type {HTMLElement[]} */ ([...contentDOM.querySelectorAll(".pm-trail-run[data-pm-sig]")])
+            .filter((run) => !known.has(/** @type {string} */ (run.dataset.pmSig)))
+            .filter((run) => !run.closest(".pm-trail-line")?.querySelector(TrailingLinks.OPEN_LINK));
+        if (!runs.length) return { found: [], unstyled: false };
+        // One stylesheet for the whole window, so one line tells
+        const line = runs[0].closest(".pm-trail-line");
+        const styled = line?.ownerDocument.defaultView?.getComputedStyle(line).getPropertyValue("--pm-need").trim();
+        if (!styled) return { found: [], unstyled: true };
+        /** @type {[string, number][]} */
+        const found = [];
+        for (const run of runs) {
+            // Only the pills: the space between two links is an element too, and it lays out at the
+            // far left
+            const pills = /** @type {Element[]} */ ([...run.children]).filter((k) => k.classList.contains("pm-trail"))
+                .map((k) => k.getBoundingClientRect()).filter((r) => r.width > 0);
+            if (!pills.length) continue;
+            const width = Math.max(...pills.map((r) => r.right)) - Math.min(...pills.map((r) => r.left)) + TrailingLinks.PILL_MARGIN_PX;
+            found.push([/** @type {string} */ (run.dataset.pmSig), Math.ceil(width)]);
+        }
+        return { found, unstyled: false };
+    }
+
     // The moved link a pointer event is on, with the pill drawn for it, or null: off the links, on a
     // shown ID, and on a line where a link in the run shows its brackets, which Obsidian handles as
     // any link in the text
@@ -485,7 +527,7 @@ export default class TrailingLinks {
         const kept = /** @type {HandleWindow} */ (window).pmTrailingLinks;
         const slot = kept?.slot && ws.editorExtensions?.includes?.(kept.slot) ? kept.slot : null;
         /** @type {Handles} */
-        const handles = { slot: slot ?? [], refs: [], widths: new Map(), size: null, timer: null, midnight: null, ctx: null, font: null, words: new Map() };
+        const handles = { slot: slot ?? [], refs: [], widths: new Map(), size: null, timer: null, midnight: null, ctx: null, font: null, words: new Map(), retry: null, waiting: new Set(), until: null };
         /** @type {HandleWindow} */ (window).pmTrailingLinks = handles;
         if (!slot) plainday.plugin.registerEditorExtension(handles.slot);
 
@@ -599,29 +641,32 @@ export default class TrailingLinks {
             return { outer: Decoration.set(outer, true), inner: Decoration.set(inner, true), unmeasured };
         };
 
-        // Measures links it hasn't seen yet (the same links are the same width anywhere), then redraws
-        const measure = (/** @type {EditorView} */ v) => v.requestMeasure({
+        // Measures links it hasn't seen yet (the same links are the same width anywhere), then redraws.
+        // Before Plainday's stylesheet is in place, it measures them again a moment later (OBS-388).
+        /** @type {(v: EditorView) => void} */
+        const measure = (v) => v.requestMeasure({
             key: handles,
-            read: (rv) => /** @type {HTMLElement[]} */ ([...rv.contentDOM.querySelectorAll(".pm-trail-run[data-pm-sig]")])
-                .filter((run) => !handles.widths.has(run.dataset.pmSig))
-                // Not while a link on the line is open: its markdown is wider than the pills
-                .filter((run) => !run.closest(".pm-trail-line")?.querySelector(".pm-trail-run :is(.cm-formatting-link, .cm-link-alias-pipe)"))
-                .map((run) => {
-                    // Only the pills: the space between two links is an element too, and it lays out
-                    // at the far left
-                    const pills = /** @type {Element[]} */ ([...run.children]).filter((k) => k.classList.contains("pm-trail"))
-                        .map((k) => k.getBoundingClientRect()).filter((r) => r.width > 0);
-                    if (!pills.length) return null;
-                    const width = Math.max(...pills.map((r) => r.right)) - Math.min(...pills.map((r) => r.left)) + T.PILL_MARGIN_PX;
-                    return /** @type {[string, number]} */ ([run.dataset.pmSig, Math.ceil(width)]);
-                })
-                .filter(Boolean),
-            write: (found, wv) => {
+            read: (rv) => T.widthsOf(rv.contentDOM, handles.widths),
+            write: ({ found, unstyled }, wv) => {
+                if (unstyled) again(wv);
                 if (!found.length) return;
-                for (const [sig, w] of /** @type {[string, number][]} */ (found)) handles.widths.set(sig, w);
+                for (const [sig, w] of found) handles.widths.set(sig, w);
                 window.setTimeout(() => wv.dispatch({ effects: refresh.of(null) }));
             },
         });
+        // One timer for every editor waiting, until RETRY_FOR_MS after the first wait
+        const again = (/** @type {EditorView} */ v) => {
+            const now = Date.now();
+            handles.until ??= now + T.RETRY_FOR_MS;
+            if (now >= handles.until) return;
+            handles.waiting.add(v);
+            handles.retry ??= window.setTimeout(() => {
+                handles.retry = null;
+                const views = [...handles.waiting];
+                handles.waiting.clear();
+                for (const w of views) if (w.dom.isConnected) measure(w);
+            }, T.RETRY_MS);
+        };
 
         const span = (/** @type {EditorView} */ v) => v.visibleRanges.map((r) => `${v.state.doc.lineAt(r.from).number}-${v.state.doc.lineAt(r.to).number}`).join(",");
 
@@ -901,6 +946,7 @@ export default class TrailingLinks {
         handles.refs = [];
         window.clearTimeout(handles.timer);
         window.clearTimeout(handles.midnight);
+        window.clearTimeout(handles.retry);
         // The slot stays registered for the next run to fill
         handles.slot.length = 0;
         app.workspace.updateOptions();
