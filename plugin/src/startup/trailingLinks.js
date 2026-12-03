@@ -66,8 +66,9 @@ export default class TrailingLinks {
     //   - In Live Preview, End and Cmd-→ stop at the end of the text, and a second press goes to the
     //     end of the line, after the note link and the ID (OBS-221). By default they'd stop at the far
     //     right of the row, inside the moved links.
-    //   - A click on one of them opens that link. Obsidian finds a clicked link from where the
-    //     click lands in the text, which the moved, reordered links throw off.
+    //   - A click on one of them opens that link, and a hover asks Page Preview for that link's note
+    //     (OBS-377). Obsidian finds a clicked or hovered link from where the pointer is in the text,
+    //     which the moved, reordered links throw off.
     // It only draws the lines on screen, and while you type only the edited line and the lines
     // nested under it; a cursor move redraws only the lines it left and reached that have an ID.
     //
@@ -425,6 +426,52 @@ export default class TrailingLinks {
         };
     }
 
+    // ---------------------------------------------------------------- the pointer on a moved link
+
+    // A link in the run that shows its brackets: the line reads as its markdown then (OBS-341)
+    static OPEN_LINK = ".pm-trail-run :is(.cm-formatting-link, .cm-link-alias-pipe)";
+
+    // The moved link a pointer event is on, with the pill drawn for it, or null: off the links, on a
+    // shown ID, and on a line where a link in the run shows its brackets, which Obsidian handles as
+    // any link in the text
+    /**
+     * @param {EventTarget | null} target
+     * @param {EditorView} v
+     * @param {NameReader} [read]
+     * @returns {{ pill: Element, link: TrailLink } | null}
+     */
+    static pillAt(target, v, read) {
+        const pill = /** @type {Element | null} */ (target)?.closest?.(".pm-trail");
+        const lineEl = pill?.closest(".pm-trail-line");
+        if (!pill || !lineEl || lineEl.querySelector(TrailingLinks.OPEN_LINK)) return null;
+        const pos = v.posAtDOM(pill);
+        const line = v.state.doc.lineAt(pos);
+        const link = TrailingLinks.trail(line.text, read)?.links.find((l) => pos >= line.from + l.from && pos < line.from + l.to);
+        return link ? { pill, link } : null;
+    }
+
+    // A mouseover on a moved link (OBS-377): asks Page Preview for that link's note, as Obsidian does for
+    // a link in the text, with the pill as the element the preview belongs to. Obsidian's own handler,
+    // on the element around the editor, would pick the link from the text under the pointer, so the
+    // event stops here. Page Preview's own setting decides whether ⌘ is needed. Moving within a pill asks
+    // nothing more, as Obsidian asks only when the pointer comes in from outside the link.
+    /**
+     * @param {MouseEvent} e
+     * @param {EditorView} v
+     * @param {NameReader} [read]
+     */
+    static hover(e, v, read) {
+        const owner = v.state.field(editorInfoField, false);
+        const hit = owner ? TrailingLinks.pillAt(e.target, v, read) : null;
+        if (!owner || !hit) return;
+        e.stopPropagation();
+        if (hit.pill.contains(/** @type {Node | null} */ (e.relatedTarget))) return;
+        app.workspace.trigger("hover-link", {
+            event: e, source: "editor", hoverParent: owner, targetEl: hit.pill,
+            linktext: hit.link.target, sourcePath: owner.file?.path ?? "",
+        });
+    }
+
     // ---------------------------------------------------------------- the editor extension
 
     async invoke() {
@@ -757,22 +804,18 @@ export default class TrailingLinks {
 
         // A click on a moved link opens that link. Caught on the way down, before CodeMirror and
         // Obsidian, which would pick the link from where the click lands in the text.
-        const linkAt = (/** @type {MouseEvent} */ e, /** @type {EditorView} */ v) => {
-            const pill = /** @type {Element} */ (e.target).closest?.(".pm-trail");
-            const lineEl = pill?.closest(".pm-trail-line");
-            if (!lineEl || lineEl.querySelector(".pm-trail-run :is(.cm-formatting-link, .cm-link-alias-pipe)")) return null;
-            const pos = v.posAtDOM(pill);
-            const line = v.state.doc.lineAt(pos);
-            return T.trail(line.text)?.links.find((l) => pos >= line.from + l.from && pos < line.from + l.to) ?? null;
-        };
+        // A hover (OBS-377) is caught on the way up instead, on the editor's own element: after the
+        // pill's own listeners, which a shown preview keeps on it, and before Obsidian's (hover).
         const EVENTS = ["pointerdown", "mousedown", "mouseup", "click", "auxclick"];
         const clicks = ViewPlugin.fromClass(class {
             /** @param {EditorView} v */
             constructor(v) {
                 this.v = v;
+                this.hover = (/** @type {MouseEvent} */ e) => T.hover(e, v);
+                v.dom.addEventListener("mouseover", this.hover);
                 this.handler = (/** @type {MouseEvent} */ e) => {
                     if (e.button !== 0 && e.button !== 1) return;
-                    const link = linkAt(e, v);
+                    const link = T.pillAt(e.target, v)?.link;
                     if (!link) return;
                     e.preventDefault();
                     e.stopPropagation();
@@ -785,6 +828,7 @@ export default class TrailingLinks {
 
             destroy() {
                 for (const type of EVENTS) this.v.dom.removeEventListener(type, this.handler, true);
+                this.v.dom.removeEventListener("mouseover", this.hover);
             }
         });
 
