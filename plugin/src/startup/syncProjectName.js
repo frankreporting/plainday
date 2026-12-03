@@ -44,9 +44,9 @@ export default class SyncProjectName {
         // Renames waiting for the vault to settle, with the path each had first
         /** @type {Map<TAbstractFile, string>} */
         this.queue = new Map();
-        // This script's own renames, by the path they go to, and when: their events are left alone
-        /** @type {Map<string, number>} */
-        this.own = new Map();
+        // This script's own renames, by the path they go to, while they run: their events are left alone
+        /** @type {Set<string>} */
+        this.own = new Set();
         /** @type {HandleWindow} */ (window).syncProjectNameRefs = [
             app.vault.on("rename", (file, oldPath) => this.onRename(file, oldPath)),
             app.vault.on("modify", () => this.settle()),
@@ -66,9 +66,7 @@ export default class SyncProjectName {
     onRename(file, oldPath) {
         // A listener left over from an earlier load of Plainday stops here: its `plainday.plugin` is gone
         if (!plainday.plugin) return;
-        const own = (this.own ??= /** @type {Map<string, number>} */ (new Map()));
-        for (const [path, at] of own) if (Date.now() - at > SyncProjectName.MAX_WAIT_MS) own.delete(path);
-        if (own.delete(file.path)) return;
+        if (this.own?.has(file.path)) return;
         // Renamed where it is, not moved (a folder's notes fire their own renames, which are moves)
         if (SyncProjectName.folderOf(oldPath) !== file.parent?.path) return;
         const queue = (this.queue ??= /** @type {Map<TAbstractFile, string>} */ (new Map()));
@@ -98,9 +96,13 @@ export default class SyncProjectName {
         const batch = [...queue];
         queue.clear();
         for (const [file, oldPath] of batch) {
-            if (app.vault.getAbstractFileByPath(file.path) !== file) continue; // deleted since
-            const step = this.plan(file, oldPath);
-            if (step) await this.take(step);
+            try {
+                if (app.vault.getAbstractFileByPath(file.path) !== file) continue; // deleted since
+                const step = this.plan(file, oldPath);
+                if (step) await this.take(step);
+            } catch (e) {
+                console.error(`SyncProjectName: couldn't follow the rename of ${oldPath}`, e);
+            }
         }
     }
 
@@ -111,17 +113,20 @@ export default class SyncProjectName {
      */
     async take({ file, to, notice }) {
         const from = file.path;
-        const own = (this.own ??= /** @type {Map<string, number>} */ (new Map()));
-        own.set(to, Date.now());
+        // Obsidian fires the rename's event while renameFile runs, however long it waits (for the
+        // metadata cache, or for an answer to its "Update links?" question)
+        const own = (this.own ??= /** @type {Set<string>} */ (new Set()));
+        own.add(to);
         try {
             await app.fileManager.renameFile(file, to);
         } catch (e) {
-            own.delete(to);
             console.error(`SyncProjectName: couldn't rename ${from} to ${to}`, e);
             const name = (/** @type {string} */ p) => SyncProjectName.nameOf(p);
             const message = /** @type {{ message?: unknown } | null | undefined} */ (e)?.message;
             new Notice(`Couldn't rename ${name(from)} ${notice ? "back " : ""}to ${name(to)}: ${typeof message === "string" ? message : String(e)}`);
             return false;
+        } finally {
+            own.delete(to);
         }
         if (notice) new Notice(notice);
         return true;
@@ -141,7 +146,7 @@ export default class SyncProjectName {
         if ("children" in file) {
             // A folder renamed: its note, named as the folder was, takes the folder's new name
             const folder = /** @type {TFolder} */ (file);
-            if (!this.inProjects(folder) || this.standsAside(true)) return null;
+            if (folder.name === oldName || !this.inProjects(folder) || this.standsAside(true)) return null; // renamed back since
             const note = app.vault.getAbstractFileByPath(`${folder.path}/${oldName}.md`);
             if (!note || "children" in note || !plainday.SyncArea.isProjectOrArea(/** @type {TFile} */ (note))) return null;
             const taken = this.taken(folder, `${folder.name}.md`, note);

@@ -185,17 +185,16 @@ test("Notebook Navigator's folder notes on: its Rename folder renames the note, 
 test("its own renames' events are left alone, and a rename waits in the queue only when it's in place", async () => {
     const { v, sync, get, rename } = vault();
     sync.queue = new Map();
-    sync.own = new Map();
+    sync.own = new Set();
     const [note, oldPath] = await rename(`${POSTER}/Block Party Poster.md`, `${POSTER}/Poster 2026.md`);
     sync.onRename(note, oldPath);
     assert.deepEqual([...sync.queue.values()], [oldPath]);
     // Two tagged notes in one folder, renamed to the other's name: going back would ask to go back again
     sync.queue.clear();
     const [folder, from] = await rename(`${AREA}/Garden Club`, `${AREA}/Gardeners`);
-    sync.own.set(`${AREA}/Gardeners`, Date.now());
+    sync.own.add(`${AREA}/Gardeners`);
     sync.onRename(folder, from);
-    assert.equal(sync.queue.size, 0, "its own rename");
-    assert.equal(sync.own.size, 0, "seen once");
+    assert.equal(sync.queue.size, 0, "its own rename, while it runs");
     // A folder's notes moving with it are moves
     sync.onRename(get(`${AREA}/Gardeners/Garden Club.md`), `${AREA}/Garden Club/Garden Club.md`);
     assert.equal(sync.queue.size, 0);
@@ -228,4 +227,35 @@ test("a rename that fails says so, and changes nothing", async () => {
     assert.deepEqual(paths(), before);
     assert.deepEqual(v.notices, ["Couldn't rename Block Party Poster to Poster 2026: invented failure"]);
     assert.equal(sync.own.size, 0);
+});
+
+test("its own rename is known by path while it runs, and forgotten after, whether it worked or not", async () => {
+    const { v, sync, rename } = vault();
+    const [note, oldPath] = await rename(`${POSTER}/Block Party Poster.md`, `${POSTER}/Poster 2026.md`);
+    const renameFile = v.app.fileManager.renameFile;
+    let during = null;
+    v.app.fileManager.renameFile = async (file, to) => { during = sync.own.has(to); return renameFile(file, to); };
+    await sync.take(sync.plan(note, oldPath));
+    assert.equal(during, true);
+    assert.equal(sync.own.size, 0);
+});
+
+test("a folder renamed and renamed back before the wait ends asks for nothing", async () => {
+    const { sync, get, rename } = vault();
+    await rename(POSTER, `${AREA}/Poster 2026`);
+    await rename(`${AREA}/Poster 2026`, POSTER);
+    assert.equal(sync.plan(get(POSTER), POSTER), null);
+});
+
+test("one rename that can't be followed doesn't stop the rest of the queue", async () => {
+    const { sync, get, rename } = vault();
+    sync.queue = new Map();
+    const [gone, was] = await rename(`${AREA}/Garden Club/Garden Club.md`, `${AREA}/Garden Club/Gardeners.md`);
+    sync.onRename(gone, was);
+    const [note, oldPath] = await rename(`${POSTER}/Block Party Poster.md`, `${POSTER}/Poster 2026.md`);
+    sync.onRename(note, oldPath);
+    const plan = sync.plan.bind(sync);
+    sync.plan = (file, from) => { if (file === gone) throw new Error("invented failure"); return plan(file, from); };
+    await sync.flush();
+    assert.ok(get(`${AREA}/Poster 2026/Poster 2026.md`));
 });
