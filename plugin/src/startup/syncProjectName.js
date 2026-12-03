@@ -36,6 +36,8 @@ export default class SyncProjectName {
     // so Obsidian has finished updating the links the first rename changed, and the most it waits
     static SETTLE_MS = 300;
     static MAX_WAIT_MS = 10000;
+    // How long after its own rename focus is put back if another pane takes it
+    static KEEP_FOCUS_MS = 1000;
 
     async invoke() {
         // The handles live on window, so a second run undoes the first: one set of listeners,
@@ -117,6 +119,8 @@ export default class SyncProjectName {
         // metadata cache, or for an answer to its "Update links?" question)
         const own = (this.own ??= /** @type {Set<string>} */ (new Set()));
         own.add(to);
+        // Where you were, to keep you there
+        const focused = typeof activeDocument === "undefined" ? null : activeDocument.activeElement;
         try {
             await app.fileManager.renameFile(file, to);
         } catch (e) {
@@ -128,8 +132,44 @@ export default class SyncProjectName {
         } finally {
             own.delete(to);
         }
+        this.keepFocus(focused);
         if (notice) new Notice(notice);
         return true;
+    }
+
+    // Notebook Navigator focuses its pane when it redraws for a folder renamed under it. So after a
+    // rename of its own, this puts focus back where it was when another pane takes it within
+    // KEEP_FOCUS_MS, unless you click or press a hotkey meanwhile: a note renamed by its title keeps
+    // the cursor in the note, as any rename does. Typing doesn't stop it, and a modal or a menu
+    // taking focus is left alone.
+    /** @param {Element | null} el */
+    keepFocus(el) {
+        const doc = el?.ownerDocument;
+        if (!el || !doc || el === doc.body) return;
+        const pane = (/** @type {Element | null} */ n) => n?.closest(".workspace-leaf") ?? null;
+        const back = () => {
+            if (!el.isConnected) return stop();
+            const now = doc.activeElement;
+            if (!now || now === el || el.contains(now) || !pane(now) || pane(now) === pane(el)) return;
+            /** @type {HTMLElement} */ (el).focus({ preventScroll: true });
+        };
+        // After the pane's own focus has finished
+        const moved = () => window.setTimeout(back, 0);
+        const yours = (/** @type {Event} */ e) => {
+            const key = /** @type {KeyboardEvent} */ (e);
+            if (e.type === "pointerdown" || key.metaKey || key.ctrlKey || key.altKey) stop();
+        };
+        const stop = () => {
+            doc.removeEventListener("focusin", moved, true);
+            doc.removeEventListener("pointerdown", yours, true);
+            doc.removeEventListener("keydown", yours, true);
+            window.clearTimeout(timer);
+        };
+        doc.addEventListener("focusin", moved, true);
+        doc.addEventListener("pointerdown", yours, true);
+        doc.addEventListener("keydown", yours, true);
+        const timer = window.setTimeout(stop, SyncProjectName.KEEP_FOCUS_MS);
+        back();
     }
 
     // What a rename in place asks for, decided from the vault as it is now: the other one renamed to

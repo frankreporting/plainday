@@ -259,3 +259,68 @@ test("one rename that can't be followed doesn't stop the rest of the queue", asy
     await sync.flush();
     assert.ok(get(`${AREA}/Poster 2026/Poster 2026.md`));
 });
+
+// A page as far as keepFocus reads it: elements in panes (workspace leaves) or outside them, which
+// one has focus, and the listeners; with timers the test runs by hand
+function page(v) {
+    const listeners = new Map();
+    const doc = {
+        activeElement: null,
+        addEventListener: (type, fn) => listeners.set(`${type}`, fn),
+        removeEventListener: (type, fn) => { if (listeners.get(type) === fn) listeners.delete(type); },
+    };
+    doc.body = { ownerDocument: doc };
+    const el = (name, leaf) => ({
+        name, ownerDocument: doc, isConnected: true,
+        closest: (sel) => (sel === ".workspace-leaf" ? leaf : null),
+        contains: (n) => n === el,
+        focus() { doc.activeElement = this; },
+    });
+    const timers = [];
+    v.globals.setTimeout = (fn, ms) => timers.push({ fn, ms });
+    v.globals.clearTimeout = () => {};
+    // Focus moves to `to`, as a pane's own focus() does, and the page tells its listeners
+    const take = (to) => { doc.activeElement = to; listeners.get("focusin")?.({ type: "focusin" }); for (const t of timers.splice(0).filter((t) => t.ms === 0)) t.fn(); };
+    const press = (e) => listeners.get(e.type)?.(e);
+    return { doc, el, take, press, listening: () => listeners.size, timers };
+}
+
+test("after its own rename, focus taken by another pane goes back to the note; a modal keeps it", async () => {
+    const { v, sync } = vault();
+    const { doc, el, take, listening } = page(v);
+    const note = el("editor", "note pane"), navigator = el("navigator", "side pane"), modal = el("modal", null);
+    doc.activeElement = note;
+    sync.keepFocus(note);
+    take(navigator);
+    assert.equal(doc.activeElement, note, "back in the note");
+    take(modal);
+    assert.equal(doc.activeElement, modal, "a modal or menu keeps it");
+    assert.equal(listening(), 3);
+});
+
+test("keeping focus stops at a click or a hotkey, but not at typing", async () => {
+    for (const [e, stops] of [[{ type: "pointerdown" }, true], [{ type: "keydown", key: "p", metaKey: true }, true], [{ type: "keydown", key: "a" }, false]]) {
+        const { v, sync } = vault();
+        const { doc, el, take, press, listening } = page(v);
+        const note = el("editor", "note pane"), explorer = el("explorer", "side pane");
+        doc.activeElement = note;
+        sync.keepFocus(note);
+        press(e);
+        take(explorer);
+        assert.equal(doc.activeElement, stops ? explorer : note, JSON.stringify(e));
+        assert.equal(listening(), stops ? 0 : 3);
+    }
+});
+
+test("keeping focus ends after a second, and does nothing when nothing had focus", async () => {
+    const { v, sync } = vault();
+    const { doc, el, listening, timers } = page(v);
+    const note = el("editor", "note pane");
+    sync.keepFocus(doc.body);
+    sync.keepFocus(null);
+    assert.equal(listening(), 0);
+    sync.keepFocus(note);
+    const end = timers.find((t) => t.ms === 1000);
+    end.fn();
+    assert.equal(listening(), 0);
+});
