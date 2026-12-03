@@ -551,3 +551,46 @@ test("pillAt: a click finds the same link a hover does", () => {
     assert.equal(T.pillAt(text, view), null);
     assert.equal(T.pillAt(null, view), null);
 });
+
+// ---------------------------------------------------------------- measuring (OBS-388)
+// Stand-ins for an editor's runs: each on its own line, its pills with their left and right edges.
+// `styled` says whether Plainday's stylesheet applies, which alone sets --pm-need on a line.
+const runsIn = (runs, { styled = true } = {}) => {
+    const view = { getComputedStyle: (line) => ({ getPropertyValue: (name) => (name === "--pm-need" && styled ? `${line.need}px` : "") }) };
+    const els = runs.map(({ sig, pills, open = false }) => {
+        const line = { need: 42, ownerDocument: { defaultView: view }, querySelector: (sel) => (sel === TrailingLinks.OPEN_LINK && open ? {} : null) };
+        const pill = ([left, right]) => ({ classList: { contains: (c) => c === "pm-trail" }, getBoundingClientRect: () => ({ left, right, width: right - left }) });
+        // The space between two links is an element of the run too, laid out at the far left
+        const space = { classList: { contains: () => false }, getBoundingClientRect: () => ({ left: 0, right: 4, width: 4 }) };
+        return { dataset: { pmSig: sig }, children: [space, ...pills.map(pill)], closest: (sel) => (sel === ".pm-trail-line" ? line : null) };
+    });
+    return { querySelectorAll: () => els };
+};
+
+test("widthsOf: with the stylesheet in place, each new run's pills, edge to edge, with the margin before the first", () => {
+    const dom = runsIn([
+        { sig: "project:Pinecrest Brochure", pills: [[500, 620], [626, 660]] },
+        { sig: "due:🚩 9/30", pills: [[600, 640]] },
+    ]);
+    const got = TrailingLinks.widthsOf(dom, new Map());
+    assert.equal(got.unstyled, false);
+    assert.deepEqual(plain(got.found), [["project:Pinecrest Brochure", 160 + TrailingLinks.PILL_MARGIN_PX], ["due:🚩 9/30", 40 + TrailingLinks.PILL_MARGIN_PX]]);
+});
+
+test("widthsOf: before the stylesheet is in place, nothing is measured, and it says so", () => {
+    // A ⭕ link without the stylesheet shows only the ⭕: the width it lays out at is too narrow to keep
+    const dom = runsIn([{ sig: "project:Pinecrest Brochure", pills: [[600, 618]] }], { styled: false });
+    assert.deepEqual(plain(TrailingLinks.widthsOf(dom, new Map())), { found: [], unstyled: true });
+});
+
+test("widthsOf: runs measured before, a line with a link open for editing, and pills not laid out are left", () => {
+    const known = new Map([["due:🚩 9/30", 44]]);
+    const dom = runsIn([
+        { sig: "due:🚩 9/30", pills: [[600, 640]] },
+        { sig: "project:Kestrel Outfitters", pills: [[500, 640]], open: true },
+        { sig: "note:⋯", pills: [[0, 0]] },
+    ]);
+    assert.deepEqual(plain(TrailingLinks.widthsOf(dom, known)), { found: [], unstyled: false });
+    // Nothing new to measure: the stylesheet isn't asked about, and nothing waits for it
+    assert.deepEqual(plain(TrailingLinks.widthsOf(runsIn([{ sig: "due:🚩 9/30", pills: [[600, 640]] }], { styled: false }), known)), { found: [], unstyled: false });
+});
