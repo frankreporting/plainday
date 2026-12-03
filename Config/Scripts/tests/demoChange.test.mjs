@@ -1,4 +1,4 @@
-// OBS-225's, OBS-229's and OBS-256's QA steps on the demo's own notes, in each test plan's order, on the stand-in vault:
+// OBS-225's, OBS-229's, OBS-256's and others' QA steps on the demo's own notes, in each test plan's order, on the stand-in vault:
 // what each command writes and asks, before anyone opens the app. Run from the vault root:
 //   node --test "Config/Scripts/tests/*.test.mjs"
 import { test } from "node:test";
@@ -793,6 +793,75 @@ for (const lag of [false, true]) {
         assert.ok(lines(day("2026-09-23")).includes(`- [ ] ${TRY} [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes#^${tid}|↗]] ^${tid}`));
         assert.deepEqual(Object.keys(v.notes()).filter((p) => !had.includes(p)).filter((p) => p !== day("2026-09-23")), [], "no note made");
         assert.equal(v.notices.length, quiet, "no notice");
+        assert.deepEqual(v.problems(), []);
+    });
+}
+
+// OBS-357's QA steps: a project change takes along a nested task Schedule sent on its own, from a task note and from
+// a project's To Do
+for (const lag of [false, true]) {
+    test(`OBS-357's QA steps on the demo, in order${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const at = (p, text) => v.lineOf(p, text);
+        const line = (p, text) => v.notes()[p].split("\n").find((l) => l.includes(text));
+        const go = (p, text) => { assert.notEqual(at(p, text), -1, `${p}: ${text}`); v.open(p, at(p, text)); };
+        const lines = (p) => v.notes()[p].split("\n");
+        const toDo = (p) => { const ls = lines(p), from = ls.indexOf("## To Do"); return ls.slice(from + 2, ls.findIndex((l, i) => i > from && /^## /.test(l))).filter(Boolean); };
+        const idOf = (l) => l.match(/\^([a-z0-9]+)$/)[1];
+        const WIRES = "Projects/Freelance/Kestrel Outfitters 2026/Draft homepage wireframes.md";
+        const AWAY = "Projects/Personal/Garden Club Newsletter/Draft homepage wireframes.md";
+        const PHONE = "Check the mobile PDF on a phone", SHOOT = "Shoot day on the 24th", STAFF = "Book two store staff to model the jackets";
+        const D14 = day("2026-09-14"), D15 = day("2026-09-15"), D18 = day("2026-09-18");
+
+        // 1. Setup: a nested task in a task note, sent on its own to 9/18
+        go(WIRES, PHONE);
+        await v.schedule("2026-09-18");
+        const phone = idOf(line(WIRES, PHONE));
+        assert.equal(line(WIRES, PHONE), `\t- [>] ${PHONE} [[2026-09-18#^${phone}|9/18]] ^${phone}`);
+        assert.equal(line(D18, PHONE), `- [ ] ${PHONE} [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes#^${phone}|↗]] ^${phone}`);
+        assert.deepEqual(v.problems(), []);
+
+        // 2. MoveToProject on the task note: its days and the sent nested task's day take the project
+        v.asked.length = 0;
+        v.open(WIRES, 0);
+        await v.moveToProject(GARDEN);
+        assert.deepEqual(plain(v.asked).map((q) => q.title), ["Move task?"]);
+        assert.ok(v.notes()[AWAY] && !v.notes()[WIRES]);
+        for (const p of [D14, D15]) assert.match(line(p, "Draft homepage wireframes"), /\[\[Garden Club Newsletter\|⭕\]\] \[\[Draft homepage wireframes\|⋯\]\] \^w2h5nf$/, p);
+        assert.equal(line(D18, PHONE), `- [ ] ${PHONE} [[Garden Club Newsletter|⭕]] [[Draft homepage wireframes#^${phone}|↗]] ^${phone}`);
+        assert.match(v.notices.at(-1), /3 lines now link ⭕ Garden Club Newsletter/);
+        assert.deepEqual(v.problems(), []);
+
+        // 3. AddProjectLink on its day brings it all back
+        v.asked.length = 0;
+        go(D15, "Draft homepage wireframes");
+        await v.addProjectLink(KESTREL);
+        assert.ok(v.notes()[WIRES] && !v.notes()[AWAY]);
+        assert.equal(line(D18, PHONE), `- [ ] ${PHONE} [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes#^${phone}|↗]] ^${phone}`);
+        assert.deepEqual(v.problems(), []);
+
+        // 4. Setup: a nested task in a project's To Do sent on its own, then its task, both to 9/18
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-18");
+        go(CATALOG, SHOOT);
+        await v.schedule("2026-09-18");
+        const shoot = idOf(line(CATALOG, SHOOT)), staff = idOf(line(CATALOG, STAFF));
+        assert.deepEqual(toDo(CATALOG).slice(2, 4), [`- [>] ${SHOOT} [[2026-09-18#^${shoot}|9/18]] ^${shoot}`, `\t- [>] ${STAFF} [[2026-09-18#^${staff}|9/18]] ^${staff}`]);
+        assert.equal(line(D18, SHOOT), `- [ ] ${SHOOT} [[Kestrel Fall Catalog#^${shoot}|⭕]] ^${shoot}`);
+        assert.equal(line(D18, STAFF), `- [ ] ${STAFF} [[Kestrel Fall Catalog#^${staff}|⭕]] ^${staff}`);
+        assert.deepEqual(v.problems(), []);
+
+        // 5. AddProjectLink on the task's day: its block goes to the new To Do, and both its day lines take the project
+        v.asked.length = 0;
+        go(D18, SHOOT);
+        await v.addProjectLink(KESTREL);
+        assert.deepEqual(plain(v.asked), [], "nothing asks");
+        assert.deepEqual(toDo(KESTREL).slice(-2), [`- [>] ${SHOOT} [[2026-09-18#^${shoot}|9/18]] ^${shoot}`, `\t- [>] ${STAFF} [[2026-09-18#^${staff}|9/18]] ^${staff}`]);
+        assert.equal(line(CATALOG, SHOOT), undefined);
+        assert.equal(line(CATALOG, STAFF), undefined);
+        assert.equal(line(D18, SHOOT), `- [ ] ${SHOOT} [[Kestrel Outfitters 2026|⭕]] ^${shoot}`);
+        assert.equal(line(D18, STAFF), `- [ ] ${STAFF} [[Kestrel Outfitters 2026|⭕]] ^${staff}`);
+        assert.equal(v.notices.at(-1), "2 lines now link ⭕ Kestrel Outfitters 2026. Its line in Kestrel Fall Catalog went to Kestrel Outfitters 2026's To Do");
         assert.deepEqual(v.problems(), []);
     });
 }
