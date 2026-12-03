@@ -231,12 +231,14 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
     const listeners = new Set();
     const changed = (file) => { for (const l of [...listeners]) if (l.name === "changed") l.fn(file); };
     const put = (p, text) => { vault.set(p, text); disk.set(p, text); if (p === editing) lines = text.split("\n"); };
-    // Obsidian's move: a note's links are written again when its name stops being unique, or they named its path
+    // Obsidian's move or rename: a note's links are written again when its name changes or stops being unique, or
+    // they named its path
     const moveNote = (from, to) => {
         if (vault.has(to)) throw new Error("Destination file already exists!");
         const file = fileOf(from), old = from.replace(/\.md$/, "").toLowerCase(), name = file.basename.toLowerCase();
-        const clash = [...vault.keys()].some((k) => k !== from && k.split("/").pop().replace(/\.md$/, "").toLowerCase() === name);
-        const linktext = clash ? to.replace(/\.md$/, "") : file.basename;
+        const renamed = to.split("/").pop().replace(/\.md$/, "");
+        const clash = [...vault.keys()].some((k) => k !== from && k.split("/").pop().replace(/\.md$/, "").toLowerCase() === renamed.toLowerCase());
+        const linktext = clash ? to.replace(/\.md$/, "") : renamed;
         const points = (t) => { const x = t.trim().toLowerCase(); return x === old || (x === name && byName(x) === file); };
         for (const [p, text] of [...vault]) {
             const next = text.replace(/\[\[([^\]|#]+)([^\]]*)\]\]/g, (m, t, rest) => (points(t) ? `[[${linktext}${rest}]]` : m));
@@ -253,6 +255,8 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
         internalPlugins: { plugins: { "daily-notes": { instance: { options: { folder: `${PLANNER}/days`, format: "YYYY-MM-DD" } } } } },
         plugins: {
             plugins: nn ? { "notebook-navigator": { settings: nn } } : {},
+            // Which community plugins are on: none, unless a test adds one
+            enabledPlugins: new Set(),
             getPlugin: () => null,
         },
         workspace: { getActiveViewOfType: () => view, getActiveFile: () => view.file, getLeavesOfType: (t) => (t === "markdown" && view.file ? [{ view }] : []), activeLeaf: { view } },
@@ -354,7 +358,7 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
         DatePrompt: make("datePrompt", "DatePrompt"), JumpToDate: make("jumpToDate", "JumpToDate"), TimeReport: make("timeReport", "TimeReport"),
         AddTaskNote: make("addTaskNote", "AddTaskNote"), Schedule: make("schedule", "Schedule"), TaskIds: make("taskIds", "TaskIds"), DueDate: make("setDueDate", "DueDate"),
         AddProjectLink: make("addProjectLink", "AddProjectLink"), MoveToProject: make("moveToProject", "MoveToProject"),
-        TaskChange: make("taskChange", "TaskChange"), TaskBackfill: make("taskBackfill", "TaskBackfill"), Billing: make("billing", "Billing"), SyncArea: make("syncArea", "SyncArea"),
+        TaskChange: make("taskChange", "TaskChange"), TaskBackfill: make("taskBackfill", "TaskBackfill"), Billing: make("billing", "Billing"), SyncArea: make("syncArea", "SyncArea"), SyncProjectName: make("syncProjectName", "SyncProjectName"),
         PeriodicNotes: make("periodicNotes", "PeriodicNotes"), Plan: make("plan", "Plan"), EventLog: make("eventLog", "EventLog"),
         ProjectNotes: make("projectNotes", "ProjectNotes"), ConvertToProject: make("convertToProject", "ConvertToProject"),
         CheckOff: make("checkOff", "CheckOff"), CalendarSync: make("calendarSync", "CalendarSync"), Invoice: make("invoice", "Invoice"),

@@ -12,12 +12,13 @@ import MoveToProjectMenu from "./moveToProjectMenu.js";
 import NewNoteGuard from "./newNoteGuard.js";
 import RefoldOnOpen from "./refoldOnOpen.js";
 import SyncArea from "./syncArea.js";
+import SyncProjectName from "./syncProjectName.js";
 import TaskMarkers from "./taskMarkers.js";
 import TimeReportOnStartup from "./timeReportOnStartup.js";
 import TrailingLinks from "./trailingLinks.js";
 
 export const CLASSES = {
-    CheckOff, FinishLinkedLogs, FinishPeriodicNotes, InvoicePrint, ListCursor, MoveToProjectMenu, NewNoteGuard, RefoldOnOpen, SyncArea, TaskMarkers, TimeReportOnStartup, TrailingLinks,
+    CheckOff, FinishLinkedLogs, FinishPeriodicNotes, InvoicePrint, ListCursor, MoveToProjectMenu, NewNoteGuard, RefoldOnOpen, SyncArea, SyncProjectName, TaskMarkers, TimeReportOnStartup, TrailingLinks,
 };
 
 // Run once the layout is ready, one after the other, in this order
@@ -28,6 +29,7 @@ export const STARTUP = [
     "FinishPeriodicNotes",
     "FinishLinkedLogs",
     "SyncArea",
+    "SyncProjectName",
     "RefoldOnOpen",
     "MoveToProjectMenu",
     "TrailingLinks",

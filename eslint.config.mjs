@@ -83,6 +83,7 @@ export const TYPED = [
     "plugin/src/startup/newNoteGuard.js",
     "plugin/src/startup/refoldOnOpen.js",
     "plugin/src/startup/syncArea.js",
+    "plugin/src/startup/syncProjectName.js",
     "plugin/src/startup/taskMarkers.js",
     "plugin/src/startup/timeReportOnStartup.js",
     "plugin/src/startup/trailingLinks.js",
