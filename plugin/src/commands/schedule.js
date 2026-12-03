@@ -1238,7 +1238,7 @@ export default class Schedule {
             const before = t.split("\n"), at = Schedule.taskLine(before, id, ">xX-");
             if (at === -1) return t;
             const opened = Schedule.reopenIn(t, id, outgoing, { started });
-            const next = Schedule.nestPlaced({ content: opened, at: 0, count: 0, item: 0 }, pairs).content;
+            const next = Schedule.nestPlaced({ content: opened, at: 0, count: 0, item: 0 }, this.isDailyNote(file) ? pairs : []).content;
             // The line is there and already says what the move would write: it's reopened, so no second line goes in
             if (opened === t) { reopened = { counts: null }; return next; }
             const was = tr.lineProject(note, at, before, index), now = tr.lineProject(note, at, opened.split("\n"), index);
@@ -1689,7 +1689,7 @@ export default class Schedule {
         /** @type {Placed} */
         let out;
         await this.rewrite(file, (content) => {
-            out = Schedule.nestPlaced(Schedule.placeInTopList(content, newLines), pairs);
+            out = Schedule.nestPlaced(Schedule.placeInTopList(content, newLines), this.isDailyNote(file) ? pairs : []);
             return out.content;
         });
         return out;
@@ -1783,9 +1783,9 @@ export default class Schedule {
         return moved ? Schedule.rowsOut(lines, rows) : { lines, map: lines.map((_, i) => i) };
     }
 
-    // `lines` (a day's) where a subtask's open line has come in under `task`'s open line with its task, onto a day that
-    // still holds a [>], done or canceled line of that subtask, at the left edge or under the task (OBS-373): that line
-    // opens again where it is, as [/] when time is logged under it or the incoming line was [/], else [ ], with no
+    // `lines` (a day's) where a subtask's open line has come in, under `task`'s line or at the left edge, onto a day that
+    // still holds a [>], done or canceled line of that subtask, at the left edge or under the task's line there, in any
+    // box (OBS-373): that line opens again where it is, as [/] when time is logged under it or the incoming line was [/], else [ ], with no
     // forward date; what came under the incoming line goes under it, and the incoming line goes. A subtask has one line
     // on a day. nestUnder then takes one at the left edge under its task, unless time keeps it there. { lines, map },
     // as nestUnder gives them.
@@ -1797,16 +1797,15 @@ export default class Schedule {
         let moved = false;
         for (const sub of subs) {
             const raw = rows.map((r) => r.text.replace(/\r$/, ""));
-            const t = Schedule.taskLine(raw, task, " /");
+            const t = Schedule.taskLine(raw, task);
             if (t === -1) break;
             const { end } = Schedule.nest(raw, t);
             const box = (/** @type {number} */ k) => raw[k].match(T.CHECKBOX)?.[1] ?? "";
-            const ours = (/** @type {number} */ k) => !!box(k) && !T.isEvent(raw[k]) && T.idOf(raw[k])?.toLowerCase() === sub;
-            let inc = -1;
-            for (let k = t + 1; k <= end && inc === -1; k++) if (ours(k) && " /".includes(box(k))) inc = k;
+            const ours = (/** @type {number} */ k) => !!box(k) && !T.isEvent(raw[k]) && T.idOf(raw[k])?.toLowerCase() === sub && (T.isTop(raw, k) || (k > t && k <= end));
+            const inc = raw.findIndex((_, k) => ours(k) && " /".includes(box(k)));
             if (inc === -1) continue;
             const incEnd = tr.subtreeEnd(raw, inc);
-            const old = raw.findIndex((_, k) => (k < inc || k > incEnd) && ours(k) && ">xX-".includes(box(k)) && (T.isTop(raw, k) || (k > t && k <= end)));
+            const old = raw.findIndex((_, k) => (k < inc || k > incEnd) && ours(k) && ">xX-".includes(box(k)));
             if (old === -1) continue;
             const mark = box(inc) === "/" || Schedule.nest(raw, old).time ? "/" : " ";
             const ending = rows[old].text.endsWith("\r") ? "\r" : "";
@@ -1925,8 +1924,8 @@ export default class Schedule {
         return null;
     }
 
-    // A task's subtasks (`subs`, subtasksOf's) whose open lines went along with it to `dest` (in `outgoing`, nested)
-    // from `left`, which has none of them now: their sent lines in notes, and their [>] lines on other days naming
+    // A task's subtasks (`subs`, subtasksOf's) whose open lines went along with it to `dest`, a day (in `outgoing`,
+    // nested), from `left`, which has none of them now: their sent lines in notes, and their [>] lines on other days naming
     // `left`, name `dest` (followForward, followDay), as the task's do (OBS-373)
     /**
      * @param {Map<string, TaskLine[]>} subs
@@ -1936,7 +1935,9 @@ export default class Schedule {
      * @returns {Promise<void>}
      */
     async followSubtasks(subs, outgoing, dest, left) {
-        if (!subs.size) return;
+        // Only a day holds a subtask's line under its task (TaskIds.isDayLine)
+        const to = app.vault.getFileByPath(dest.path);
+        if (!subs.size || !to || !this.isDailyNote(to)) return;
         const T = plainday.TaskIds.constructor;
         const went = new Set(outgoing.filter((l) => /^\s+[-*+]\s+\[[ /]\]/.test(l)).map((l) => T.idOf(l)?.toLowerCase()).filter(Boolean));
         for (const [id, lines] of subs) {

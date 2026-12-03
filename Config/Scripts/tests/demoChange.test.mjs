@@ -1176,4 +1176,41 @@ for (const lag of [false, true]) {
         assert.match(lines[1], /^\t- \[ \] Book two store staff to model the jackets \^[a-z0-9]+$/);
         assert.deepEqual(v.problems(), []);
     });
+    test(`OBS-373: a subtask that comes back to a day where its task went on opens its line under the task's [>] line there${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const go = (p, text) => v.open(p, v.lineOf(p, text));
+        const STAFF = "Book two store staff to model the jackets", SHOOT = "Shoot day on the 24th";
+        const D22 = day("2026-09-22");
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-22");
+        go(CATALOG, `] ${SHOOT}`);
+        await v.schedule("2026-09-22");
+        go(D22, STAFF);
+        await v.schedule("2026-09-23");
+        go(D22, `] ${SHOOT}`);
+        await v.schedule("2026-09-24");
+        go(day("2026-09-23"), STAFF);
+        await v.schedule("2026-09-22");
+        const lines = v.notes()[D22].split("\n").filter((l) => /Shoot day|Book two/.test(l));
+        assert.equal(lines.length, 2);
+        assert.match(lines[0], /^- \[>\] Shoot day on the 24th \[\[2026-09-24#/);
+        assert.match(lines[1], /^\t- \[ \] Book two store staff to model the jackets \^[a-z0-9]+$/);
+        assert.deepEqual(v.problems(), []);
+    });
+
+    test(`OBS-373: in a week, a subtask and its task stay apart${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const go = (p, text) => v.open(p, v.lineOf(p, text));
+        const STAFF = "Book two store staff to model the jackets", SHOOT = "Shoot day on the 24th";
+        const W39 = `${PLANNER}/weeks/2026w39.md`;
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-21", "week");
+        go(CATALOG, `] ${SHOOT}`);
+        await v.schedule("2026-09-21", "week");
+        const lines = v.notes()[W39].split("\n").filter((l) => /Shoot day|Book two/.test(l));
+        assert.equal(lines.length, 2);
+        assert.match(lines[0], /^- \[ \] Book two store staff to model the jackets \[\[Kestrel Fall Catalog#\^[a-z0-9]+\|⭕\]\] \^[a-z0-9]+$/);
+        assert.match(lines[1], /^- \[ \] Shoot day on the 24th /);
+        assert.deepEqual(v.problems(), []);
+    });
 }

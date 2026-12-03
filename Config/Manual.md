@@ -583,7 +583,7 @@ The new task note "Homepage build - category pages", in Kestrel Outfitters 2026:
 	- `[>]`, with the forward date: the subtask went on from here.
 	- `[x]` or `[-]`, with no date: it was finished here.
 	- `[ ]` or `[/]`, with no date: it's open here, after an untick or because its task came to this day too (below). *Schedule* on it, on its line in the task's note, or on another of its `[>]` lines sends an open line to the day you pick, as one sent from the task's note, and this line is `[>]` again, naming that day.
-- **Schedule its task while the subtask is open under it,** and the subtask goes along as any open nested task does. Its lines in notes, and its `[>]` lines naming the day it left, name the new day.
+- **Schedule its task while the subtask is open under it,** and the subtask goes along as any open nested task does. To a day, its lines in notes, and its `[>]` lines naming the day it left, name the new day. To a week, a month or a year, where a nested line is never a subtask's, its line in the task's note still names the day it left, which the report lists.
 - **Given another project** (*Add project link* on any of its lines), the subtask leaves its task, on every line: its `[>]` line moves out from under its task, on a day or in a plain note, and on a day gets the ⭕; in a project's, area's or task note or a log it goes to the end of the new project's `## To Do`. Its day line loses its ↗ (see *Add project link*).
 - **From a week, a month or a year,** the line comes out, and what doesn't go with it moves into the task's note under its `[>]` line.
 
@@ -637,6 +637,7 @@ Kestrel Fall Catalog:
 - **A `[>]`, done or canceled line of the subtask already on that day,** under its task or at the left edge, opens again where it is, whichever arrives, rather than a second line beside it.
 - **From a day** it's the same: the subtask sent by way of its task's note, then the task to the same day.
 - **A subtask's line that's finished, or has time logged under it,** stays where it is: time under a nested task doesn't count.
+- **In a week, a month or a year** they stay apart, each at the left edge.
 
 ### Checking off a task
 
