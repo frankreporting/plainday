@@ -128,8 +128,12 @@
 
     /* The links: a float as wide as the room the last word didn't keep. With the room kept it has no
        width, so it always fits on the row it's on, the last one, and its pills hang left from the row's
-       right edge into that room. Without it, it's too wide to share the word's row, so it drops below. */
+       right edge into that room. Without it, it's too wide to share the word's row, so it drops below.
+       Positioned, so it's drawn and clicked in front of the line's text (OBS-330): a float sits behind
+       the text on its row, and once the text ends past the row's middle the room the last word keeps
+       reaches under the first pills and takes their pointer and click. */
     & .pm-trail-run {
+        position: relative;
         float: right;
         width: calc(var(--pm-need) - var(--pm-room));
         display: flex;
@@ -192,7 +196,7 @@
     & .cm-line.pm-trail-line.pm-trail-open {
         & .pm-trail-glue { padding-inline-end: 0; white-space: inherit; }
         & > .cm-foldPlaceholder { margin-inline-start: 0; }
-        & .pm-trail-run { float: none; width: auto; display: inline; min-height: 0; }
+        & .pm-trail-run { float: none; width: auto; display: inline; min-height: 0; position: static; }
         & .pm-trail { font-size: inherit; margin: 0; }
         & .pm-trail::before { content: none; }
         & .pm-project-name { font-size: inherit; }

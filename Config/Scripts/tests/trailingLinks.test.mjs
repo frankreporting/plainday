@@ -129,6 +129,15 @@ test("CSS: a shown task ID comes last in the run, after the links (OBS-185)", ()
     assert.match(CSS, /\.pm-trail-run > \.pm-trail-id \{ order: 5;/);
 });
 
+test("CSS: the links are positioned, so they take the pointer in front of the room the last word keeps (OBS-330)", () => {
+    // A float paints and hit-tests behind its row's text, and the last word's padding reaches under the
+    // first links once the text ends past the row's middle. Positioned, the run comes in front; while a
+    // link is open for editing the run is inline markdown again, as before.
+    assert.match(CSS, /& \.pm-trail-run \{\s*position: relative;\s*float: right;/);
+    assert.match(CSS, /& \.cm-line\.pm-trail-line\.pm-trail-open \{[\s\S]*?& \.pm-trail-run \{[^}]*position: static;[^}]*\}/);
+    assert.doesNotMatch(CSS, /& \.pm-trail-run \{[^}]*z-index/, "no z-index, so it makes no stacking context of its own");
+});
+
 // ---------------------------------------------------------------- blockId
 
 test("blockId: where a task line's ID sits, the space before it included", () => {
