@@ -346,16 +346,40 @@ export default class MoveToProject {
         return { moved: true };
     }
 
-    // The notes that link `note`, other than itself
+    // The notes that link `note`, other than itself: those Obsidian's record of links names (resolvedLinks, what the
+    // backlinks pane reads), and those whose own links name it (`names`, from linkNames). Right after two renames in
+    // a row, the record can file a note's links under a path that's gone, until that note is edited again; a note's
+    // own links, as Obsidian last read them from its text, don't lag that way (OBS-387). Either may give a note that
+    // only shares its name: the caller checks each line's links.
     /**
      * @param {TFile} note
+     * @param {Map<string, string[]>} [names]
      * @returns {TFile[]}
      */
-    linkingNotes(note) {
-        return Object.entries(app.metadataCache.resolvedLinks ?? {})
-            .filter(([path, links]) => path !== note.path && links?.[note.path])
-            .map(([path]) => app.vault.getFileByPath(path))
-            .filter((f) => f?.extension === "md");
+    linkingNotes(note, names = this.linkNames()) {
+        const paths = new Set(Object.entries(app.metadataCache.resolvedLinks ?? {}).filter(([, links]) => links?.[note.path]).map(([path]) => path));
+        for (const path of names.get(note.basename.toLowerCase()) ?? []) paths.add(path);
+        paths.delete(note.path);
+        return [...paths].map((path) => app.vault.getFileByPath(path)).filter((f) => f?.extension === "md");
+    }
+
+    // Each name the notes' links give, lowercased, to the notes whose text links it, in one pass over every note's
+    // links (linkingNotes). A link's name is the last part of its path, without its heading or block and `.md`. A
+    // link in a note's properties never sits on a line, so only those in its text count.
+    /** @returns {Map<string, string[]>} */
+    linkNames() {
+        /** @type {Map<string, string[]>} */
+        const out = new Map();
+        for (const file of app.vault.getMarkdownFiles()) {
+            for (const { link } of app.metadataCache.getFileCache(file)?.links ?? []) {
+                const name = link.split("#")[0].split("/").pop()?.replace(/\.md$/i, "").trim().toLowerCase();
+                if (!name) continue;
+                const list = out.get(name);
+                if (!list) out.set(name, [file.path]);
+                else if (list.at(-1) !== file.path) list.push(file.path);
+            }
+        }
+        return out;
     }
 
     // "2 lines now link ⭕ Pinecrest Library Brochure"

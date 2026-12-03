@@ -1485,3 +1485,35 @@ for (const lag of [false, true]) {
         assert.deepEqual(w.problems(), []);
     });
 }
+
+// Right after two renames in a row, Obsidian's record of which note links which (resolvedLinks, what the backlinks pane
+// reads) can file a note's links under a path that's gone, until that note is edited again (OBS-370's test round).
+// A change still finds every line that links its note, from each note's own links (OBS-387).
+test("Move to project updates a line Obsidian's record of links files under a gone path (OBS-387)", async () => {
+    const v = standIn({ notes: notes(), today: "2026-09-20" });
+    const D17 = day("2026-09-17");
+    const line = () => v.notes()[D17].split("\n").find((l) => l.includes("] Renew car registration"));
+    // The area renamed Home and back, its folder with it
+    const rename = async (from, to) => {
+        await v.app.fileManager.renameFile(v.file(`Projects/${from}/${from}.md`), `Projects/${from}/${to}.md`);
+        await v.app.fileManager.renameFile(v.app.vault.getFolderByPath(`Projects/${from}`), `Projects/${to}`);
+    };
+    await rename("Household", "Home");
+    await rename("Home", "Household");
+    assert.equal(line(), "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]");
+    const live = Object.getOwnPropertyDescriptor(v.app.metadataCache, "resolvedLinks").get;
+    Object.defineProperty(v.app.metadataCache, "resolvedLinks", {
+        get() {
+            const out = live.call(this);
+            out[D17] = Object.fromEntries(Object.entries(out[D17]).map(([p, n]) => [p.replace(/^Projects\/Household\//, "Projects/Home/"), n]));
+            return out;
+        },
+    });
+    assert.ok(!v.app.metadataCache.resolvedLinks[D17][CAR], "the record lags");
+    // The day isn't open, and no command wrote it a moment ago
+    v.open(CAR, 0);
+    await v.moveToProject("Projects/Personal/Personal.md");
+    assert.ok(v.notes()["Projects/Personal/Renew car registration.md"], "the note moved");
+    assert.equal(line(), "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Personal|🗃️]] [[Renew car registration|⋯]]");
+    assert.deepEqual(v.problems(), []);
+});

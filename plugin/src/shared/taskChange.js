@@ -60,6 +60,10 @@ import { app, plainday } from "../host.js";
  *
  * The time the one refusal names, and the invoice that billed it (billed).
  * @typedef {{ entry: Entry, invoice: Invoice }} BilledTime
+ *
+ * What TaskChange keeps between calls: for each change's reading of the notes (its memo), the notes whose own
+ * links name each note (MoveToProject.linkNames), made the first time the change looks for a note's lines.
+ * @typedef {TaskChange & { linkNames?: WeakMap<Map<string, Shown>, Map<string, string[]>> }} Kept
  */
 export default class TaskChange {
     // A project change (rules 8 to 12, OBS-225): the edit you'd make by hand, on every copy a command can
@@ -145,18 +149,22 @@ export default class TaskChange {
     }
 
     // The task and event lines in the system whose ⋯ links `note`, or whose title is wrapped in a link to it:
-    // [{ file, at }], through its backlinks, and every note the cache may be behind on. A nested task's line
-    // counts like one at the left edge: its note is its own (OBS-194). With `self`, a line in `note` itself
-    // that links it counts too (DueDate's search, OBS-229).
+    // [{ file, at }], through its backlinks and the notes whose own links name it (OBS-387), and every note the
+    // cache may be behind on. A nested task's line counts like one at the left edge: its note is its own
+    // (OBS-194). With `self`, a line in `note` itself that links it counts too (DueDate's search, OBS-229).
     /**
+     * @this {Kept}
      * @param {TFile} note
      * @param {Map<string, Shown>} memo
      * @param {{ self?: boolean }} [options]
      * @returns {Promise<LineAt[]>}
      */
     async linking(note, memo, { self = false } = {}) {
-        const tasks = plainday.TaskIds, T = tasks.constructor, tr = plainday.TimeReport, helper = plainday.AddTaskNote;
-        const files = new Map(plainday.MoveToProject.linkingNotes(note).map((f) => [f.path, f]));
+        const tasks = plainday.TaskIds, T = tasks.constructor, tr = plainday.TimeReport, helper = plainday.AddTaskNote, mover = plainday.MoveToProject;
+        // One pass over every note's links for each change, however many notes it looks up
+        const kept = (this.linkNames ??= new WeakMap());
+        if (!kept.has(memo)) kept.set(memo, mover.linkNames());
+        const files = new Map(mover.linkingNotes(note, kept.get(memo)).map((f) => [f.path, f]));
         for (const f of tasks.nowFiles()) files.set(f.path, f);
         if (self) files.set(note.path, note);
         /** @type {LineAt[]} */
