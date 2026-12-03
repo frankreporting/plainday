@@ -840,7 +840,8 @@ for (const lag of [false, true]) {
         assert.equal(line(D18, PHONE), `- [ ] ${PHONE} [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes#^${phone}|↗]] ^${phone}`);
         assert.deepEqual(v.problems(), []);
 
-        // 4. Setup: a nested task in a project's To Do sent on its own, then its task, both to 9/18
+        // 4. Setup: a nested task in a project's To Do sent on its own, then its task, both to 9/18: the subtask goes
+        // under its task there (OBS-373)
         go(CATALOG, STAFF);
         await v.schedule("2026-09-18");
         go(CATALOG, SHOOT);
@@ -848,10 +849,11 @@ for (const lag of [false, true]) {
         const shoot = idOf(line(CATALOG, SHOOT)), staff = idOf(line(CATALOG, STAFF));
         assert.deepEqual(toDo(CATALOG).slice(2, 4), [`- [>] ${SHOOT} [[2026-09-18#^${shoot}|9/18]] ^${shoot}`, `\t- [>] ${STAFF} [[2026-09-18#^${staff}|9/18]] ^${staff}`]);
         assert.equal(line(D18, SHOOT), `- [ ] ${SHOOT} [[Kestrel Fall Catalog#^${shoot}|⭕]] ^${shoot}`);
-        assert.equal(line(D18, STAFF), `- [ ] ${STAFF} [[Kestrel Fall Catalog#^${staff}|⭕]] ^${staff}`);
+        assert.equal(line(D18, STAFF), `\t- [ ] ${STAFF} ^${staff}`);
         assert.deepEqual(v.problems(), []);
 
-        // 5. AddProjectLink on the task's day: its block goes to the new To Do, and both its day lines take the project
+        // 5. AddProjectLink on the task's day: its block goes to the new To Do, its day line takes the project, and the
+        // subtask's line stays under it
         v.asked.length = 0;
         go(D18, SHOOT);
         await v.addProjectLink(KESTREL);
@@ -860,8 +862,8 @@ for (const lag of [false, true]) {
         assert.equal(line(CATALOG, SHOOT), undefined);
         assert.equal(line(CATALOG, STAFF), undefined);
         assert.equal(line(D18, SHOOT), `- [ ] ${SHOOT} [[Kestrel Outfitters 2026|⭕]] ^${shoot}`);
-        assert.equal(line(D18, STAFF), `- [ ] ${STAFF} [[Kestrel Outfitters 2026|⭕]] ^${staff}`);
-        assert.equal(v.notices.at(-1), "2 lines now link ⭕ Kestrel Outfitters 2026. Its line in Kestrel Fall Catalog went to Kestrel Outfitters 2026's To Do");
+        assert.equal(line(D18, STAFF), `\t- [ ] ${STAFF} ^${staff}`);
+        assert.equal(v.notices.at(-1), "Its line in Kestrel Fall Catalog went to Kestrel Outfitters 2026's To Do");
         assert.deepEqual(v.problems(), []);
     });
 }
@@ -937,6 +939,337 @@ for (const lag of [false, true]) {
         assert.equal(line(CATALOG, STAFF), `\t- [>] ${STAFF} [[2026-09-18#^${staff}|9/18]] ^${staff}`, "still nested under its task");
         listed = report();
         for (const p of [W38, CATALOG, GARDEN]) assert.deepEqual(listed(p, TWO), [], p);
+        assert.deepEqual(v.problems(), []);
+    });
+}
+
+// OBS-373's QA steps: a subtask and its task on the same day, in either order, end up as one task there, the subtask
+// nested under it, from a project's To Do and from a day
+for (const lag of [false, true]) {
+    test(`OBS-373's QA steps on the demo, in order${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const at = (p, text) => v.lineOf(p, text);
+        const line = (p, text) => v.notes()[p].split("\n").find((l) => l.includes(text));
+        const go = (p, text) => { assert.notEqual(at(p, text), -1, `${p}: ${text}`); v.open(p, at(p, text)); };
+        const lines = (p) => v.notes()[p].split("\n");
+        const nest = (p, text, n) => lines(p).slice(at(p, text), at(p, text) + n);
+        const idOf = (l) => l.match(/\^([a-z0-9]+)$/)[1];
+        const add = (p, text, after) => {
+            v.open(p, 0);
+            const e = v.app.workspace.activeLeaf.view.editor, last = at(p, after);
+            e.replaceRange(`\n${text}`, { line: last, ch: e.getLine(last).length });
+            v.open(p, at(p, text.trim()));
+        };
+        const SHOOT = "Shoot day on the 24th", STAFF = "Book two store staff to model the jackets", RACK = "Rent a rolling rack";
+        const HOME = "Homepage build: category pages", HERO = "Pick a hero image for each category", BLURBS = "Write the category blurbs";
+        const D17 = day("2026-09-17"), D18 = day("2026-09-18"), D19 = day("2026-09-19");
+
+        // 1. The task lands on its subtask's day: the subtask goes under it there
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-18");
+        const said = v.notices.length;
+        go(CATALOG, SHOOT);
+        await v.schedule("2026-09-18");
+        const shoot = idOf(line(CATALOG, SHOOT)), staff = idOf(line(CATALOG, STAFF));
+        assert.deepEqual(lines(D18).slice(-3), [`- [ ] ${SHOOT} [[Kestrel Fall Catalog#^${shoot}|⭕]] ^${shoot}`, `\t- [ ] ${STAFF} ^${staff}`, ""]);
+        assert.deepEqual(nest(CATALOG, SHOOT, 2), [`- [>] ${SHOOT} [[2026-09-18#^${shoot}|9/18]] ^${shoot}`, `\t- [>] ${STAFF} [[2026-09-18#^${staff}|9/18]] ^${staff}`]);
+        assert.equal(v.notices.length, said, "no notice");
+        assert.deepEqual(v.problems(), []);
+
+        // 3. Moving the task on takes the subtask along, and the To Do's subtask line names the new day too
+        go(D18, SHOOT);
+        await v.schedule("2026-09-19");
+        assert.equal(line(D18, SHOOT), undefined);
+        assert.equal(line(D18, STAFF), undefined);
+        assert.deepEqual(nest(D19, SHOOT, 2), [`- [ ] ${SHOOT} [[Kestrel Fall Catalog#^${shoot}|⭕]] ^${shoot}`, `\t- [ ] ${STAFF} ^${staff}`]);
+        assert.deepEqual(nest(CATALOG, SHOOT, 2), [`- [>] ${SHOOT} [[2026-09-19#^${shoot}|9/19]] ^${shoot}`, `\t- [>] ${STAFF} [[2026-09-19#^${staff}|9/19]] ^${staff}`]);
+        assert.deepEqual(v.problems(), []);
+
+        // 4. A subtask sent to a day its task is on goes under it there, after what's under it
+        add(CATALOG, `\t- [ ] ${RACK}`, STAFF);
+        await v.schedule("2026-09-19");
+        const rack = idOf(line(CATALOG, RACK));
+        assert.deepEqual(nest(D19, SHOOT, 4), [`- [ ] ${SHOOT} [[Kestrel Fall Catalog#^${shoot}|⭕]] ^${shoot}`, `\t- [ ] ${STAFF} ^${staff}`, `\t- [ ] ${RACK} ^${rack}`, ""]);
+        assert.equal(line(CATALOG, RACK), `\t- [>] ${RACK} [[2026-09-19#^${rack}|9/19]] ^${rack}`);
+        assert.deepEqual(v.problems(), []);
+
+        // 5. Ticking the subtask on its day ticks its line in the To Do
+        go(D19, STAFF);
+        await v.box("x");
+        assert.match(line(CATALOG, STAFF), /^\t- \[x\] Book two store staff/);
+        assert.deepEqual(v.problems(), []);
+
+        // 6. From a day: the subtask goes by way of its task's note, then the task lands on the same day
+        go(D17, HERO);
+        await v.schedule("2026-09-19");
+        const NOTE = "Homepage build - category pages";
+        assert.ok(v.notes()[`Projects/Freelance/Kestrel Outfitters 2026/${NOTE}.md`], "Add note makes its task's note, as before");
+        const hero = idOf(line(D19, HERO));
+        // Time logged under it on 9/19 becomes the task's when the task comes (Brian, 12/3)
+        v.open(D19, at(D19, HERO));
+        const ed = v.app.workspace.activeLeaf.view.editor, h = at(D19, HERO);
+        ed.replaceRange("\n\t- 2:00pm - 2:30pm", { line: h, ch: ed.getLine(h).length });
+        go(D17, HOME);
+        await v.schedule("2026-09-19");
+        const home = idOf(line(D17, HOME));
+        assert.deepEqual(nest(D19, HOME, 6), [
+            `- [ ] ${HOME} [[Kestrel Outfitters 2026|⭕]] [[${NOTE}|⋯]] ^${home}`,
+            `\t- [ ] ${BLURBS}`,
+            "\t\t- Imogen sent the tone guide",
+            "\t\t- [ ] Draft the outerwear blurb",
+            "\t- 2:00pm - 2:30pm",
+            `\t- [ ] ${HERO} ^${hero}`,
+        ]);
+        assert.deepEqual(nest(D17, HOME, 2), [
+            `- [>] ${HOME} [[2026-09-19#^${home}|9/19]] [[Kestrel Outfitters 2026|⭕]] [[${NOTE}|⋯]] ^${home}`,
+            `\t- [>] ${HERO} [[2026-09-19#^${hero}|9/19]] ^${hero}`,
+        ]);
+        assert.deepEqual(v.problems(), []);
+
+        // 7. The subtask on its own to 9/18, as before; then the task's line moves there too, and they meet again
+        go(D19, HERO);
+        await v.schedule("2026-09-18");
+        assert.equal(line(D19, HERO), `\t- [>] ${HERO} [[2026-09-18#^${hero}|9/18]] ^${hero}`);
+        assert.equal(line(D18, HERO), `- [ ] ${HERO} [[Kestrel Outfitters 2026|⭕]] [[${NOTE}#^${hero}|↗]] ^${hero}`);
+        go(D17, HOME);
+        await v.schedule("2026-09-18");
+        // Started: the time 9/19 took over from the hero line stays there, under its [>] line
+        assert.deepEqual(nest(D18, HOME, 5), [
+            `- [/] ${HOME} [[Kestrel Outfitters 2026|⭕]] [[${NOTE}|⋯]] ^${home}`,
+            `\t- [ ] ${BLURBS}`,
+            "\t\t- Imogen sent the tone guide",
+            "\t\t- [ ] Draft the outerwear blurb",
+            `\t- [ ] ${HERO} ^${hero}`,
+        ]);
+        assert.deepEqual(nest(D19, HOME, 3), [
+            `- [>] ${HOME} [[2026-09-18#^${home}|9/18]] [[Kestrel Outfitters 2026|⭕]] [[${NOTE}|⋯]] ^${home}`,
+            "\t- 2:00pm - 2:30pm",
+            `\t- [>] ${HERO} [[2026-09-18#^${hero}|9/18]] ^${hero}`,
+        ]);
+        assert.ok(!/^\t/.test(lines(D19)[at(D19, HOME) + 3] ?? ""), "and nothing else under it");
+        assert.deepEqual(v.problems(), []);
+
+        // The reports list nothing about any of them
+        const { readVault, planReports, loadTimeReport, frontmatter, ROOT } = await import("./demo/renderReports.mjs");
+        const vault = readVault(ROOT);
+        for (const [p, text] of Object.entries(v.notes())) vault.notes.set(p, { text, fm: frontmatter(text) });
+        const listed = [...planReports(loadTimeReport(), vault).blocks.values()].flatMap((b) => b.split("\n")).filter((l) => l.startsWith("> - "));
+        assert.deepEqual(listed.filter((l) => [SHOOT, STAFF, RACK, HOME, HERO, BLURBS].some((t) => l.includes(t))), []);
+    });
+
+    // Beyond the test plan: a subtask's line that's finished, or has time under it, stays where it is
+    test(`OBS-373: a subtask line with time under it goes under its task, its entries moved up to the task; a finished one, or one whose time would bill otherwise, stays${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const at = (p, text) => v.lineOf(p, text);
+        const line = (p, text) => v.notes()[p].split("\n").find((l) => l.includes(text));
+        const go = (p, text) => { assert.notEqual(at(p, text), -1, `${p}: ${text}`); v.open(p, at(p, text)); };
+        const idOf = (l) => l.match(/\^([a-z0-9]+)$/)[1];
+        const SHOOT = "Shoot day on the 24th", STAFF = "Book two store staff to model the jackets";
+        const D18 = day("2026-09-18");
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-18");
+        const staff = idOf(line(D18, STAFF));
+        // Time logged under it on 9/18, with a note: the entries become the task's, so they still count (Brian, 12/3)
+        v.open(D18, at(D18, STAFF));
+        const e = v.app.workspace.activeLeaf.view.editor, n = at(D18, STAFF);
+        e.replaceRange("\n\t- 2:00pm - 2:30pm\n\t- Ask about sizes\n\t- 3:00pm - 3:15pm: 🆓 quick check", { line: n, ch: e.getLine(n).length });
+        go(CATALOG, SHOOT);
+        await v.schedule("2026-09-18");
+        const shoot = idOf(line(D18, SHOOT));
+        const d18 = v.notes()[D18].split("\n");
+        assert.deepEqual(d18.slice(at(D18, SHOOT), at(D18, SHOOT) + 5), [
+            `- [ ] ${SHOOT} [[Kestrel Fall Catalog#^${shoot}|⭕]] ^${shoot}`,
+            "\t- 2:00pm - 2:30pm",
+            "\t- 3:00pm - 3:15pm: 🆓 quick check",
+            `\t- [ ] ${STAFF} ^${staff}`,
+            "\t\t- Ask about sizes",
+        ]);
+        assert.equal(d18.filter((l) => l.includes(STAFF)).length, 1);
+        assert.deepEqual(v.problems(), []);
+        assert.deepEqual(v.check(), []);
+
+        // 🆓 on its line and not the task's: under the task its time would bill, so it stays
+        const f = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const fline = (p, text) => f.notes()[p].split("\n").find((l) => l.includes(text));
+        f.open(CATALOG, f.lineOf(CATALOG, STAFF));
+        await f.schedule("2026-09-18");
+        f.open(D18, f.lineOf(D18, STAFF));
+        const fe = f.app.workspace.activeLeaf.view.editor, fn = f.lineOf(D18, STAFF);
+        fe.replaceRange(" 🆓", { line: fn, ch: fe.getLine(fn).indexOf(" [[") });
+        fe.replaceRange("\n\t- 2:00pm - 2:30pm", { line: fn, ch: fe.getLine(fn).length });
+        const free = fline(D18, STAFF);
+        assert.match(free, /^- \[ \] Book two store staff to model the jackets 🆓 \[\[/);
+        f.open(CATALOG, f.lineOf(CATALOG, SHOOT));
+        await f.schedule("2026-09-18");
+        assert.equal(fline(D18, STAFF), free);
+        assert.equal(f.notes()[D18].split("\n")[f.lineOf(D18, STAFF) + 1], "\t- 2:00pm - 2:30pm");
+        assert.deepEqual(f.problems(), []);
+
+        // Done on 9/18 before its task came: it stays too
+        const w = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const wline = (p, text) => w.notes()[p].split("\n").find((l) => l.includes(text));
+        w.open(CATALOG, w.lineOf(CATALOG, STAFF));
+        await w.schedule("2026-09-18");
+        w.open(D18, w.lineOf(D18, STAFF));
+        await w.click();
+        const done = wline(D18, STAFF);
+        assert.match(done, /^- \[x\] /);
+        w.open(CATALOG, w.lineOf(CATALOG, SHOOT));
+        await w.schedule("2026-09-18");
+        assert.equal(wline(D18, STAFF), done);
+        assert.deepEqual(w.problems(), []);
+    });
+
+    test(`OBS-373: a subtask moved back onto a day where its [>] line sits under its open task opens that line, not a second one${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const at = (p, text) => v.lineOf(p, text);
+        const line = (p, text) => v.notes()[p].split("\n").find((l) => l.includes(text));
+        const go = (p, text) => { assert.notEqual(at(p, text), -1, `${p}: ${text}`); v.open(p, at(p, text)); };
+        const nest = (p, text, n) => v.notes()[p].split("\n").slice(at(p, text), at(p, text) + n);
+        const idOf = (l) => l.match(/\^([a-z0-9]+)$/)[1];
+        const SHOOT = "Shoot day on the 24th", STAFF = "Book two store staff to model the jackets";
+        const D18 = day("2026-09-18"), D19 = day("2026-09-19");
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-18");
+        go(CATALOG, SHOOT);
+        await v.schedule("2026-09-18");
+        const shoot = idOf(line(CATALOG, SHOOT)), staff = idOf(line(CATALOG, STAFF));
+        // On to 9/19 on its own: its line under its task on 9/18 is [>] (OBS-364)
+        go(D18, STAFF);
+        await v.schedule("2026-09-19");
+        assert.equal(line(D18, STAFF), `\t- [>] ${STAFF} [[2026-09-19#^${staff}|9/19]] ^${staff}`);
+        assert.equal(line(D19, STAFF), `- [ ] ${STAFF} [[Kestrel Fall Catalog#^${staff}|⭕]] ^${staff}`);
+        // And back to 9/18
+        go(D19, STAFF);
+        await v.schedule("2026-09-18");
+        assert.equal(line(D19, STAFF), undefined);
+        assert.deepEqual(nest(D18, SHOOT, 3), [`- [ ] ${SHOOT} [[Kestrel Fall Catalog#^${shoot}|⭕]] ^${shoot}`, `\t- [ ] ${STAFF} ^${staff}`, ""]);
+        assert.equal(line(CATALOG, STAFF), `\t- [>] ${STAFF} [[2026-09-18#^${staff}|9/18]] ^${staff}`);
+        assert.deepEqual(v.problems(), []);
+    });
+    test(`OBS-373: a task that brings its subtask back onto a day with the subtask's [>] line opens that line, not a second one${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const at = (p, text) => v.lineOf(p, text);
+        const go = (p, text) => { assert.notEqual(at(p, text), -1, `${p}: ${text}`); v.open(p, at(p, text)); };
+        const pick = (p, re) => v.notes()[p].split("\n").filter((l) => re.test(l));
+        const D17 = day("2026-09-17"), D19 = day("2026-09-19");
+        const HOME = "Homepage build: category pages", HERO = "Pick a hero image for each category";
+        go(D17, HERO);
+        await v.schedule("2026-09-19");
+        go(D17, `] ${HOME}`);
+        await v.schedule("2026-09-19");
+        go(D19, `] ${HOME}`);
+        await v.schedule("2026-09-17");
+        const hero = pick(D17, new RegExp(HERO));
+        assert.equal(hero.length, 1);
+        assert.match(hero[0], /^\t- \[ \] Pick a hero image for each category \^[a-z0-9]+$/);
+        assert.deepEqual(pick(D19, new RegExp(`${HOME}|${HERO}`)), []);
+        assert.match(pick("Projects/Freelance/Kestrel Outfitters 2026/Homepage build - category pages.md", new RegExp(HERO))[0], /\[\[2026-09-17#\^[a-z0-9]+\|9\/17\]\]/);
+        assert.deepEqual(v.problems(), []);
+
+        // With time under the subtask's [>] line at the left edge, that line opens, and goes under its task with its time
+        // moved up to the task
+        const w = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const STAFF = "Book two store staff to model the jackets", SHOOT = "Shoot day on the 24th";
+        const D18 = day("2026-09-18");
+        const wgo = (p, text) => w.open(p, w.lineOf(p, text));
+        wgo(CATALOG, STAFF);
+        await w.schedule("2026-09-18");
+        const n = w.lineOf(D18, `] ${STAFF}`), ed = w.app.workspace.activeLeaf.view.editor;
+        wgo(D18, `] ${STAFF}`);
+        ed.replaceRange("\n\t- 2:00pm - 2:30pm", { line: n, ch: ed.getLine(n).length });
+        wgo(D18, `] ${STAFF}`);
+        await w.schedule("2026-09-19");
+        wgo(CATALOG, `] ${SHOOT}`);
+        await w.schedule("2026-09-19");
+        wgo(day("2026-09-19"), `] ${SHOOT}`);
+        await w.schedule("2026-09-18");
+        const lines = w.notes()[D18].split("\n").filter((l) => /Shoot day|Book two|2:00pm - 2:30pm/.test(l));
+        assert.equal(lines.length, 3);
+        assert.match(lines[0], /^- \[ \] Shoot day on the 24th /);
+        assert.deepEqual(lines.slice(1, 2), ["\t- 2:00pm - 2:30pm"]);
+        assert.match(lines[2], /^\t- \[\/\] Book two store staff to model the jackets \^[a-z0-9]+$/);
+        assert.deepEqual(w.problems(), []);
+    });
+
+    test(`OBS-373: a task moved from its open line on a day takes its subtask sent from its note under it on the day it goes to${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const go = (p, text) => v.open(p, v.lineOf(p, text));
+        const STAFF = "Book two store staff to model the jackets", SHOOT = "Shoot day on the 24th";
+        const D18 = day("2026-09-18"), D19 = day("2026-09-19");
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-18");
+        go(CATALOG, `] ${SHOOT}`);
+        await v.schedule("2026-09-19");
+        go(D19, `] ${SHOOT}`);
+        await v.schedule("2026-09-18");
+        const lines = v.notes()[D18].split("\n").filter((l) => /Shoot day|Book two/.test(l));
+        assert.equal(lines.length, 2);
+        assert.match(lines[0], /^- \[ \] Shoot day on the 24th \[\[Kestrel Fall Catalog#\^[a-z0-9]+\|⭕\]\] \^[a-z0-9]+$/);
+        assert.match(lines[1], /^\t- \[ \] Book two store staff to model the jackets \^[a-z0-9]+$/);
+        assert.deepEqual(v.problems(), []);
+    });
+    test(`OBS-373: a subtask that comes back to a day where its task went on opens its line under the task's [>] line there${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const go = (p, text) => v.open(p, v.lineOf(p, text));
+        const STAFF = "Book two store staff to model the jackets", SHOOT = "Shoot day on the 24th";
+        const D22 = day("2026-09-22");
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-22");
+        go(CATALOG, `] ${SHOOT}`);
+        await v.schedule("2026-09-22");
+        go(D22, STAFF);
+        await v.schedule("2026-09-23");
+        go(D22, `] ${SHOOT}`);
+        await v.schedule("2026-09-24");
+        go(day("2026-09-23"), STAFF);
+        await v.schedule("2026-09-22");
+        const lines = v.notes()[D22].split("\n").filter((l) => /Shoot day|Book two/.test(l));
+        assert.equal(lines.length, 2);
+        assert.match(lines[0], /^- \[>\] Shoot day on the 24th \[\[2026-09-24#/);
+        assert.match(lines[1], /^\t- \[ \] Book two store staff to model the jackets \^[a-z0-9]+$/);
+        assert.deepEqual(v.problems(), []);
+    });
+
+    test(`OBS-373: time under a subtask's second line at the left edge still counts when its task comes back to that day${lag ? " (the cache a command behind)" : ""}`, async () => {
+        // A task typed on a day, with no ID; its step sent away and back leaves the step twice there, as before OBS-373
+        const D21 = day("2026-09-21"), D23 = day("2026-09-23"), STEP = "Ask the printer for a quote", TASK = "Plan the zine";
+        const v = standIn({ notes: { ...notes(), [D21]: `- [ ] ${TASK} [[Block Party Poster|⭕]]\n\t- [ ] ${STEP}\n` }, today: "2026-09-20", lag });
+        const go = (p, text) => v.open(p, v.lineOf(p, text));
+        const counted = () => JSON.parse(JSON.stringify(v.plainday.TimeReport.parseNote(v.notes()[D21], "2026-09-21").entries.map((e) => !e.subTask)));
+        go(D21, STEP);
+        await v.schedule("2026-09-22");
+        go(day("2026-09-22"), STEP);
+        await v.schedule("2026-09-21");
+        const n = v.lineOf(D21, `- [ ] ${STEP}`);
+        v.open(D21, n);
+        const e = v.app.workspace.activeLeaf.view.editor;
+        e.replaceRange("\n\t- 2:00pm - 2:30pm", { line: n, ch: e.getLine(n).length });
+        assert.deepEqual(counted(), [true]);
+        go(D21, TASK);
+        await v.schedule("2026-09-23");
+        go(D23, TASK);
+        await v.schedule("2026-09-21");
+        assert.deepEqual(counted(), [true], "the entry still counts");
+        const lines = v.notes()[D21].split("\n").filter((l) => l.includes(STEP));
+        assert.equal(lines.length, 1);
+        assert.match(lines[0], /^\t- \[ \] Ask the printer for a quote \^[a-z0-9]+$/);
+        assert.deepEqual(v.problems(), []);
+    });
+
+    test(`OBS-373: in a week, a subtask and its task stay apart${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const go = (p, text) => v.open(p, v.lineOf(p, text));
+        const STAFF = "Book two store staff to model the jackets", SHOOT = "Shoot day on the 24th";
+        const W39 = `${PLANNER}/weeks/2026w39.md`;
+        go(CATALOG, STAFF);
+        await v.schedule("2026-09-21", "week");
+        go(CATALOG, `] ${SHOOT}`);
+        await v.schedule("2026-09-21", "week");
+        const lines = v.notes()[W39].split("\n").filter((l) => /Shoot day|Book two/.test(l));
+        assert.equal(lines.length, 2);
+        assert.match(lines[0], /^- \[ \] Book two store staff to model the jackets \[\[Kestrel Fall Catalog#\^[a-z0-9]+\|⭕\]\] \^[a-z0-9]+$/);
+        assert.match(lines[1], /^- \[ \] Shoot day on the 24th /);
         assert.deepEqual(v.problems(), []);
     });
 }

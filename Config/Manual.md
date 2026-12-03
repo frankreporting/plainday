@@ -583,8 +583,8 @@ The new task note "Homepage build - category pages", in Kestrel Outfitters 2026:
 - **That line is the subtask's line on that day, whatever its box.** It ends in the subtask's ID, and never leaves its task:
 	- `[>]`, with the forward date: the subtask went on from here.
 	- `[x]` or `[-]`, with no date: it was finished here.
-	- `[ ]` or `[/]`, with no date: it's open here again, after an untick. *Schedule* on it, on its line in the task's note, or on another of its `[>]` lines sends an open line to the day you pick, as one sent from the task's note, and this line is `[>]` again, naming that day.
-- **Schedule its task while the subtask is open under it,** and the subtask goes along as any open nested task does. Its line in the task's note then names the old day, which the report lists: schedule the subtask first.
+	- `[ ]` or `[/]`, with no date: it's open here, after an untick or because its task came to this day too (below). *Schedule* on it, on its line in the task's note, or on another of its `[>]` lines sends an open line to the day you pick, as one sent from the task's note, and this line is `[>]` again, naming that day.
+- **Schedule its task while the subtask is open under it,** and the subtask goes along as any open nested task does. To a day, its lines in notes, and its `[>]` lines naming the day it left, name the new day. To a week, a month or a year, where a nested line is never a subtask's, its line in the task's note still names the day it left, which the report lists.
 - **Given another project** (*Add project link* on any of its lines), the subtask leaves its task, on every line: its `[>]` line moves out from under its task, on a day or in a plain note, and on a day gets the ⭕; in a project's, area's or task note or a log it goes to the end of the new project's `## To Do`. Its day line loses its ↗ (see *Add project link*).
 - **From a week, a month or a year,** the line comes out, and what doesn't go with it moves into the task's note under its `[>]` line.
 
@@ -620,6 +620,26 @@ The new task note "Write the category blurbs", in Kestrel Outfitters 2026:
 
 - **Scheduling a task above it afterwards** forwards the nested task in between, like its task. *Schedule* on *Homepage build: category pages* then leaves *Write the category blurbs* on 9/17 as `[>]`, with its bullet and the `[>]` line still under it, and an open copy of it, with its ⋯, goes on under the task. In a note, a nested task with a sent line under it is forwarded the same way when its task is sent.
 - **Under an event nested under a task** (which the rules don't allow), Schedule still moves the whole task.
+
+**A task and its subtask on the same day** are one task there, whichever went first: the subtask's line goes under its task, after what's under it. In *Kestrel Fall Catalog*'s `## To Do`, *Schedule* on *Book two store staff to model the jackets* to 9/18, then on *Shoot day on the 24th* to 9/18:
+
+```
+9/18:
+- [ ] Shoot day on the 24th [[Kestrel Fall Catalog#^s7d4y1|⭕]] ^s7d4y1
+	- [ ] Book two store staff to model the jackets ^b2s7ff
+
+Kestrel Fall Catalog:
+- [>] Shoot day on the 24th [[2026-09-18#^s7d4y1|9/18]] ^s7d4y1
+	- [>] Book two store staff to model the jackets [[2026-09-18#^b2s7ff|9/18]] ^b2s7ff
+```
+
+- **Its line loses its ⭕ and ↗,** which its task's line has, and keeps its ID, 🚩 and ⋯: it's the subtask's line on that day (above).
+- **The other way round,** a subtask sent to a day its task is open on goes under it there.
+- **A `[>]`, done or canceled line of the subtask already on that day,** under its task or at the left edge, opens again where it is, whichever arrives, rather than a second line beside it.
+- **From a day** it's the same: the subtask sent by way of its task's note, then the task to the same day.
+- **Time logged under the subtask's line** becomes its task's: the entries move up under the task's line, since time under a nested task doesn't count. A line whose time would then bill otherwise (another ⭕ or 🗃️ than the task's, or 🆓 on one of the two lines only) stays where it is.
+- **A finished subtask line** stays where it is.
+- **In a week, a month or a year** they stay apart, each at the left edge.
 
 ### Checking off a task
 
@@ -786,7 +806,7 @@ Obsidian saves folds separately on each device, and forgets a note's folds when 
 
 - Read this section before editing any daily, weekly, monthly or yearly note, and write lines exactly as the scripts would: the tab after an event's time, the symbol aliases, link aliases in the date format (*Settings → Dates*; `M/D/YY` in the demo).
 - A line that links a note ends `[[Project|⭕]] [[Note|⋯]]` (or `[[Area|🗃️]]`), with the ⭕ for the project the note is filed in and any `🚩 M/D` before both: keep the note link last and its project next to it. A line *Schedule* sent from a note also ends `[[Source#^id|↗]]`, after the ⋯: the task's line in that note, by its ID. A subtask's line names the project its task note or log is filed in. Never write 🗒️ or 🔗: nothing reads them. Only the links at the end say where time counts; a link in the text doesn't.
-- Put no ⭕, 🗃️, ↗, task ID or time on a nested task. Those go on the line at the top of the nest. A nested task can have its own 🚩, and a ⋯ to a note of its own filed in its task's project. The one nested line that carries marks is the `[>]` line *Schedule* leaves for a nested task it sent (*Schedule a nested task*): leave its forward date and ID as they are. Finished there, it's `[x]` or `[-]` with its ID and no date; unticked, `[ ]` with its ID. Either way it stays its subtask's line on that day: leave its ID, and to reopen or finish it, change its box and its line in the task's note together (`[>]` naming that day while it's open, the same box once it's finished). No ⭕ or 🗃️ on any line outside a daily, weekly, monthly or yearly note. A ↗ decides nothing: it only says where a line was sent from.
+- Put no ⭕, 🗃️, ↗, task ID or time on a nested task. Those go on the line at the top of the nest. A nested task can have its own 🚩, and a ⋯ to a note of its own filed in its task's project. The one nested line that carries marks is the `[>]` line *Schedule* leaves for a nested task it sent (*Schedule a nested task*): leave its forward date and ID as they are. Finished there, it's `[x]` or `[-]` with its ID and no date; unticked, or put under its task when both came to that day, `[ ]` with its ID. Either way it stays its subtask's line on that day: leave its ID, and to reopen or finish it, change its box and its line in the task's note together (`[>]` naming that day while it's open, the same box once it's finished). No ⭕ or 🗃️ on any line outside a daily, weekly, monthly or yearly note. A ↗ decides nothing: it only says where a line was sent from.
 - Keep events at the top: `All day` events first, then timed events in time order. Add tasks after the last item of the top list, the checklist the note opens with. In a note with none, start one right under the properties, then a blank line, as Schedule does.
 - Don't check off, forward, move or restyle a `[<]` event, or change its time or title: the calendar sync writes those back. Events are moved in the calendar app, not in Obsidian. The calendar sync is the one exception: it writes each event line's box, time, title and end time from the calendar, moves and forwards event lines, and marks canceled ones `[-]`, as *Calendar sync* describes. Put a note about an event under its line.
 - Leave an event line's ID (` ^e-q7m2xk`, last on the line) as it is: it's how the sync finds the line. Don't copy an event line with its ID to another note, and don't give an event line an ID by hand. Write about an event after its title, never inside it.

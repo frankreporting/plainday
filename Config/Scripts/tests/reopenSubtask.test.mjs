@@ -269,7 +269,7 @@ scenario("in reading view, a click on the finished nested box opens it where it 
     assert.deepEqual(v.check(), []);
 });
 
-scenario("its task scheduled on while the subtask is open under it takes the subtask along, as any open nested task", async ({ lag }) => {
+scenario("its task scheduled on while the subtask is open under it takes the subtask along, as any open nested task, and its note's line names the new day (OBS-373)", async ({ lag }) => {
     const { v, id } = await finished({ lag });
     v.open(D17, 1);
     await v.click();
@@ -277,8 +277,8 @@ scenario("its task scheduled on while the subtask is open under it takes the sub
     await v.schedule("2026-09-18");
     assert.equal(v.notes()[D17].trim(), "", "nothing keeps its task on 9/17");
     assert.ok(v.notes()[day("2026-09-18")].includes(`\t- [ ] ${HERO} ^${id}`));
-    // The gap the plan leaves: its note's line names the old day, and the checks list it
-    assert.deepEqual(v.check().map((x) => x.rule), ["forward"]);
+    assert.ok(v.notes()[HOMEPAGE].includes(`- [>] ${HERO} [[2026-09-18#^${id}|9/18]] ^${id}`), v.notes()[HOMEPAGE]);
+    assert.deepEqual(v.check(), []);
 });
 
 scenario("a project change on a subtask open under its task moves it out as a task of its own, as it moves a [>] one", async ({ lag }) => {
