@@ -979,7 +979,7 @@ After *Schedule*, *Due date* or a tick, one ⌘Z in the note you ran it from, or
 - **Lines you changed since stay.** Only the command's own lines go back, so what you typed elsewhere in a note keeps. A note where you changed the command's lines is left as it is, and a notice names it: "Undo left Write brochure copy as it is: changed after Schedule". ⇧⌘Z leaves that note alone too.
 - **A note it made** (a new day, week or task note) goes to the trash, and a folder it made goes once it's empty; ⇧⌘Z makes them again, as the command left them. A note you've changed since stays.
 - **In any note it wrote:** with *Write brochure copy* open beside 9/17, ⌘Z there takes it all back too. After a ⌘Z in one note, ⌘Z in another writes it all again, as ⇧⌘Z does, so the notes never disagree.
-- **What it survives:** switching tabs, closing and reopening a note, and reloading Plainday. After Obsidian restarts, ⌘Z takes back only the note you're in. With a note open in two panes, ⌘Z in the pane the command didn't write through takes back only that note.
+- **What it survives:** switching tabs, closing and reopening a note, and reloading Plainday. After Obsidian restarts, ⌘Z takes back only the note you're in.
 
 ### Schedule (`⌘S`)
 

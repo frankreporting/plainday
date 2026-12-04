@@ -751,12 +751,9 @@ export default class Undo {
         // notes' histories
         k.step ??= /** @type {StateEffectType<StepRef>} */ (StateEffect.define());
         const step = k.step;
-        // Records kept by a Plainday from before OBS-393, whose steps were all in the note the command ran from
-        for (const rec of k.records) {
-            rec.flips ??= ["closed"];
-            rec.owed ||= null;
-            for (const s of rec.steps.values()) { s.path ??= rec.home; s.flip ??= 0; }
-        }
+        // Records kept by a Plainday from before OBS-393 never kept the text of the note the command ran from: let go,
+        // so ⌘Z takes back only the note you're on, as after a restart
+        k.records = k.records.filter((r) => Array.isArray(r.flips));
         // One registered slot per load of Plainday; a rerun swaps what's in it
         const slot = k.slot && ws.editorExtensions?.includes?.(k.slot) ? k.slot : null;
         k.slot = slot ?? [];

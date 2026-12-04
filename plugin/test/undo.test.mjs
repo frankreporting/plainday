@@ -532,12 +532,17 @@ test("the note open in two panes: the second pane's copy of each step, tagged se
     const s = setUp();
     await s.U.invoke();
     const cm = s.open(HOME), second = s.open(HOME, { pane: true });
-    // Each edit in the first pane reaches the second as "set", as Obsidian sends it
+    // Each edit in the first pane reaches the second as "set", as Obsidian sends it: the span that differs
     const dispatch = cm.dispatch;
     cm.dispatch = (spec) => {
-        const was = cm.state.doc;
+        const was = cm.state.doc.toString();
         dispatch(spec);
-        if (cm.state.doc !== was) second.dispatch({ changes: { from: 0, to: second.state.doc.length, insert: cm.state.doc.toString() }, userEvent: "set" });
+        const now = cm.state.doc.toString();
+        if (now === was) return;
+        let s = 0, e = 0;
+        while (s < was.length && s < now.length && was[s] === now[s]) s++;
+        while (e < was.length - s && e < now.length - s && was[was.length - 1 - e] === now[now.length - 1 - e]) e++;
+        second.dispatch({ changes: { from: s, to: was.length - e, insert: now.slice(s, now.length - e) }, userEvent: "set" });
     };
     const before = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
     await schedule(s, cm);
