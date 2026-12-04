@@ -29,7 +29,7 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 // uses, as you'd choose it (OBS-336), and "" for none chosen
 function vault({ daily = { format: "YYYY-MM-DD", folder: "Reference/Planner/days" }, navigator = null, periodic = navigator?.calendarIntegrationMode === "notebook-navigator" ? "notebook-navigator" : "daily-notes" } = {}) {
     const app = {
-        internalPlugins: { plugins: { "daily-notes": { instance: { options: daily } } } },
+        internalPlugins: { plugins: { "daily-notes": { enabled: true, instance: { options: daily } } } },
         plugins: { plugins: navigator ? { "notebook-navigator": { settings: navigator } } : {} },
     };
     const plainday = {};
@@ -98,7 +98,7 @@ test("which format is checked with Notebook Navigator: its patterns as typed, fo
     assert.deepEqual(plain(settings.periodicFormat("day")), { format: "[days]/YYYY/MM-DD", navigator: true });
     assert.deepEqual(plain(settings.navigatorNote("day")), { folder: "Planner/days", dateFolders: "YYYY", format: "MM-DD", template: "" }, "read as one path (OBS-310)");
     assert.deepEqual(plain(settings.periodicFormat("week")), { format: "[weeks]/gggg[w]ww", navigator: true });
-    assert.equal(settings.periodicFormat("month"), null, "no pattern: Plainday's own name, which works");
+    assert.equal(settings.periodicFormat("month"), null, "no pattern: no names to check, and periodicGaps names it instead (OBS-339)");
     // Navigator installed but not making the notes: the Daily notes plugin's, as Schedule reads them
     const plugin = vault({ navigator: { ...NAVIGATOR(), calendarIntegrationMode: "daily-notes" }, periodic: "notebook-navigator" });
     assert.deepEqual(plain(plugin.periodicFormat("day")), { format: "YYYY-MM-DD", navigator: false });
@@ -130,7 +130,7 @@ test("folders by date and no periodic notes folder are followed: Navigator's own
     assert.deepEqual(plain(defaults.navigatorNote("week")), { folder: "", dateFolders: "gggg", format: "[W]ww", template: "" });
     assert.deepEqual(plain(defaults.navigatorNote("month")), { folder: "", dateFolders: "YYYY", format: "YYYYMM", template: "" });
     assert.deepEqual(plain(defaults.navigatorNote("year")), { folder: "", dateFolders: "", format: "YYYY", template: "" });
-    assert.equal(vault({ navigator: NAVIGATOR({ calendarCustomWeekPattern: "" }) }).navigatorNote("week"), null, "no pattern: Plainday's own");
+    assert.equal(vault({ navigator: NAVIGATOR({ calendarCustomWeekPattern: "" }) }).navigatorNote("week"), null, "no pattern: Navigator keeps no weekly notes (OBS-339)");
 });
 
 test("the red line: what Plainday needs when the names don't give the whole date, and nothing for folders by date (OBS-310)", () => {
@@ -178,4 +178,44 @@ test("days are checked in moment's language, weeks, months and years in the week
     const weeks = (calendarLocale) => vault({ navigator: NAVIGATOR({ calendarCustomWeekPattern: "[weeks]/[Week of] D MMMM YYYY", calendarLocale }) });
     assert.equal(weeks("en").periodicWarning("week"), "");
     assert.match(weeks("uk").periodicWarning("week"), /so it needs the week's year and number/);
+});
+
+// ---------------------------------------------------------------- the date commands stop (OBS-339)
+
+test("the date commands stop while a kind's names leave out part of the date, with the real moment: Navigator's default week among them (OBS-339)", () => {
+    const fix = "Set the patterns in Settings → Notebook Navigator → Calendar.";
+    // The demo's patterns: every kind set up
+    for (const periodic of ["notebook-navigator", "daily-notes"]) {
+        const demo = vault({ navigator: NAVIGATOR(), periodic });
+        assert.deepEqual([demo.periodicProblem(), demo.periodicNotice()], ["", ""], periodic);
+    }
+    // Navigator as a fresh install leaves it: its default week names a week `W49`, without its year
+    const fresh = vault({ navigator: { ...NAVIGATOR({ calendarCustomFilePattern: "YYYY/YYYYMMDD", calendarCustomWeekPattern: "gggg/[W]ww", calendarCustomMonthPattern: "YYYY/YYYYMM", calendarCustomYearPattern: "YYYY" }), vaultProfiles: [{ periodicNotesFolder: "" }] } });
+    assert.deepEqual(plain(fresh.periodicGaps()), { missing: [], partial: ["week"] }, "a blank top folder is the top of the vault, which works");
+    assert.equal(fresh.periodicProblem(), "Weekly notes are named without their year, which Plainday needs.");
+    assert.equal(fresh.periodicNotice(), `Weekly notes are named without their year, which Plainday needs. ${fix}`);
+    // A month with its year but not its month, and a day without its year
+    const month = vault({ navigator: NAVIGATOR({ calendarCustomMonthPattern: "[months]/YYYY", calendarCustomFilePattern: "[days]/MM-DD" }) });
+    assert.equal(month.periodicProblem(), "Daily notes are named without their year, which Plainday needs. Monthly notes are named without their whole date, which Plainday needs.");
+    // A blank weekly pattern
+    const blank = vault({ navigator: NAVIGATOR({ calendarCustomWeekPattern: "" }) });
+    assert.equal(blank.periodicProblem(), "Notebook Navigator has no pattern for weekly notes.");
+    // Plainday's own week pattern, with the Daily notes plugin: the fix is on Plainday's page
+    const own = vault({ periodic: "daily-notes" });
+    own.get().folders.week = "[Journal]/gggg/[W]ww";
+    assert.equal(own.periodicNotice(), "Weekly notes are named without their year, which Plainday needs. See Settings → Plainday → Folders → Periodic notes.");
+    // The Daily notes plugin's own format, typed without the year
+    const daily = vault({ daily: { format: "MM-DD", folder: "Reference/Planner/days" }, periodic: "daily-notes" });
+    assert.equal(daily.periodicProblem(), "Daily notes are named without their year, which Plainday needs.");
+});
+
+test("the check is cheap enough to run before every command and on every new note: under 10 ms (OBS-339)", () => {
+    const settings = vault({ navigator: NAVIGATOR() });
+    settings.periodicNotice();
+    const runs = 20;
+    const start = performance.now();
+    for (let i = 0; i < runs; i++) settings.periodicNotice();
+    const each = (performance.now() - start) / runs;
+    console.log(`periodicNotice: ${each.toFixed(2)} ms each`);
+    assert.ok(each < 10, `${each.toFixed(2)} ms`);
 });

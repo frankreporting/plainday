@@ -12,8 +12,9 @@
 // two commands share one; the bundle test checks both.
 //
 // A command marked `periodic` reads or writes the daily, weekly, monthly or yearly notes, so it doesn't
-// run while Plainday's periodic notes source isn't chosen or is off: it says so instead (OBS-336,
-// Settings.periodicNotice). The others work on Projects, areas and the error log alone.
+// run while Plainday's periodic notes source isn't chosen or is off (OBS-336), or a kind of periodic
+// note isn't set up (OBS-339): it says so instead (Settings.periodicNotice). The others work on
+// Projects, areas and the error log alone.
 //
 // Snapshot and Refold daily notes aren't commands: they're fold machinery, in shared/, which the
 // classes call directly and a tool outside Obsidian calls by eval

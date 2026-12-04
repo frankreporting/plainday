@@ -65,12 +65,14 @@ export default class FinishPeriodicNotes {
         // A listener left over from an earlier load of Plainday stops here: its `plainday.plugin` is gone
         if (!plainday.plugin || file?.extension !== "md") return null;
         const notes = plainday.PeriodicNotes;
-        if (!notes || notes.making.has(file.path) || plainday.Settings?.periodicProblem?.()) return null;
+        if (!notes || notes.making.has(file.path)) return null;
         try {
             if (!notes.periodOfName(file.basename)) return null;
         } catch {
             return null;
         }
+        // After the name, which is cheaper: the check reads every kind's pattern (OBS-339)
+        if (plainday.Settings?.periodicProblem?.()) return null;
         if (Math.abs(now - (file.stat?.ctime ?? 0)) <= FinishPeriodicNotes.MADE_WITHIN_MS) return this.later(file);
         // One that arrived isn't finished, but an empty one is kept from Templater's trigger all the same
         if (file.stat?.size === 0) {

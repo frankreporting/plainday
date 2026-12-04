@@ -294,13 +294,17 @@ test("each command in the list is added with its id, name and icon, and runs its
 test("with no periodic notes source chosen, or the chosen one off, a command that needs them says so and doesn't run; the others run (OBS-336)", async () => {
     const PERIODIC = ["Schedule", "DueDate", "AddTaskNote", "NewEventLog", "AddProjectLink", "ToggleTimeEntry", "JumpToDate", "TaskMenu", "Plan", "TimeReport", "Invoice", "CalendarSync"];
     assert.deepEqual(COMMANDS.filter((c) => c.periodic).map((c) => c.script), PERIODIC, "the commands that read or write periodic notes");
-    for (const [stored, said, dailyNotesOff] of [
+    // Notebook Navigator's calendar with no weekly pattern (OBS-339)
+    const noWeeks = { calendarIntegrationMode: "notebook-navigator", vaultProfiles: [{ periodicNotesFolder: "" }], calendarCustomFilePattern: "YYYY/YYYYMMDD", calendarCustomWeekPattern: "", calendarCustomMonthPattern: "YYYY/YYYYMM", calendarCustomYearPattern: "YYYY" };
+    for (const [stored, said, dailyNotesOff, navigator] of [
         [null, "Choose who keeps your periodic notes in Settings → Plainday → Folders → Periodic notes. Until then, Plainday finds none."],
         [{ folders: { periodic: "notebook-navigator" } }, "Plainday's periodic notes come from Notebook Navigator, which isn't on. Turn it on, or choose another in Settings → Plainday → Folders → Periodic notes."],
         [{ folders: { periodic: "daily-notes" } }, "Plainday's periodic notes come from the Daily notes plugin, which is off. Turn it on in Settings → Core plugins, or choose another in Settings → Plainday → Folders → Periodic notes.", true],
+        [{ folders: { periodic: "notebook-navigator" } }, "Notebook Navigator has no pattern for weekly notes. Set the patterns in Settings → Notebook Navigator → Calendar.", false, noWeeks],
     ]) {
         const { plugin, notices } = load(BUNDLE, { stored });
         if (dailyNotesOff) plugin.app.internalPlugins.plugins["daily-notes"].enabled = false;
+        if (navigator) plugin.app.plugins = { plugins: { "notebook-navigator": { settings: navigator } }, getPlugin: () => null };
         await plugin.onload();
         try {
             for (const { id, script, periodic } of COMMANDS) {
@@ -1103,6 +1107,24 @@ test("Settings → Plainday → Folders → Periodic notes: the source decides w
             NAVIGATOR.calendarCustomWeekPattern = "[weeks]/gggg[w]ww";
             NAVIGATOR.calendarCustomMonthPattern = "[months]/YYYY-MM";
         }
+        // A kind Navigator has no pattern for (OBS-339): it keeps no notes of that kind, so the row says so
+        // where the note would be, and the orange line names it; a name without its year is named instead
+        const caution = () => page().desc?.children.map((c) => [[...c.classes], c.text]);
+        NAVIGATOR.calendarCustomWeekPattern = "";
+        try {
+            const none = draw("Weekly notes");
+            assert.equal(none.descEl.text, "Set in Notebook Navigator.");
+            assert.deepEqual(none.descEl.lines.map((l) => [l.cls, l.text]), [["plainday-caution", "No pattern."]], "orange, as the line above is; no note, no red line");
+            assert.equal(draw("Weekly note").descEl.text, "None. Set in Notebook Navigator.");
+            assert.deepEqual(caution(), [[["plainday-caution"], "Notebook Navigator has no pattern for weekly notes."]]);
+            assert.equal(draw("Define periodic notes using").warning(), "Notebook Navigator has no pattern for weekly notes.");
+            NAVIGATOR.calendarCustomWeekPattern = "gggg/[W]ww";
+            assert.deepEqual(caution(), [[["plainday-caution"], "Weekly notes are named without their year, which Plainday needs."]]);
+            assert.equal(warnings(draw("Weekly notes")).length, 1, "and the row keeps its red line");
+        } finally {
+            NAVIGATOR.calendarCustomWeekPattern = "[weeks]/gggg[w]ww";
+        }
+        assert.equal(page().desc, undefined, "put back: no line, with no reload");
         // The template Jump to date and Schedule make a new note from is Navigator's own, and nothing else:
         // not Plainday's setting, not Templater's folder
         assert.equal(window.plainday.JumpToDate.templateFor("week")?.path ?? null, null, "its template isn't in this vault, so none");

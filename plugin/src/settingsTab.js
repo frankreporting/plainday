@@ -1243,17 +1243,17 @@ export default class PlaindaySettingTab extends PluginSettingTab {
         const source = () => settings.periodicSource();
         const navigator = () => source() === "notebook-navigator";
         // A row that only says where a note goes and who decides: used for the daily notes, and for every
-        // periodic note in the Notebook Navigator source. When Navigator has no pattern for a unit, the row
-        // says what decides instead, rather than crediting Navigator (OBS-283). A folder row shows the
-        // note it makes now, folders by date included, and warns when the notes' names don't give their
-        // whole date (Settings.periodicWarning, OBS-299).
+        // periodic note in the Notebook Navigator source. A folder row shows the note it makes now, folders
+        // by date included, and warns when the notes' names don't give their whole date
+        // (Settings.periodicWarning, OBS-299). Navigator with no weekly, monthly or yearly pattern keeps no
+        // notes of that kind: the row says "No pattern." where the note would be, and the orange line
+        // above says the date commands stop until there is one (Settings.periodicGaps, OBS-339).
         /** @param {string} name @param {"day" | "week" | "month" | "year"} unit @param {"folder" | "template"} part */
         const shown = (name, unit, part) => row(name, "", (s) => {
             const nn = navigator() ? settings.navigatorNote(unit) : null;
             const value = unit === "day" ? daily().template : nn?.template ?? "";
-            const where = nn ? "Set in Notebook Navigator."
-                : unit === "day" || !navigator() ? "Set in Settings → Daily notes."
-                    : "Notebook Navigator has no pattern for these, so they're Plainday's own.";
+            const none = navigator() && !nn && unit !== "day";
+            const where = nn || none ? "Set in Notebook Navigator." : "Set in Settings → Daily notes.";
             s.descEl.empty();
             if (part === "template") {
                 s.descEl.appendText(`${value ? code(value.endsWith(".md") ? value : `${value}.md`) : "None"}. ${where}`);
@@ -1262,6 +1262,11 @@ export default class PlaindaySettingTab extends PluginSettingTab {
             // A folder row says only who sets it; the line under it shows the note it makes now, folder
             // and name together, as the lines under Plainday's own fields do (Brian, 11/27, OBS-349)
             s.descEl.appendText(where);
+            // Orange, as the line above is: the date commands stop until there's a pattern (Brian, 12/3)
+            if (none) {
+                s.descEl.createDiv({ cls: "plainday-caution", text: "No pattern." });
+                return;
+            }
             const today = /** @type {MomentFn} */ (moment)().format("YYYY-MM-DD");
             s.descEl.createDiv({ text: `${unit === "day" ? "Today's note" : sampleWords[unit]}: ${code(String(plainday.PeriodicNotes.where(unit, today).path).replace(/\.md$/, ""))}` });
             // A row whose notes' names don't give their whole date says so in a line of its own
@@ -1270,8 +1275,8 @@ export default class PlaindaySettingTab extends PluginSettingTab {
             if (warning) s.descEl.createDiv({ cls: "mod-warning", text: warning });
         });
 
-        // Nothing chosen yet, or the chosen one is off (OBS-336): an orange line under the choice, and
-        // under the Periodic notes row that opens its page
+        // Nothing chosen yet, the chosen one off (OBS-336), or a kind of note not set up (OBS-339): an
+        // orange line under the choice, and under the Periodic notes row that opens its page
         const sourceProblem = () => settings.periodicProblem();
         /** @param {string} text */
         const cautionLine = (text) => createFragment((f) => { f.createDiv({ cls: "plainday-caution", text }); });

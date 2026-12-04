@@ -165,17 +165,26 @@ export default class JumpToDate {
     }
 
     // The note a date opens: { path, name, kind, when, result }, where PeriodicNotes puts it. CalNav calls
-    // this and create() from outside (RAY-68), so both keep their arguments and results.
+    // this and create() from outside (RAY-68), so both keep their arguments and results. Both throw the
+    // command's notice while the periodic notes aren't set up (Settings.periodicNotice, OBS-339), so
+    // CalNav, which no command stops, shows it as its error.
     /**
      * @param {Period} result
      * @param {WeekRules} rules
      * @returns {JumpTarget}
      */
     target(result, rules) {
+        JumpToDate.stopUnlessSetUp();
         const { unit, date } = result;
         const when = plainday.DatePrompt.spell(result, rules.weekStart);
         const { path, name, kind } = plainday.PeriodicNotes.where(unit, date, rules);
         return { path, name, kind, when, result };
+    }
+
+    // Throws what a command says while the periodic notes aren't set up (OBS-336, OBS-339), for CalNav
+    static stopUnlessSetUp() {
+        const notice = plainday.Settings?.periodicNotice?.() ?? "";
+        if (notice) throw new Error(notice);
     }
 
     // The note as a question or a notice names it: a day in the date format Plainday writes ("9/20/26",
@@ -190,6 +199,7 @@ export default class JumpToDate {
     // its template
     /** @param {JumpTarget} target @returns {Promise<TFile>} */
     async create(target) {
+        JumpToDate.stopUnlessSetUp();
         const { unit, date } = target.result;
         return plainday.PeriodicNotes.ensure(unit, date);
     }
