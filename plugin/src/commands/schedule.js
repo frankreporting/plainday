@@ -786,7 +786,9 @@ export default class Schedule {
             return { path, unit, kind: "daily", label, linktext, link: () => `[[${name}|${label}]]`, ensure: () => this.ensureDailyNote(path) };
         }
         const jump = plainday.JumpToDate;
-        const target = jump.target(result, rules);
+        // Where PeriodicNotes puts it, as Jump to date's target() says, read here without the check
+        // target() makes for CalNav (OBS-339): CheckOff reaches this on its own, which no setting stops
+        const target = plainday.PeriodicNotes.where(unit, result.date, rules);
         // An ISO week's note starts on Monday, whatever day the locale starts weeks on
         const label = Schedule.periodLabel(result, { weekStart: jump.isoWeeks(rules) ? 1 : rules.weekStart, ...jump.monthNames(rules) });
         const linktext = () => plainday.AddTaskNote.linktextFor({ path: target.path, basename: target.name });

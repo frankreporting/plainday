@@ -805,10 +805,19 @@ test("periodicSource: the setting, and only the setting; Navigator installed wit
     assert.equal(settings.normalize({ folders: { periodic: "periodic-notes" } }, billing).folders.periodic, "");
 });
 
+// A vault's Settings, loaded with `periodic` as the source. Whether names give the whole date needs the
+// real moment, which plain Node hasn't: here `partial` says which kinds' names don't (OBS-339), and
+// plugin/test/periodicNames.test.mjs runs the real check.
+const periodicVault = async (periodic, { partial = [], ...opts } = {}) => {
+    const f = withPlugin({ stored: { folders: { periodic } }, ...opts });
+    await f.s.load();
+    f.s.periodicWarning = (unit) => (partial.includes(unit) ? "Plainday reads a note's date from its name alone" : "");
+    return f;
+};
+
 test("periodicProblem and periodicNotice: nothing chosen, or the chosen one off, says so with where to fix it; a working one says nothing (OBS-336)", async () => {
     const at = async (periodic, opts = {}) => {
-        const f = withPlugin({ stored: { folders: { periodic } }, ...opts });
-        await f.s.load();
+        const f = await periodicVault(periodic, opts);
         return { line: f.s.periodicProblem(), notice: f.s.periodicNotice() };
     };
     const where = "Settings → Plainday → Folders → Periodic notes";
@@ -834,6 +843,55 @@ test("periodicProblem and periodicNotice: nothing chosen, or the chosen one off,
         line: navigatorLine,
         notice: `Plainday's periodic notes come from Notebook Navigator, but its calendar is set to the Daily notes plugin. Set it to Notebook Navigator, or choose another in ${where}.`,
     });
+});
+
+test("periodicProblem and periodicNotice: a kind of note Navigator has no pattern for, or whose names leave out part of the date, stops the date commands, naming every kind (OBS-339)", async () => {
+    const at = async (periodic, patterns = {}, opts = {}) => {
+        const f = await periodicVault(periodic, { plugins: { "notebook-navigator": { settings: { ...NAVIGATOR, ...patterns } } }, ...opts });
+        return { line: f.s.periodicProblem(), notice: f.s.periodicNotice(), gaps: plain(f.s.periodicGaps()) };
+    };
+    const navigatorFix = "Set the patterns in Settings → Notebook Navigator → Calendar.";
+    // A blank weekly pattern: Navigator keeps no weekly notes
+    const week = await at("notebook-navigator", { calendarCustomWeekPattern: "" });
+    assert.deepEqual(week, {
+        line: "Notebook Navigator has no pattern for weekly notes.",
+        notice: `Notebook Navigator has no pattern for weekly notes. ${navigatorFix}`,
+        gaps: { missing: ["week"], partial: [] },
+    });
+    // All three blank, and spaces count as blank
+    assert.equal((await at("notebook-navigator", { calendarCustomWeekPattern: "  ", calendarCustomMonthPattern: "", calendarCustomYearPattern: undefined })).line,
+        "Notebook Navigator has no pattern for weekly, monthly and yearly notes.");
+    // A name without its year, Navigator's default week (`W49`), and one with its year but not its month
+    assert.deepEqual(await at("notebook-navigator", { calendarCustomWeekPattern: "gggg/[W]ww" }, { partial: ["week"] }), {
+        line: "Weekly notes are named without their year, which Plainday needs.",
+        notice: `Weekly notes are named without their year, which Plainday needs. ${navigatorFix}`,
+        gaps: { missing: [], partial: ["week"] },
+    });
+    assert.equal((await at("notebook-navigator", { calendarCustomMonthPattern: "[months]/YYYY" }, { partial: ["month"] })).line,
+        "Monthly notes are named without their whole date, which Plainday needs.");
+    // Both at once, each kind named once: a blank pattern isn't also checked for its names
+    assert.equal((await at("notebook-navigator", { calendarCustomYearPattern: "", calendarCustomFilePattern: "[days]/MM-DD", calendarCustomWeekPattern: "[W]ww" }, { partial: ["day", "week", "year"] })).line,
+        "Notebook Navigator has no pattern for yearly notes. Daily and weekly notes are named without their year, which Plainday needs.");
+    // A blank top folder is the top of the vault, which works; so does a quarterly pattern left blank
+    assert.deepEqual(await at("notebook-navigator", { vaultProfiles: [{ periodicNotesFolder: "" }], calendarCustomQuarterPattern: "" }),
+        { line: "", notice: "", gaps: { missing: [], partial: [] } });
+    // The Daily notes plugin with Plainday: a blank field is Plainday's own pattern, which works; only names
+    // that leave out part of the date stop the commands, and the fix is on Plainday's own page
+    assert.deepEqual(await at("daily-notes"), { line: "", notice: "", gaps: { missing: [], partial: [] } }, "Navigator's blank patterns don't count here");
+    assert.deepEqual(await at("daily-notes", {}, { partial: ["week"], stored: { folders: { periodic: "daily-notes", week: "[weeks]/[W]ww" } } }), {
+        line: "Weekly notes are named without their year, which Plainday needs.",
+        notice: "Weekly notes are named without their year, which Plainday needs. See Settings → Plainday → Folders → Periodic notes.",
+        gaps: { missing: [], partial: ["week"] },
+    });
+    // The source off comes first: there are no patterns to read
+    assert.equal((await at("notebook-navigator", { calendarIntegrationMode: "daily-notes", calendarCustomWeekPattern: "" })).line,
+        "Notebook Navigator isn't on, or its calendar doesn't make your periodic notes.");
+    // Read each time: a pattern put back clears it with no reload
+    const nn = { ...NAVIGATOR, calendarCustomWeekPattern: "" };
+    const f = await periodicVault("notebook-navigator", { plugins: { "notebook-navigator": { settings: nn } } });
+    assert.notEqual(f.s.periodicNotice(), "");
+    nn.calendarCustomWeekPattern = "[weeks]/gggg[w]ww";
+    assert.equal(f.s.periodicNotice(), "");
 });
 
 test("navigatorNote: the folder, name and template Notebook Navigator's pattern says, with its [literals] unwrapped", async () => {

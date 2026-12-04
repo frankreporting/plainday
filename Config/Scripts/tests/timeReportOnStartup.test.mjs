@@ -54,7 +54,7 @@ test("OBS-336: writes nothing while the periodic notes' source isn't chosen or i
     await new TimeReportOnStartup().invoke();
     assert.deepEqual(calls, []);
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /periodic notes source isn't chosen or is off .*; skipped$/);
+    assert.match(warnings[0], /periodic notes aren't set up .*; skipped$/);
     // Once chosen, the next start catches up
     settings.problem = "";
     await new TimeReportOnStartup().invoke();

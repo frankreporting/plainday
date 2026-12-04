@@ -216,6 +216,20 @@ test("Jump to date keeps CalNav's calls: target() and create() take and give wha
     const t = p.JumpToDate.target(p.DatePrompt.result("2026-09-16", "week"), p.DatePrompt.weekRules());
     assert.deepEqual({ path: t.path, name: t.name, kind: t.kind, when: t.when }, { path: `${WEEKS}/2026w38.md`, name: "2026w38", kind: "weekly", when: "the week starting 9/13/26" });
     assert.equal((await p.JumpToDate.create(t)).path, t.path);
+    // While a kind of note isn't set up, both throw what the commands say, which CalNav shows as its error,
+    // and make nothing (OBS-339)
+    v.app.plugins.plugins["notebook-navigator"] = { settings: { ...NAVIGATOR, calendarCustomWeekPattern: "" } };
+    const said = "Notebook Navigator has no pattern for weekly notes. Set the patterns in Settings → Notebook Navigator → Calendar.";
+    assert.throws(() => p.JumpToDate.target(p.DatePrompt.result("2026-09-23", "day"), p.DatePrompt.weekRules()), { message: said });
+    await assert.rejects(p.JumpToDate.create({ ...t, path: `${WEEKS}/2026w39.md`, result: p.DatePrompt.result("2026-09-23", "week") }), { message: said });
+    assert.equal(v.notes()[`${WEEKS}/2026w39.md`], undefined);
+});
+
+test("checking off a task in a weekly note still finds the note while a kind of note isn't set up: only the commands stop (OBS-339)", async () => {
+    const v = vault({ nn: { ...NAVIGATOR, calendarCustomYearPattern: "" }, notes: { ...EMPTY_TEMPLATES, [`${WEEKS}/2026w38.md`]: "- [ ] Call the printer\n" } });
+    const p = v.plainday;
+    assert.notEqual(p.Settings.periodicNotice(), "");
+    assert.equal(p.Schedule.destinationOf(v.app.vault.getFileByPath(`${WEEKS}/2026w38.md`))?.path, `${WEEKS}/2026w38.md`);
 });
 
 // ------------------------------------------------------------------ finishing a note made another way
@@ -250,8 +264,9 @@ test("finish: an empty note made elsewhere (a click on a link to a missing day) 
     assert.ok(pending.has("2026-09-13.md") && pending.has(`${DAYS}/2026-09-13.md`), "the trigger looks by the path the note is at when it looks");
 });
 
-test("finish: nothing is finished while the periodic notes' source isn't chosen, or the chosen one is off (OBS-336)", async () => {
-    for (const set of [(v) => { v.plainday.Settings.get().folders.periodic = ""; }, (v) => { v.app.plugins.plugins = {}; }]) {
+test("finish: nothing is finished while the periodic notes' source isn't chosen, or the chosen one is off (OBS-336), or a kind has no pattern (OBS-339)", async () => {
+    const noYears = (v) => { v.app.plugins.plugins["notebook-navigator"] = { settings: { ...NAVIGATOR, calendarCustomYearPattern: "" } }; };
+    for (const set of [(v) => { v.plainday.Settings.get().folders.periodic = ""; }, (v) => { v.app.plugins.plugins = {}; }, noYears]) {
         const v = vault({ nn: NAVIGATOR, notes: { ...EMPTY_TEMPLATES, "Inbox/Note.md": "[[2026-09-13]]\n" } });
         set(v);
         assert.equal(await finisher(v).onCreate(madeBy(v, "2026-09-13.md", "")), null);

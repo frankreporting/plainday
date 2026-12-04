@@ -37,7 +37,7 @@ export default class TimeReportOnStartup {
             return;
         }
         if (plainday.Settings?.periodicProblem?.()) {
-            console.warn("TimeReportOnStartup: Plainday's periodic notes source isn't chosen or is off (Settings → Plainday → Folders → Periodic notes); skipped");
+            console.warn("TimeReportOnStartup: Plainday's periodic notes aren't set up (Settings → Plainday → Folders → Periodic notes); skipped");
             return;
         }
         await plainday.TimeReport.refresh({ quiet: true });

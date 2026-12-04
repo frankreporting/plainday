@@ -63,6 +63,8 @@ export const enSunday = (name) => { const jan1 = `${name.slice(0, 4)}-01-01`; re
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const short = (date) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}/${date.slice(2, 4)}`;
 export const NAMES = { "DD-MM-YYYY": /^\d{2}-\d{2}-\d{4}$/, "YYYY-MM-DD": /^\d{4}-\d{2}-\d{2}$/, "gggg[w]ww": /^\d{4}w\d{2}$/, "GGGG-[W]WW": /^\d{4}-W\d{2}$/, "YYYY-MM": /^\d{4}-(?:0[1-9]|1[0-2])$/, YYYY: /^\d{4}$/ };
+// The names among those that give a note's whole date, by the note's unit
+const WHOLE = { day: ["DD-MM-YYYY", "YYYY-MM-DD"], week: ["gggg[w]ww", "GGGG-[W]WW"], month: ["YYYY-MM"], year: ["YYYY"] };
 export const momentOn = (today) => {
     const make = (date, valid = true) => ({
         isValid: () => valid,
@@ -252,7 +254,8 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
         if (editing === from) editing = to;
     };
     const app = {
-        internalPlugins: { plugins: { "daily-notes": { instance: { options: { folder: `${PLANNER}/days`, format: "YYYY-MM-DD" } } } } },
+        // The Daily notes core plugin, on, as a vault that chooses it has it (OBS-336)
+        internalPlugins: { plugins: { "daily-notes": { enabled: true, instance: { options: { folder: `${PLANNER}/days`, format: "YYYY-MM-DD" } } } } },
         plugins: {
             plugins: nn ? { "notebook-navigator": { settings: nn } } : {},
             // Which community plugins are on: none, unless a test adds one
@@ -365,6 +368,11 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
         RefoldDailyNotes: { onLeave: async (f) => { left.push(f.path); } },
     });
     if (!aliases) plainday.PeriodicNotes.alias = () => null;
+    // Whether a periodic note's names give the whole date (OBS-299), which the date commands now check
+    // too (OBS-339): the real check names and reads back dates moment this stand-in can't, so here a name
+    // gives the whole date when it's one the stand-in names. plugin/test/periodicNames.test.mjs runs the
+    // real check, with the real moment.
+    plainday.Settings.namesWholeDate = (unit, format) => WHOLE[unit].includes(format.slice(format.lastIndexOf("/") + 1));
     // Settings → Plainday → Folders as a test sets them (OBS-283), over a new vault's. Periodic notes
     // from the calendar the vault uses, as you'd choose it (OBS-336: Plainday never picks one itself).
     const periodic = nn?.calendarIntegrationMode === "notebook-navigator" ? "notebook-navigator" : "daily-notes";

@@ -11,6 +11,11 @@ import { app, plainday } from "../host.js";
  * folder, which can't be inside the archive
  * @typedef {(raw: unknown) => { folder: string, error: string | null }} PathOf
  * @typedef {{ pathOf: PathOf, folderOf: (raw: unknown, archive?: string | null) => { folder: string, error: string | null } }} FolderReader
+ *
+ * The kinds of periodic note, by their unit: every kind, and the three Plainday or Navigator name by a
+ * pattern of their own
+ * @typedef {"day" | "week" | "month" | "year"} NoteUnit
+ * @typedef {"week" | "month" | "year"} PeriodUnit
  */
 
 export default class Settings {
@@ -347,33 +352,59 @@ export default class Settings {
     /**
      * What's wrong with the periodic notes' source, or null (OBS-336): nothing chosen ("none"), the Daily
      * notes plugin chosen and off ("daily-notes"), Notebook Navigator chosen and not on ("navigator-off"),
-     * or on with its calendar set to the Daily notes plugin's ("navigator-calendar")
-     * @returns {"none" | "daily-notes" | "navigator-off" | "navigator-calendar" | null}
+     * or on with its calendar set to the Daily notes plugin's ("navigator-calendar"); or, with the source
+     * working, a kind of note that isn't set up ("patterns", periodicGaps, OBS-339). Read each time, so a
+     * pattern cleared or changed later stops the commands again until it's fixed.
+     * @returns {"none" | "daily-notes" | "navigator-off" | "navigator-calendar" | "patterns" | null}
      */
     periodicCase() {
         const source = this.periodicSource();
         if (!source) return "none";
-        if (source === "daily-notes") return app.internalPlugins?.plugins?.["daily-notes"]?.enabled ? null : "daily-notes";
-        if (this.navigatorCalendar()) return null;
-        return app.plugins?.plugins?.["notebook-navigator"] ? "navigator-calendar" : "navigator-off";
+        if (source === "daily-notes") {
+            if (!app.internalPlugins?.plugins?.["daily-notes"]?.enabled) return "daily-notes";
+        } else if (!this.navigatorCalendar()) {
+            return app.plugins?.plugins?.["notebook-navigator"] ? "navigator-calendar" : "navigator-off";
+        }
+        const { missing, partial } = this.periodicGaps();
+        return missing.length || partial.length ? "patterns" : null;
+    }
+
+    /**
+     * The kinds of periodic note the chosen source doesn't set up so Plainday can use them (OBS-339):
+     * `missing`, Notebook Navigator's weekly, monthly or yearly pattern left blank, which means Navigator
+     * keeps no notes of that kind; `partial`, any kind whose names don't give the whole date
+     * (periodicWarning), in either source. Navigator's daily pattern can't be blank (Navigator puts its
+     * default back), a blank top folder is the top of the vault, and its quarterly notes aren't
+     * Plainday's. With the Daily notes plugin, a blank field is Plainday's own pattern, which works.
+     * @returns {{ missing: PeriodUnit[], partial: NoteUnit[] }}
+     */
+    periodicGaps() {
+        const navigator = this.periodicSource() === "notebook-navigator";
+        /** @type {PeriodUnit[]} */
+        const periods = ["week", "month", "year"];
+        const missing = navigator ? periods.filter((u) => !this.navigatorNote(u)) : [];
+        /** @type {NoteUnit[]} */
+        const units = ["day", ...periods.filter((u) => !missing.includes(u))];
+        return { missing, partial: units.filter((u) => this.periodicWarning(u)) };
     }
 
     /**
      * The orange line under Settings → Plainday → Folders → Periodic notes, and under Define periodic
-     * notes using, or "" when the chosen source works (OBS-336)
+     * notes using, or "" when the chosen source works (OBS-336) and every kind is set up (OBS-339)
      * @returns {string}
      */
     periodicProblem() {
         const c = this.periodicCase();
         if (c === "none") return "Choose who keeps your periodic notes. Until then, Plainday finds none.";
         if (c === "daily-notes") return "The Daily notes plugin is off. Turn it on in Settings → Core plugins.";
+        if (c === "patterns") return this.gapWords();
         if (c) return "Notebook Navigator isn't on, or its calendar doesn't make your periodic notes.";
         return "";
     }
 
     /**
      * What a command that needs periodic notes says instead of acting, or "" when the chosen source works
-     * (OBS-336): the line's words, with where to fix it
+     * (OBS-336) and every kind is set up (OBS-339): the line's words, with where to fix it
      * @returns {string}
      */
     periodicNotice() {
@@ -383,7 +414,40 @@ export default class Settings {
         if (c === "daily-notes") return `Plainday's periodic notes come from the Daily notes plugin, which is off. Turn it on in Settings → Core plugins, or choose another in ${where}.`;
         if (c === "navigator-off") return `Plainday's periodic notes come from Notebook Navigator, which isn't on. Turn it on, or choose another in ${where}.`;
         if (c === "navigator-calendar") return `Plainday's periodic notes come from Notebook Navigator, but its calendar is set to the Daily notes plugin. Set it to Notebook Navigator, or choose another in ${where}.`;
+        if (c === "patterns") {
+            const fix = this.periodicSource() === "notebook-navigator" ? "Set the patterns in Settings → Notebook Navigator → Calendar." : `See ${where}.`;
+            return `${this.gapWords()} ${fix}`;
+        }
         return "";
+    }
+
+    /**
+     * What periodicGaps finds, in words, naming every kind (OBS-339): "Notebook Navigator has no pattern
+     * for weekly notes.", then "Weekly notes are named without their year, which Plainday needs.", or
+     * "without their whole date" when the name has its year but leaves out another part
+     * @returns {string}
+     */
+    gapWords() {
+        const { missing, partial } = this.periodicGaps();
+        const kind = { day: "daily", week: "weekly", month: "monthly", year: "yearly" };
+        /** @param {NoteUnit[]} units */
+        const list = (units) => {
+            const words = units.map((u) => kind[u]);
+            return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+        };
+        /** @param {string} text */
+        const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+        // A name with no year in it at all (Navigator's default week names one `W49`) is named without its year
+        const noYear = partial.filter((u) => {
+            const format = this.periodicFormat(u)?.format ?? "";
+            return !/[YyGg]/.test(format.slice(format.lastIndexOf("/") + 1).replace(/\[[^\]]*\]/g, ""));
+        });
+        const rest = partial.filter((u) => !noYear.includes(u));
+        return [
+            missing.length ? `Notebook Navigator has no pattern for ${list(missing)} notes.` : "",
+            noYear.length ? `${capital(list(noYear))} notes are named without their year, which Plainday needs.` : "",
+            rest.length ? `${capital(list(rest))} notes are named without their whole date, which Plainday needs.` : "",
+        ].filter(Boolean).join(" ");
     }
 
     /**

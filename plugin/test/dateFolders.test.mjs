@@ -43,7 +43,7 @@ function vault({ paths = [], daily = { folder: "", format: "YYYY-MM-DD" }, navig
     for (const p of paths) add(p);
     const made = [];
     const app = {
-        internalPlugins: { plugins: { "daily-notes": { instance: { options: daily } } } },
+        internalPlugins: { plugins: { "daily-notes": { enabled: true, instance: { options: daily } } } },
         plugins: { plugins: navigator ? { "notebook-navigator": { settings: navigator } } : {}, getPlugin: () => null },
         vault: {
             getMarkdownFiles: () => [...files.values()],
@@ -251,8 +251,10 @@ test("Plainday's own pattern: blank is beside the daily notes with Plainday's na
     assert.equal(Schedule.periodOf(file("Journal/2025/2026w47.md")), null, "in another year's folder");
     assert.equal(Schedule.periodOf(file("Reference/Planner/weeks/2026w47.md")), null, "a note under the old pattern isn't found");
     assert.equal(Schedule.periodOf(file("Journal/2026/2026-11.md")), "month");
-    // Schedule and Jump to date send a week there: both ask PeriodicNotes.where through JumpToDate.target
+    // Schedule and Jump to date send a week there: both ask PeriodicNotes.where, Jump to date through its
+    // target(), Schedule without the check target() makes for CalNav (OBS-339)
     assert.equal(plainday.JumpToDate.target({ unit: "week", date: "2026-09-23" }, DatePrompt.weekRules()).path, "Journal/2026/2026w39.md");
+    assert.equal(Schedule.destination(DatePrompt.result("2026-09-23", "week"), DatePrompt.weekRules()).path, "Journal/2026/2026w39.md");
     // A name that leaves out the year is made as the pattern says, and warned about in the panel
     set({ week: "[Journal]/YYYY/[W]ww" });
     assert.equal(PeriodicNotes.where("week", "2026-11-25").path, "Journal/2026/W48.md");
