@@ -1114,7 +1114,7 @@ test("Settings → Plainday → Folders → Periodic notes: the source decides w
         try {
             const none = draw("Weekly notes");
             assert.equal(none.descEl.text, "Set in Notebook Navigator.");
-            assert.deepEqual(none.descEl.lines.map((l) => l.text), ["No pattern."], "no note, no red line");
+            assert.deepEqual(none.descEl.lines.map((l) => [l.cls, l.text]), [["plainday-caution", "No pattern."]], "orange, as the line above is; no note, no red line");
             assert.equal(draw("Weekly note").descEl.text, "None. Set in Notebook Navigator.");
             assert.deepEqual(caution(), [[["plainday-caution"], "Notebook Navigator has no pattern for weekly notes."]]);
             assert.equal(draw("Define periodic notes using").warning(), "Notebook Navigator has no pattern for weekly notes.");

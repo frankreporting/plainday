@@ -1262,8 +1262,9 @@ export default class PlaindaySettingTab extends PluginSettingTab {
             // A folder row says only who sets it; the line under it shows the note it makes now, folder
             // and name together, as the lines under Plainday's own fields do (Brian, 11/27, OBS-349)
             s.descEl.appendText(where);
+            // Orange, as the line above is: the date commands stop until there's a pattern (Brian, 12/3)
             if (none) {
-                s.descEl.createDiv({ text: "No pattern." });
+                s.descEl.createDiv({ cls: "plainday-caution", text: "No pattern." });
                 return;
             }
             const today = /** @type {MomentFn} */ (moment)().format("YYYY-MM-DD");
