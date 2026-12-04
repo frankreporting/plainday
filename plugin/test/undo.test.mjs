@@ -59,7 +59,7 @@ function setUp(notes = {}) {
     const seen = [];
     // A note open in editing view: its EditorState with Obsidian's history and Plainday's extensions, dispatching
     // as an EditorView does and running the update listeners after each edit
-    const open = (path) => {
+    const open = (path, { pane = false } = {}) => {
         opening = fileOf(path);
         const spy = EditorView.updateListener.of((u) => { for (const tr of u.transactions) seen.push({ tr, step: U.stepOf(tr) }); });
         let state = EditorState.create({ doc: vault.get(path), extensions: [history(), editorInfoField, slot, spy] });
@@ -83,7 +83,8 @@ function setUp(notes = {}) {
             replaceRange: (text, from, to) => cm.dispatch({ changes: { from, to, insert: text }, userEvent: ORIGIN }),
         };
         const view = { file: opening, editor, getMode: () => "source" };
-        views.set(path, view);
+        // A second pane on a note is its own editor, which Obsidian finds after the first
+        if (!pane) views.set(path, view);
         return cm;
     };
     // Undo's queue and the chain's ⌘Zs, done
@@ -199,8 +200,9 @@ test("an edit Obsidian makes twice gets one step", async () => {
         const again = cm.state.update({ ...spec, effects: first.effects });
         assert.equal(again.effects.filter((e) => e.is(step)).length, 1);
         cm.dispatch(again);
+        assert.equal(s.kept().current.steps.size, 1);
     });
-    assert.equal(s.kept().records.at(-1).steps.size, 1);
+    assert.equal(s.kept().records.length, 0, "one step and nothing elsewhere: a plain ⌘Z does it, so no record is kept");
 });
 
 test("a command that wrote only in other notes gets a step with no changes, so ⌘Z in the note it ran from reaches it", async () => {
@@ -301,4 +303,50 @@ test("the other note open in a tab: ⌘Z there afterwards takes back Undo's writ
     await s.settle();
     assert.equal(other.state.doc.toString(), before.other, "and then the command's");
     assert.deepEqual(s.notices, []);
+});
+
+test("two records whose steps alternate in one note: each ⌘Z goes back a step, never runs on, and both records come back whole", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    const before = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
+    // Two ticks' follow-up jobs writing in the same note, a moment apart: X.0, Y.0, X.1, Y.1
+    const x = s.U.open("the tick", HOME, "recording"), y = s.U.open("the tick", HOME, "recording");
+    const at = (text) => cm.state.doc.toString().indexOf(text);
+    await s.U.within(x, async () => { s.edit(cm, 3, 4, "x"); await s.write(OTHER, (t) => t.replace("[>]", "[x]")); });
+    await s.U.within(y, async () => { s.edit(cm, at("Call the printer") - 3, at("Call the printer") - 2, "x"); });
+    await s.U.within(x, async () => { s.edit(cm, 0, 0, "A\n"); });
+    await s.U.within(y, async () => { s.edit(cm, 0, 0, "B\n"); });
+    await s.U.close(x);
+    await s.U.close(y);
+    let dispatched = 0;
+    const dispatch = cm.dispatch;
+    cm.dispatch = (spec) => { if (++dispatched > 100) throw new Error("runs on"); dispatch(spec); };
+    for (let press = 0; press < 4; press++) {
+        undo(cm);
+        await s.settle();
+    }
+    assert.ok(dispatched < 20, `${dispatched} edits for four presses`);
+    assert.equal(cm.state.doc.toString(), before.home);
+    assert.equal(s.vault.get(OTHER), before.other, "X's write in the other note goes back at X's first step");
+});
+
+test("the note open in two panes: the second pane's copy of each step, tagged set, is no step, and ⌘Z in the first takes it all back", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME), second = s.open(HOME, { pane: true });
+    // Each edit in the first pane reaches the second as "set", as Obsidian sends it
+    const dispatch = cm.dispatch;
+    cm.dispatch = (spec) => {
+        const was = cm.state.doc;
+        dispatch(spec);
+        if (cm.state.doc !== was) second.dispatch({ changes: { from: 0, to: second.state.doc.length, insert: cm.state.doc.toString() }, userEvent: "set" });
+    };
+    const before = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
+    await schedule(s, cm);
+    assert.equal(s.kept().records.at(-1).steps.size, 2, "the first pane's two writes, and nothing from the second");
+    undo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), before.home);
+    assert.equal(s.vault.get(OTHER), before.other);
 });

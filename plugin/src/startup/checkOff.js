@@ -432,11 +432,12 @@ export default class CheckOff {
     }
 
     // Whether edit `tr` in `file` is a tick CheckOff follows: your own, not ⌘Z or ⇧⌘Z, changing the box of a line it
-    // acts on, in a note in the system. Undo asks, before the edit is made, and keeps a record of the tick and what
-    // CheckOff writes for it (OBS-390).
+    // acts on, in a note in the system, while CheckOff's editor features are in. Undo asks, before the edit is made,
+    // and keeps a record of the tick and what CheckOff writes for it, which CheckOff closes (OBS-390).
     /** @param {Transaction} tr @param {TFile} file @returns {boolean} */
     ticks(tr, file) {
         const C = CheckOff, ev = tr.annotation(Transaction.userEvent);
+        if (!(/** @type {HandleWindow} */ (window).pmCheckOff?.slot?.length)) return false;
         if (!tr.docChanged || !C.yours(ev) || C.undoing(ev)) return false;
         const docA = tr.startState.doc, docB = tr.newDoc, lineB = C.lineFn(docB);
         const found = C.boxChanges(C.lineFn(docA), lineB, C.rangesOf(C.changesOf(tr.changes, docA, docB)));

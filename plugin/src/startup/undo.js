@@ -21,13 +21,14 @@ import { app, plainday } from "../host.js";
  * waiting for its date box to be answered, recording, closed (⌘Z takes it back), or undone (⇧⌘Z writes it again).
  * `paused` counts the questions up meanwhile. `steps`: its edits in `home`, by their place; `notes`: what it wrote
  * in other notes; `made`: the notes it made, with their text once it was done (null until then); `folders`: the
- * folders it made, in order. `kept`: the notes an undo left as they were, which a redo leaves too. `owed`: an
- * undo that reached its first step while it was still writing, done once it closes.
+ * folders it made, in order. `leftByUndo`: the notes the last undo left as they were, which the next redo leaves
+ * too; `leftByRedo` the other way. `owed`: an undo that reached its first step while it was still writing, done once
+ * it closes.
  * @typedef {{
  *   id: number, name: string, home: string, state: "waiting" | "recording" | "closed" | "undone",
  *   started: number, paused: number, next: number,
  *   steps: Map<number, Step>, notes: Map<string, Wrote>, made: Map<string, string | null>, folders: string[],
- *   kept: Set<string>, owed: boolean,
+ *   leftByUndo: Set<string>, leftByRedo: Set<string>, owed: boolean,
  * }} Rec
  *
  * A step's value in the editor: its record's id, and its place among the record's steps. A tick's first step
@@ -47,10 +48,11 @@ import { app, plainday } from "../host.js";
  *
  * What Undo keeps on window, so a reload of Plainday finds it: the step type (a new one would leave the steps
  * already in the notes' histories unmatched), the records, the slot its editor extensions are in, the record
- * writes go to now, the last record's id, the chain's next ⌘Z, and the queue its writes wait in.
+ * writes go to now, the last record's id, the chain's next ⌘Z, how many ⌘Zs the chain has sent for this press, whether
+ * it's putting back an edit it reached by mistake, and the queue its writes wait in.
  * @typedef {{
  *   step?: StateEffectType<StepRef>, records: Rec[], slot?: Extension[], current: Rec | null, seq: number,
- *   expect: Expect | null, queue: Promise<unknown>,
+ *   expect: Expect | null, chained: number, reversing: boolean, queue: Promise<unknown>,
  * }} Kept
  * @typedef {Window & { pmUndo?: Kept }} KeptWindow
  */
@@ -89,8 +91,10 @@ export default class Undo {
     static COMMANDS = { Schedule: "Schedule", DueDate: "Due date" };
     // A tick's name for a notice
     static TICK = "the tick";
-    // The records kept, the newest last: an older one's ⌘Z takes back only the note you're on
+    // The records kept once closed, the newest last: an older one's ⌘Z takes back only the note you're on
     static KEEP = 30;
+    // The most ⌘Zs or ⇧⌘Zs the chain sends for one press, so it can never run on
+    static MAX_CHAIN = 200;
     // A record that has been recording this long records nothing more, so a run that never ends can't take in
     // what comes after it (CheckOff.JOB_MS)
     static MAX_MS = 300000;
@@ -204,7 +208,7 @@ export default class Undo {
     /** @returns {Kept} */
     kept() {
         const w = /** @type {KeptWindow} */ (window);
-        w.pmUndo ??= { records: [], current: null, seq: 0, expect: null, queue: Promise.resolve() };
+        w.pmUndo ??= { records: [], current: null, seq: 0, expect: null, chained: 0, reversing: false, queue: Promise.resolve() };
         return w.pmUndo;
     }
 
@@ -227,9 +231,11 @@ export default class Undo {
     open(name, home, state, id) {
         const k = this.kept();
         /** @type {Rec} */
-        const rec = { id: id ?? ++k.seq, name, home, state, started: Date.now(), paused: 0, next: 0, steps: new Map(), notes: new Map(), made: new Map(), folders: [], kept: new Set(), owed: false };
+        const rec = { id: id ?? ++k.seq, name, home, state, started: Date.now(), paused: 0, next: 0, steps: new Map(), notes: new Map(), made: new Map(), folders: [], leftByUndo: new Set(), leftByRedo: new Set(), owed: false };
+        // One still open long after it could record anything (a run that never closed) is let go
+        const now = Date.now();
+        k.records = k.records.filter((r) => !((r.state === "waiting" || r.state === "recording") && now - r.started > 2 * Undo.MAX_MS));
         k.records.push(rec);
-        while (k.records.length > Undo.KEEP) k.records.shift();
         return rec;
     }
 
@@ -350,11 +356,17 @@ export default class Undo {
             // Taken back whole
             rec.notes.delete(path);
         }
-        if (!rec.steps.size && rec.notes.size + rec.made.size + rec.folders.length) this.mark(rec);
-        if (!rec.steps.size) {
+        const elsewhere = rec.notes.size + rec.made.size + rec.folders.length;
+        if (!rec.steps.size && elsewhere) this.mark(rec);
+        // Nothing for one ⌘Z to do that ⌘Z doesn't do already: no steps, or one and nothing in other notes
+        if (!rec.steps.size || (rec.steps.size === 1 && !elsewhere)) {
             k.records = k.records.filter((r) => r !== rec);
             return;
         }
+        // The oldest closed records go past KEEP; open ones stay until they close
+        const done = k.records.filter((r) => r.state === "closed" || r.state === "undone");
+        const gone = new Set(done.slice(0, Math.max(0, done.length - Undo.KEEP)));
+        if (gone.size) k.records = k.records.filter((r) => !gone.has(r));
         if (rec.owed) {
             rec.owed = false;
             rec.state = "undone";
@@ -383,15 +395,20 @@ export default class Undo {
     // trash, and then a folder made, once it's empty. A note changed since, there, is left as it is, and named.
     /** @param {Rec} rec @returns {Promise<void>} */
     async takeBack(rec) {
-        rec.kept.clear();
+        const skip = rec.leftByRedo;
+        rec.leftByUndo = new Set();
         const keep = (/** @type {string} */ path) => {
-            rec.kept.add(path);
+            rec.leftByUndo.add(path);
             new Notice(`Undo left ${Undo.nameOf(path)} as it is: changed after ${rec.name}`);
         };
-        for (const [path, w] of rec.notes) if (!(await this.reapplyIn(path, w.after, w.before))) keep(path);
+        for (const [path, w] of rec.notes) {
+            if (skip.has(path)) { rec.leftByUndo.add(path); continue; }
+            if (!(await this.reapplyIn(path, w.after, w.before))) keep(path);
+        }
         for (const [path, text] of rec.made) {
             const file = app.vault.getFileByPath(path);
             if (!file) continue;
+            if (skip.has(path)) { rec.leftByUndo.add(path); continue; }
             if (text === null || (await plainday.TaskIds.readNow(file)) !== text) { keep(path); continue; }
             await app.fileManager.trashFile(file);
         }
@@ -411,7 +428,12 @@ export default class Undo {
     // as it is, and named.
     /** @param {Rec} rec @returns {Promise<void>} */
     async putBack(rec) {
-        const keep = (/** @type {string} */ path) => new Notice(`Redo left ${Undo.nameOf(path)} as it is: changed since the undo`);
+        const skip = rec.leftByUndo;
+        rec.leftByRedo = new Set();
+        const keep = (/** @type {string} */ path) => {
+            rec.leftByRedo.add(path);
+            new Notice(`Redo left ${Undo.nameOf(path)} as it is: changed since the undo`);
+        };
         for (const path of rec.folders) {
             if (app.vault.getFolderByPath(path)) continue;
             try {
@@ -421,12 +443,12 @@ export default class Undo {
             }
         }
         for (const [path, text] of rec.made) {
-            if (rec.kept.has(path) || text === null) continue;
+            if (skip.has(path) || text === null) { rec.leftByRedo.add(path); continue; }
             if (app.vault.getAbstractFileByPath(path)) { keep(path); continue; }
             await this.makeAgain(path, text);
         }
         for (const [path, w] of rec.notes) {
-            if (rec.kept.has(path)) continue;
+            if (skip.has(path)) { rec.leftByRedo.add(path); continue; }
             if (!(await this.reapplyIn(path, w.before, w.after))) keep(path);
         }
     }
@@ -533,9 +555,10 @@ export default class Undo {
         return got && got.i === 0 && got.rec.name === Undo.TICK ? got.rec : null;
     }
 
-    // What an edit takes on before it's made: a step of the record writes go to, for its edit in the note it ran
-    // from (the system's, or a write through the vault there, "set"); or the first step of a new record, for a tick
-    // CheckOff follows. Each its own history event. Obsidian runs this two or three times for one edit, so an edit
+    // What an edit takes on before it's made: a step of the record writes go to, for the system's edit in the note it
+    // ran from; or the first step of a new record, for a tick CheckOff follows. Never an edit tagged "set": that's one
+    // from outside this editor (Sync, the vault, the same note in a second pane, whose copy of a step would be a step
+    // in another editor's history, which this one's ⌘Z can't reach). Each its own history event. Obsidian runs this two or three times for one edit, so an edit
     // that has a step already gets nothing more. Undo and redo, and an edit kept out of the history, get none.
     /** @param {Transaction} tr @returns {TransactionSpec | null} */
     extend(tr) {
@@ -548,7 +571,7 @@ export default class Undo {
         const rec = this.live();
         /** @type {StepRef | null} */
         let ref = null;
-        if (rec && rec.home === file.path && (Undo.is(ev, Undo.ORIGIN) || Undo.is(ev, "set"))) ref = { id: rec.id, i: rec.next++ };
+        if (rec && rec.home === file.path && Undo.is(ev, Undo.ORIGIN)) ref = { id: rec.id, i: rec.next++ };
         else if (plainday.CheckOff?.ticks?.(tr, file)) ref = { id: ++k.seq, i: 0, tick: file.path };
         return ref ? { effects: step.of(ref), annotations: isolateHistory.of("full") } : null;
     }
@@ -575,14 +598,26 @@ export default class Undo {
     // A ⌘Z (`dir` "undo") or ⇧⌘Z in `view`. A step that isn't the record's first sends the next one; the first takes
     // back the other notes, or for ⇧⌘Z writes them again before the steps after it. When the next one the chain
     // sent reaches an edit that isn't the record's (something came between its steps), that edit is put back and
-    // the chain stops.
+    // the chain stops: the put-back changes nothing and sends nothing, so two records whose steps alternate in one
+    // note go back a step a press, and never run on. No press sends more than MAX_CHAIN.
     /** @param {Transaction} tr @param {EditorView} view @param {"undo" | "redo"} dir */
     undid(tr, view, dir) {
-        const k = this.kept(), ex = k.expect, got = this.stepOf(tr);
-        if (ex && ex.view === view) {
+        const k = this.kept();
+        if (k.reversing) return;
+        const ex = k.expect, got = this.stepOf(tr);
+        const sent = !!ex && ex.view === view;
+        k.chained = sent ? k.chained + 1 : 0;
+        if (sent) {
             k.expect = null;
             if (!got || got.rec !== ex.rec || got.i !== ex.i) {
-                void Promise.resolve().then(() => (dir === "undo" ? redo : undo)(view));
+                void Promise.resolve().then(() => {
+                    k.reversing = true;
+                    try {
+                        (dir === "undo" ? redo : undo)(view);
+                    } finally {
+                        k.reversing = false;
+                    }
+                });
                 return;
             }
         }
@@ -614,6 +649,7 @@ export default class Undo {
     // The next ⌘Z or ⇧⌘Z of a record's steps, once this edit is made, expecting its step `i`
     /** @param {EditorView} view @param {"undo" | "redo"} dir @param {Rec} rec @param {number} i */
     chain(view, dir, rec, i) {
+        if (this.kept().chained >= Undo.MAX_CHAIN) return;
         void Promise.resolve().then(() => {
             const k = this.kept();
             k.expect = { view, dir, rec, i };

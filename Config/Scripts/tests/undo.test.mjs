@@ -224,3 +224,17 @@ test("the answer to a [>] box's question is recorded as what you picked, from th
     await U.takeBack(rec);
     for (const p of rec.notes.keys()) assert.equal(v.notes()[p], was[p], p);
 });
+
+test("a note ⇧⌘Z left as it was, changed since the undo, is left by the next ⌘Z too", async () => {
+    const { v, U, last } = setUp({ notes: notes(), open: day("2026-09-17"), at: 1 });
+    await command(v, U, "Schedule", "2026-09-20");
+    const rec = last();
+    await U.takeBack(rec);
+    const copy = v.app.vault.getFileByPath(COPY);
+    await v.app.vault.process(copy, (t) => t.replace("- [>] Send final copy to Rafe [[2026-09-17", "- [>] Send the final copy to Rafe [[2026-09-17"));
+    await U.putBack(rec);
+    const changed = v.notes()[COPY];
+    assert.deepEqual(plain(v.notices.filter((n) => /^Redo left/.test(n))), ["Redo left Write brochure copy as it is: changed since the undo"]);
+    await U.takeBack(rec);
+    assert.equal(v.notes()[COPY], changed, "nothing taken back that the redo didn't write");
+});
