@@ -91,6 +91,11 @@ export default class Undo {
     static COMMANDS = { Schedule: "Schedule", DueDate: "Due date" };
     // A tick's name for a notice
     static TICK = "the tick";
+
+    // What stepOf found for each edit, so CheckOff's listener, after Undo's, gets the same answer though Undo's has
+    // marked the step undone or done meanwhile
+    /** @type {WeakMap<Transaction, Found | null>} */
+    found = new WeakMap();
     // The records kept once closed, the newest last: an older one's ⌘Z takes back only the note you're on
     static KEEP = 30;
     // The most ⌘Zs or ⇧⌘Zs the chain sends for one press, so it can never run on
@@ -403,14 +408,18 @@ export default class Undo {
         };
         for (const [path, w] of rec.notes) {
             if (skip.has(path)) { rec.leftByUndo.add(path); continue; }
-            if (!(await this.reapplyIn(path, w.after, w.before))) keep(path);
+            if (!(await this.safely(() => this.reapplyIn(path, w.after, w.before)))) keep(path);
         }
         for (const [path, text] of rec.made) {
             const file = app.vault.getFileByPath(path);
             if (!file) continue;
             if (skip.has(path)) { rec.leftByUndo.add(path); continue; }
-            if (text === null || (await plainday.TaskIds.readNow(file)) !== text) { keep(path); continue; }
-            await app.fileManager.trashFile(file);
+            const trashed = await this.safely(async () => {
+                if (text === null || (await plainday.TaskIds.readNow(file)) !== text) return false;
+                await app.fileManager.trashFile(file);
+                return true;
+            });
+            if (!trashed) keep(path);
         }
         for (const path of [...rec.folders].reverse()) {
             const folder = app.vault.getFolderByPath(path);
@@ -445,11 +454,22 @@ export default class Undo {
         for (const [path, text] of rec.made) {
             if (skip.has(path) || text === null) { rec.leftByRedo.add(path); continue; }
             if (app.vault.getAbstractFileByPath(path)) { keep(path); continue; }
-            await this.makeAgain(path, text);
+            if (!(await this.safely(async () => { await this.makeAgain(path, text); return true; }))) keep(path);
         }
         for (const [path, w] of rec.notes) {
             if (skip.has(path)) { rec.leftByRedo.add(path); continue; }
-            if (!(await this.reapplyIn(path, w.before, w.after))) keep(path);
+            if (!(await this.safely(() => this.reapplyIn(path, w.before, w.after)))) keep(path);
+        }
+    }
+
+    // `write`'s answer, or false when it fails, logged: one note that can't be written never stops the others
+    /** @param {() => Promise<boolean>} write @returns {Promise<boolean>} */
+    async safely(write) {
+        try {
+            return await write();
+        } catch (e) {
+            console.error("Undo:", e);
+            return false;
         }
     }
 
@@ -520,6 +540,15 @@ export default class Undo {
     // undo or a redo that takes back a record.
     /** @param {Transaction} tr @returns {Found | null} */
     stepOf(tr) {
+        if (this.found.has(tr)) return this.found.get(tr) ?? null;
+        const got = this.findStep(tr);
+        this.found.set(tr, got);
+        return got;
+    }
+
+    // stepOf's search
+    /** @param {Transaction} tr @returns {Found | null} */
+    findStep(tr) {
         const k = this.kept();
         if (!k.step) return null;
         const ev = tr.annotation(Transaction.userEvent);
@@ -563,7 +592,9 @@ export default class Undo {
     /** @param {Transaction} tr @returns {TransactionSpec | null} */
     extend(tr) {
         const k = this.kept(), step = k.step;
-        if (!step || !tr.docChanged || tr.effects.some((e) => e.is(step))) return null;
+        if (!step || !tr.docChanged) return null;
+        // Made again with its step: kept an event of its own
+        if (tr.effects.some((e) => e.is(step))) return tr.annotation(isolateHistory) === "full" ? null : { annotations: isolateHistory.of("full") };
         const ev = tr.annotation(Transaction.userEvent);
         if (Undo.undoing(ev) || ev === Undo.OWN || tr.annotation(Transaction.addToHistory) === false) return null;
         const file = tr.startState.field(editorInfoField, false)?.file;

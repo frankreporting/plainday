@@ -156,6 +156,21 @@ test("each ⌘Z and ⇧⌘Z of a step is one CheckOff leaves alone; your own edi
     assert.deepEqual(undos.map((x) => !!x.step), [false, true, true], "the typing, then the two steps");
 });
 
+test("after the tab switched away and back, CheckOff still sees each ⌘Z and ⇧⌘Z of a step as one, though Undo's listener reads it first", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    await schedule(s, cm);
+    cm.reload();
+    s.seen.length = 0;
+    undo(cm);
+    await s.settle();
+    redo(cm);
+    await s.settle();
+    const undos = s.seen.filter((x) => /^(undo|redo)/.test(x.tr.annotation(Transaction.userEvent)));
+    assert.deepEqual(undos.map((x) => !!x.step), [true, true, true, true], "two steps back, two again");
+});
+
 test("after the tab switched away and back, the history kept as JSON: ⌘Z still finds the steps by their changes", async () => {
     const s = setUp();
     await s.U.invoke();
@@ -188,7 +203,7 @@ test("after Plainday reloads, the steps already in the history still match", asy
     assert.equal(s.vault.get(OTHER), before.other);
 });
 
-test("an edit Obsidian makes twice gets one step", async () => {
+test("an edit Obsidian makes twice gets one step, and stays an event of its own", async () => {
     const s = setUp();
     await s.U.invoke();
     const cm = s.open(HOME);
@@ -199,6 +214,7 @@ test("an edit Obsidian makes twice gets one step", async () => {
         const first = cm.state.update(spec);
         const again = cm.state.update({ ...spec, effects: first.effects });
         assert.equal(again.effects.filter((e) => e.is(step)).length, 1);
+        assert.equal(again.annotation(isolateHistory), "full", "still an event of its own");
         cm.dispatch(again);
         assert.equal(s.kept().current.steps.size, 1);
     });
