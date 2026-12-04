@@ -221,6 +221,8 @@ export default class PeriodicNotes {
             if (other) return other;
             throw e;
         }
+        // A command's ⌘Z sends it to the trash, if nothing changed it since (OBS-390)
+        plainday.Undo?.made?.(file);
         if (templater) {
             await templater.write_template_to_file(tpl, file);
             this.hold(file.path);
@@ -284,6 +286,7 @@ export default class PeriodicNotes {
             if (app.vault.getFolderByPath(at)) continue;
             try {
                 await app.vault.createFolder(at);
+                plainday.Undo?.folderMade?.(at);
             } catch (e) {
                 if (!app.vault.getFolderByPath(at)) throw e;
             }

@@ -195,7 +195,7 @@ export function options({ src = SRC, outfile = OUTFILE, watch = false, logLevel 
         // Obsidian's module and CodeMirror's, and `require` a few of Node's modules, on the desktop
         // only, inside their functions.
         external: [
-            "obsidian", "electron", "@codemirror/view", "@codemirror/state", "@codemirror/language",
+            "obsidian", "electron", "@codemirror/view", "@codemirror/state", "@codemirror/language", "@codemirror/commands",
             ...builtinModules, ...builtinModules.map((m) => `node:${m}`),
         ],
         // A class's own name shows in its errors, and the bundle test checks every class keeps it

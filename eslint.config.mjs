@@ -87,6 +87,7 @@ export const TYPED = [
     "plugin/src/startup/taskMarkers.js",
     "plugin/src/startup/timeReportOnStartup.js",
     "plugin/src/startup/trailingLinks.js",
+    "plugin/src/startup/undo.js",
     "plugin/src/worker/calendarRead.js",
     "plugin/src/worker/calendarWorker.js",
 ];

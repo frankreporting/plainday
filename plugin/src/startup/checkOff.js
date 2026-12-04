@@ -129,6 +129,12 @@ export default class CheckOff {
         return !is("set") && !is(CheckOff.ORIGIN);
     }
 
+    // Whether an edit tagged `userEvent` is ⌘Z or ⇧⌘Z
+    /** @param {string | undefined} userEvent @returns {boolean} */
+    static undoing(userEvent) {
+        return !!userEvent && /^(undo|redo)($|\.)/.test(userEvent);
+    }
+
     // A checklist line's mark, or null
     /** @param {string | null | undefined} text @returns {string | null} */
     static markOf(text) {
@@ -423,6 +429,19 @@ export default class CheckOff {
             if (vs.length < 2 || vs.every((v) => v.editor.getValue() === vs[0].editor.getValue())) return;
             await new Promise((ok) => window.setTimeout(ok, 35));
         }
+    }
+
+    // Whether edit `tr` in `file` is a tick CheckOff follows: your own, not ⌘Z or ⇧⌘Z, changing the box of a line it
+    // acts on, in a note in the system, while CheckOff's editor features are in. Undo asks, before the edit is made,
+    // and keeps a record of the tick and what CheckOff writes for it, which CheckOff closes (OBS-390).
+    /** @param {Transaction} tr @param {TFile} file @returns {boolean} */
+    ticks(tr, file) {
+        const C = CheckOff, ev = tr.annotation(Transaction.userEvent);
+        if (!(/** @type {HandleWindow} */ (window).pmCheckOff?.slot?.length)) return false;
+        if (!tr.docChanged || !C.yours(ev) || C.undoing(ev)) return false;
+        const docA = tr.startState.doc, docB = tr.newDoc, lineB = C.lineFn(docB);
+        const found = C.boxChanges(C.lineFn(docA), lineB, C.rangesOf(C.changesOf(tr.changes, docA, docB)));
+        return found.length > 0 && plainday.TaskIds.inSystem(file) && found.some((c) => this.actsOn(file, lineB, c.line));
     }
 
     // Runs `job` after the jobs before it, one at a time, never inside an edit
@@ -784,16 +803,20 @@ export default class CheckOff {
         const fresh = await this.linesOf(id, text, file);
         const now = this.where(fresh);
         if (now.kind !== at.kind || now.line.file.path !== at.line.file.path) { new Notice("The task changed while the question was open, so nothing was written"); return; }
-        if (choice === "Mark done" || choice === "Cancel it") {
-            const mark = choice === "Mark done" ? "x" : "-";
-            return here ? this.finishHere(file, line, text, id, fresh, mark) : this.complete(id, fresh, mark);
-        }
-        if (choice === "Reopen today") {
-            // As Schedule moves a finished task to today: its line there opens, and the day it was done keeps a
-            // [>] line with any time logged under it
-            const moved = await S.moveTask({ id, lines: fresh, dest: this.todayDest() });
-            if (!moved.said) new Notice(moved.notice);
-        }
+        // What the answer writes, in every note, ⌘Z takes back in the note you answered from (OBS-390)
+        const act = async () => {
+            if (choice === "Mark done" || choice === "Cancel it") {
+                const mark = choice === "Mark done" ? "x" : "-";
+                return here ? this.finishHere(file, line, text, id, fresh, mark) : this.complete(id, fresh, mark);
+            }
+            if (choice === "Reopen today") {
+                // As Schedule moves a finished task to today: its line there opens, and the day it was done keeps a
+                // [>] line with any time logged under it
+                const moved = await S.moveTask({ id, lines: fresh, dest: this.todayDest() });
+                if (!moved.said) new Notice(moved.notice);
+            }
+        };
+        return plainday.Undo ? plainday.Undo.record(choice, file, act) : act();
     }
 
     // Line `line` of `file`, while it's still `text`, with its box set to `mark`, as the system's own write
@@ -1059,7 +1082,7 @@ export default class CheckOff {
 
         // A [>] line an edit was about to open, held, to ask about once the edit is dispatched
         const asked = /** @type {StateEffectType<Ask>} */ (StateEffect.define());
-        const undoing = (/** @type {string | undefined} */ ev) => !!ev && /^(undo|redo)($|\.)/.test(ev);
+        const undoing = C.undoing;
 
         // ⌘⏎, Task Status's picker or typing taking a [>] box to [ ] or [/]: that line's box is held at [>] while
         // the question is up (OBS-228), and the rest of the edit goes ahead, that line's other changes included.
@@ -1083,16 +1106,24 @@ export default class CheckOff {
             return { changes: held.changes, effects, userEvent: ev };
         });
 
-        // A box you changed: acted on after the edit, never inside it; and a held [>] line asked about
+        // A box you changed: acted on after the edit, never inside it; and a held [>] line asked about. A ⌘Z or ⇧⌘Z
+        // of a command's or a tick's step is left to Undo, which puts the task's other lines back itself, so they
+        // change once; a tick Undo keeps a record of has what CheckOff writes for it written into that record, which
+        // closes after them (OBS-390).
         const follow = EditorView.updateListener.of((u) => {
+            const undo = plainday.Undo;
             for (const tr of u.transactions) {
                 for (const e of tr.effects) if (e.is(asked)) this.askLater(e.value);
-                if (!tr.docChanged || !C.yours(tr.annotation(Transaction.userEvent))) continue;
+                const ev = tr.annotation(Transaction.userEvent);
+                if (!tr.docChanged || !C.yours(ev)) continue;
+                if (undoing(ev) && undo?.stepOf?.(tr)) continue;
+                const tick = undo?.tickOf?.(tr) ?? null;
                 const found = C.boxChanges(C.lineFn(tr.startState.doc), C.lineFn(tr.newDoc), C.rangesOf(C.changesOf(tr.changes, tr.startState.doc, tr.newDoc)));
-                if (!found.length) continue;
                 const file = u.state.field(editorInfoField, false)?.file;
-                if (!file || !plainday.TaskIds.inSystem(file)) continue;
-                for (const c of found) this.enqueue(() => this.follow(file, c));
+                if (found.length && file && plainday.TaskIds.inSystem(file)) {
+                    for (const c of found) this.enqueue(() => (tick && undo ? undo.within(tick, () => this.follow(file, c)) : this.follow(file, c)));
+                }
+                if (tick && undo) this.enqueue(() => undo.close(tick));
             }
         });
 

@@ -725,6 +725,8 @@ export default class AddTaskNote {
      * @returns {Promise<"move" | "leave" | null>}
      */
     confirmMove(note, from, to, { title = null, label = null, name = null, words = null, cancel = "Leave it" } = {}) {
+        // Nothing is recorded for ⌘Z while the question waits for you (OBS-390)
+        const resume = plainday.Undo?.pause?.();
         return new Promise((resolve) => {
             /** @type {"move" | "leave" | null} */
             let choice = null;
@@ -752,7 +754,7 @@ export default class AddTaskNote {
             const move = new ButtonComponent(row).setButtonText("Move").setCta().onClick(() => pick("move"));
             modal.scope.register([], "Enter", () => { pick("move"); return false; });
             modal.open();
-        });
+        }).finally(() => resume?.());
     }
 
     /**
@@ -816,6 +818,8 @@ export default class AddTaskNote {
         const items = plainday.TaskIds.ownNotes()
             .filter((f) => this.inProjects(f.parent) && this.isHome(f) && !exclude(f))
             .sort((a, b) => aliasOf(a).localeCompare(aliasOf(b)));
+        // Nothing is recorded for ⌘Z while the question waits for you (OBS-390)
+        const resume = plainday.Undo?.pause?.();
         return new Promise((resolve) => {
             /** @type {TFile | null} */
             let picked = null;
@@ -830,7 +834,7 @@ export default class AddTaskNote {
             })(app);
             modal.setPlaceholder(placeholder ?? `Which project or area is "${name}" for? (Esc: cancel)`);
             modal.open();
-        });
+        }).finally(() => resume?.());
     }
 
     // An area or project note still in progress (exact #area or #project, as SyncArea checks)
@@ -901,6 +905,7 @@ export default class AddTaskNote {
     async makeFolder(path) {
         if (app.vault.getAbstractFileByPathInsensitive?.(path) ?? app.vault.getAbstractFileByPath(path)) return;
         const made = await app.vault.createFolder(path);
+        plainday.Undo?.folderMade?.(path);
         if (!this.isLogsFolderName(path.slice(path.lastIndexOf("/") + 1))) return;
         const folder = made?.path ? made : app.vault.getAbstractFileByPath(path);
         const navigator = app.plugins?.plugins?.["notebook-navigator"]?.api?.metadata;
@@ -1014,7 +1019,10 @@ export default class AddTaskNote {
             else text = this.withTaskTemplate(text, notes.fill(tplText, { name, start: /** @type {MomentFn} */ (moment)().format("YYYY-MM-DD") }), own);
         }
         try {
-            if (folder && folder !== "/" && !app.vault.getFolderByPath(folder)) await app.vault.createFolder(folder);
+            if (folder && folder !== "/" && !app.vault.getFolderByPath(folder)) {
+                await app.vault.createFolder(folder);
+                plainday.Undo?.folderMade?.(folder);
+            }
         } catch (e) {
             if (!app.vault.getFolderByPath(folder)) throw e;
         }
@@ -1029,6 +1037,8 @@ export default class AddTaskNote {
             new Notice(`Couldn't create a note named "${name}"`);
             return null;
         }
+        // A command's ⌘Z sends it to the trash, if nothing changed it since (OBS-390)
+        plainday.Undo?.made?.(note);
         if (templater) await this.taskTemplate(templater, tpl, note, own);
         if (unused) new Notice(`${tpl.basename} holds Templater code and Templater is off, so the new task note was made without it.`);
         return note;

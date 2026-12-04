@@ -289,6 +289,8 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
         fileManager: {
             // Obsidian's trash, as the vault's Deleted files setting has it: the note leaves the vault (`trashed` lists it)
             trashFile: async (file) => {
+                // An empty folder (Undo, OBS-390) leaves too
+                if (file.children) { made.delete(file.path); folders.delete(file.path); }
                 for (const map of [vault, disk, seen, started]) map?.delete(file.path);
                 files.delete(file.path);
                 trashed.push(file.path);
@@ -328,6 +330,7 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
                 made.add(p);
                 return folder(p);
             },
+
             create: async (p, text) => {
                 if (vault.has(p)) throw new Error("File already exists.");
                 vault.set(p, text); disk.set(p, text);
@@ -365,6 +368,8 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
         PeriodicNotes: make("periodicNotes", "PeriodicNotes"), Plan: make("plan", "Plan"), EventLog: make("eventLog", "EventLog"),
         ProjectNotes: make("projectNotes", "ProjectNotes"), ConvertToProject: make("convertToProject", "ConvertToProject"),
         CheckOff: make("checkOff", "CheckOff"), CalendarSync: make("calendarSync", "CalendarSync"), Invoice: make("invoice", "Invoice"),
+        // Its hooks run in every scenario (OBS-390); with no record open, they record nothing
+        Undo: make("undo", "Undo"),
         RefoldDailyNotes: { onLeave: async (f) => { left.push(f.path); } },
     });
     if (!aliases) plainday.PeriodicNotes.alias = () => null;
