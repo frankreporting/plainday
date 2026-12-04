@@ -2,7 +2,9 @@
 // the code sets no style itself. The directory's scan rejects a style set from code, but its rule
 // (no-static-styles-assignment) sees only some of the forms; this test reads them all. The one
 // exception is a value only code can know: the trailing links' measured width, --pm-run-w, and their
-// line's last word's, --pm-word-w (OBS-347), set on each line. Run from the vault root:
+// line's last word's, --pm-word-w (OBS-347), set on each line; and the Task menu's button's width and
+// room, --pm-menu-w and --pm-menu-pad, from the page's measured margin, set on the editor's scroller
+// (OBS-358). Run from the vault root:
 //   node --test "Config/Scripts/tests/*.test.mjs"
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -35,22 +37,24 @@ const FORMS = [
     [/\bsetCss(?:Styles|Props)\(/, "setCssStyles or setCssProps"],
 ];
 const MEASURED = /\bstyle:\s*`--pm-run-w: \$\{width\}px(?:\$\{wordW\})?`/;
+const MENU_ROOM = /\.scrollDOM\.setCssProps\(\{ "--pm-menu-w": w, "--pm-menu-pad": pad \}\);$/;
 
 function found(text, path) {
     const out = [];
     text.split("\n").forEach((line, i) => {
-        if (/^\s*\/\//.test(line)) return;
+        if (/^\s*\/\//.test(line) || MENU_ROOM.test(line)) return;
         for (const [pattern, what] of FORMS) if (pattern.test(line)) out.push(`${path}:${i + 1}: ${what}`);
         if (/\bstyle\s*:/.test(line) && !MEASURED.test(line)) out.push(`${path}:${i + 1}: a style attribute`);
     });
     return out;
 }
 
-test("no style set from code in Plainday or the Templater scripts, but the trailing links' measured width", () => {
+test("no style set from code in Plainday or the Templater scripts, but the trailing links' measured width and the Task menu button's room", () => {
     const files = [...scripts("plugin/src/"), ...scripts("Config/Scripts/Templater/")];
     assert.ok(files.length > 40, "the files are there");
     assert.deepEqual(files.flatMap((path) => found(read(path), path)), []);
     assert.match(read("plugin/src/startup/trailingLinks.js"), MEASURED, "the measured width is still set per line");
+    assert.equal(read("plugin/src/startup/trailingLinks.js").split("\n").filter((l) => MENU_ROOM.test(l)).length, 1, "the button's room is set in one place");
 });
 
 test("the guard finds each form it reads", () => {
@@ -64,6 +68,8 @@ test("the guard finds each form it reads", () => {
         "el.setCssStyles({ width: '100%' });",
         'el.createEl("mark", { attr: { style: "padding: 0" } });',
         "Decoration.line({ attributes: { style: `--pm-run-w: ${width}px; color: red` } });",
+        'v.scrollDOM.setCssProps({ "--pm-menu-w": w, "--pm-menu-pad": pad, color: "red" });',
+        'v.contentDOM.setCssProps({ "--pm-menu-w": w, "--pm-menu-pad": pad });',
     ];
     for (const line of lines) assert.equal(found(line, "x").length > 0, true, line);
     for (const line of [
@@ -71,6 +77,7 @@ test("the guard finds each form it reads", () => {
         "if (el.style.width === '') return;",
         "// el.style.width = '100%' was the old way",
         "Decoration.line({ class: \"pm-trail-line\", attributes: { style: `--pm-run-w: ${width}px` } });",
+        'const setRoom = (v, w, pad) => v.scrollDOM.setCssProps({ "--pm-menu-w": w, "--pm-menu-pad": pad });',
     ]) assert.deepEqual(found(line, "x"), [], line);
 });
 
