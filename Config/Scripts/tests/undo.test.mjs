@@ -80,7 +80,7 @@ test("hunks: the runs of changed lines, in order, between lines both share", () 
 const setUp = (options) => {
     const v = standIn(options);
     const U = v.plainday.Undo;
-    U.mark = (rec) => { rec.steps.set(rec.next++, { fwd: "[]", inv: "[]", done: true }); };
+    U.mark = (rec, f) => { rec.steps.set(rec.next++, { path: rec.home, flip: f, fwd: "[]", inv: "[]", done: true }); };
     return { v, U, last: () => v.globals.window.pmUndo?.records.at(-1) ?? null };
 };
 // A command run as from the palette, its date box answered with `date`
@@ -220,9 +220,28 @@ test("the answer to a [>] box's question is recorded as what you picked, from th
     const rec = last();
     assert.equal(rec.name, "Mark done");
     assert.equal(rec.home, day("2026-09-17"));
-    assert.ok(rec.notes.size, "it wrote in the task's other notes");
+    assert.ok(rec.notes.size > 1, "it wrote in the task's other notes");
+    // The note it ran from goes back through its own history on ⌘Z there; the others by their lines
+    const after = v.notes();
     await U.takeBack(rec);
-    for (const p of rec.notes.keys()) assert.equal(v.notes()[p], was[p], p);
+    for (const p of rec.notes.keys()) assert.equal(v.notes()[p], p === rec.home ? after[p] : was[p], p);
+});
+
+test("the note a command ran from has its text kept too, so ⌘Z in another note it wrote puts it back by its lines (OBS-393)", async () => {
+    const open = `- [ ] Send final copy to Rafe [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^p7d2qe|↗]] ^p7d2qe`;
+    const sent = "- [>] Send final copy to Rafe [[2026-09-18#^p7d2qe|9/18]] ^p7d2qe";
+    const { v, U, last } = setUp({ notes: notes({ [day("2026-09-17")]: `${sent}\n`, [day("2026-09-18")]: `${open}\n`, [COPY]: copyNote(SOURCE.replace("2026-09-17#^p7d2qe|9/17", "2026-09-18#^p7d2qe|9/18")) }), open: day("2026-09-17"), at: 0 });
+    const was = v.notes();
+    await v.click({ answer: "Mark done" });
+    const rec = last(), after = v.notes();
+    assert.equal(rec.notes.get(rec.home)?.before, was[rec.home], "its text before the command");
+    assert.equal(rec.notes.get(rec.home)?.after, after[rec.home], "and after");
+    // ⌘Z in the task's note: it goes back through its own history, every other note by its lines
+    await U.takeBack(rec, COPY);
+    for (const p of rec.notes.keys()) assert.equal(v.notes()[p], p === COPY ? after[p] : was[p], p);
+    await U.putBack(rec, COPY);
+    assert.deepEqual(v.notes(), after);
+    assert.deepEqual(plain(v.notices.filter((n) => /^(Undo|Redo) left/.test(n))), []);
 });
 
 test("a note ⇧⌘Z left as it was, changed since the undo, is left by the next ⌘Z too", async () => {
