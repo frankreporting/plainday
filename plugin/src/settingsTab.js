@@ -1348,6 +1348,16 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                         was: (value) => `The error log stays ${code(value || settings.defaultErrorLogPath())}.`,
                     })
 ;
+        // Whether Jump to date asks before it creates a missing note: kept on this device only, as the
+        // create prompt's "Don't ask again on this device" box keeps it, which turns this off (OBS-346).
+        // The icon before its description, as Sync calendars using this device has.
+        const askField = () =>
+                    row("Ask before creating a missing note", "This setting is per-device. Jump to date asks before it creates a note that doesn't exist yet.", (s) => {
+                        const icon = s.descEl.createSpan({ cls: "plainday-not-synced", attr: { "aria-label": "Not synced between devices" } });
+                        setIcon(icon, "refresh-cw-off");
+                        s.descEl.prepend(icon);
+                        s.addToggle((t) => t.setValue(!plainday.JumpToDate.skipping()).onChange((on) => plainday.JumpToDate.setSkipping(!on)));
+                    });
         const chosen = source();
         // Obsidian keeps these definitions until update(), so a source turned off or on since they were
         // made (in Community plugins, with the panel open) would leave the Periodic notes row's line as it
@@ -1383,7 +1393,7 @@ export default class PlaindaySettingTab extends PluginSettingTab {
             },
             {
                 heading: "Other",
-                rows: [errorLogField()],
+                rows: [errorLogField(), askField()],
             },
         ];
     }

@@ -280,8 +280,7 @@ export default class DatePrompt {
 
     // Opens the prompt. `onPick(result, modal, event)` runs on Enter and closes the modal itself; if it
     // fails, Enter can be tried again. `periods`, `name` and `nearest` as in read(); `label(result)` adds a word
-    // to the preview. `extra(contentEl, { focus })` adds anything under the preview, and `focus()`
-    // puts the cursor back in the box. Returns the modal, whose `settled` resolves once `onPick` is done, or once
+    // to the preview. Returns the modal, whose `settled` resolves once `onPick` is done, or once
     // the box closes with none running: a command that awaits it is done when its writes are (OBS-390). Enter
     // starts the record of a command that keeps one (Undo.answered).
     /**
@@ -292,11 +291,10 @@ export default class DatePrompt {
      *   name?: ((text: string) => Period | null) | null,
      *   nearest?: boolean,
      *   label?: ((result: DateResult) => string | null) | null,
-     *   extra?: (contentEl: HTMLElement, controls: { focus: () => void }) => void,
      * }} [options]
      * @returns {Modal & { settled: Promise<void> }}
      */
-    open(title, onPick, { periods = false, name = null, nearest = false, label = null, extra } = {}) {
+    open(title, onPick, { periods = false, name = null, nearest = false, label = null } = {}) {
         let weekStart = 0;
         try { weekStart = this.weekRules().weekStart; } catch { weekStart = 0; }
 
@@ -307,7 +305,6 @@ export default class DatePrompt {
         const input = new TextComponent(modal.contentEl);
         input.inputEl.addClass("plainday-wide-input");
         const preview = modal.contentEl.createDiv({ cls: "setting-item-description plainday-date-preview" });
-        extra?.(modal.contentEl, { focus: () => input.inputEl.focus() });
 
         /** @type {DateResult | null} */
         let result = null;
