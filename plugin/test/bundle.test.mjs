@@ -463,7 +463,7 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
             ["group", "Invoices", ["Your name or company name", "Address", "Terms", "Note", "Invoice folder", "First invoice number"]],
             ["group", "Editor", ["Keep the cursor after a list line's bullet or checkbox", "Draw task markers"]],
             ["group", "Calendars", ["Add calendar", "Sync range", "Sync calendars using this device", "Calendar list"]],
-            ["group", "Other", ["Error log note"]],
+            ["group", "Other", ["Error log note", "Ask before creating a missing note"]],
         ]);
         assert.ok(!("heading" in defs[0]), "the top group has no heading");
         assert.equal(defs[4].items.find((i) => i.name === "Note").desc, "An optional message to include at the end of each invoice.");
@@ -1292,7 +1292,7 @@ test("Settings → Plainday → Calendars: Add calendar, the range, the help, th
                 ["row", "Sync calendars using this device", "This setting is per-device. Only one device can be used to sync calendars."],
                 ["page", "Calendar list", undefined],
             ]],
-            ["Other", [["row", "Error log note", undefined]]],
+            ["Other", [["row", "Error log note", undefined], ["row", "Ask before creating a missing note", "This setting is per-device. Jump to date asks before it creates a note that doesn't exist yet."]]],
         ]);
         // The calendar list: a page of its own, each account's calendars on it
         const page = defs[6].items[3];
@@ -1590,12 +1590,51 @@ test("Settings → Plainday on an Obsidian before 1.13: display() draws the Cale
         plugin.tabs[0].display();
         // display() has no pages, so the calendar list's own sections follow its row, and Other comes last
         assert.deepEqual(fake.groups.slice(-3).map((g) => [g.heading, g.rows.map((r) => r.name)]),
-            [["Calendars", ["Add calendar", "Sync range", "Sync calendars using this device"]], ["Work", ["Studio"]], ["Other", ["Error log note"]]]);
+            [["Calendars", ["Add calendar", "Sync range", "Sync calendars using this device"]], ["Work", ["Studio"]], ["Other", ["Error log note", "Ask before creating a missing note"]]]);
         assert.equal(fake.groups.at(-2).rows[0].descEl.text, "Add link on this device: Edit, then paste it");
         // Sync calendars using this device: the "not synced" icon, then its description (Brian, 11/19)
         const here = fake.groups.at(-3).rows[2].descEl;
         assert.deepEqual([here.children[0].hasClass("plainday-not-synced"), here.children[0].icon, here.text],
             [true, "refresh-cw-off", "This setting is per-device. Only one device can be used to sync calendars."]);
+    } finally {
+        plugin.onunload();
+    }
+});
+
+test("Settings → Plainday → Other → Ask before creating a missing note: kept on this device, as Jump to date's \"Don't ask again on this device\" box keeps it (OBS-346)", async () => {
+    const KEY = "obsidian-pm-jump-create-without-asking";
+    const { plugin } = load(BUNDLE, { api13: false });
+    plugin.app.secretStorage = { getSecret: () => null, setSecret: () => {}, listSecrets: () => [] };
+    await plugin.onload();
+    try {
+        const draw = () => {
+            fake.groups.length = 0;
+            plugin.tabs[0].display();
+            return fake.groups.find((g) => g.heading === "Other").rows.find((r) => r.name === "Ask before creating a missing note");
+        };
+        // On as it comes, below Error log note, with the "not synced" icon before its description, as
+        // Sync calendars using this device has
+        let ask = draw();
+        assert.deepEqual(fake.groups.find((g) => g.heading === "Other").rows.map((r) => r.name), ["Error log note", "Ask before creating a missing note"]);
+        assert.deepEqual([ask.descEl.children[0].hasClass("plainday-not-synced"), ask.descEl.children[0].icon, ask.descEl.text],
+            [true, "refresh-cw-off", "This setting is per-device. Jump to date asks before it creates a note that doesn't exist yet."]);
+        const toggle = () => ask.components.find((c) => c instanceof FakeToggle);
+        assert.equal(toggle().value, true);
+        // A device that ticked the box before this release: the value the box has always saved reads as off
+        plugin.app.saveLocalStorage(KEY, true);
+        ask = draw();
+        assert.equal(toggle().value, false);
+        // On again: Jump to date asks, and the saved value is cleared, as Ask again cleared it
+        const writes = plugin.saved.length;
+        toggle().changed(true);
+        assert.equal(plugin.app.loadLocalStorage(KEY), null);
+        assert.equal(window.plainday.JumpToDate.skipping(), false);
+        // Off: the same value the box saves
+        toggle().changed(false);
+        assert.equal(plugin.app.loadLocalStorage(KEY), true);
+        assert.equal(window.plainday.JumpToDate.skipping(), true);
+        // Never in Plainday's settings file, so Copy can't carry it
+        assert.equal(plugin.saved.length, writes, "the switch writes nothing to the settings file");
     } finally {
         plugin.onunload();
     }

@@ -15,7 +15,8 @@ import { app, plainday } from "../host.js";
  */
 
 export default class JumpToDate {
-    // Set on this device when "Don't ask again" is ticked; the prompt offers to undo it
+    // Set on this device when "Don't ask again" is ticked; Settings → Plainday → Other turns asking back
+    // on (OBS-346)
     static SKIP_KEY = "obsidian-pm-jump-create-without-asking";
 
     // Command: type a date and open its note (OBS-89). A day opens its daily note; this, next or last
@@ -49,7 +50,6 @@ export default class JumpToDate {
             name: (text) => this.fromName(text, rules),
             // A week's note name after "Week starting 9/13", so "w38" shows it's 2026w38
             label: (result) => (result.unit === "week" ? this.periodName(result, rules) : null),
-            extra: (el, { focus }) => this.askAgainLine(el, focus),
         });
     }
 
@@ -229,9 +229,17 @@ export default class JumpToDate {
         return null;
     }
 
+    // Whether this device creates a missing note without asking. Kept in this vault's local storage on this
+    // device, never in Plainday's settings file or a copy of it; the settings panel's switch, "Ask before
+    // creating a missing note", reads and sets it (OBS-346).
     /** @returns {boolean} */
     skipping() {
         return app.loadLocalStorage(JumpToDate.SKIP_KEY) === true;
+    }
+
+    /** @param {boolean} on @returns {void} */
+    setSkipping(on) {
+        app.saveLocalStorage(JumpToDate.SKIP_KEY, on ? true : null);
     }
 
     // Asks before creating a note. Enter creates, Escape and Cancel don't. Resolves true to create.
@@ -254,27 +262,12 @@ export default class JumpToDate {
             // Enter creates, from the checkbox too, unless you've tabbed to Cancel
             modal.scope.register([], "Enter", () => { if (document.activeElement === no) modal.close(); else accept(); return false; });
             modal.onClose = () => {
-                if (create && box.checked) app.saveLocalStorage(JumpToDate.SKIP_KEY, true);
+                if (create && box.checked) this.setSkipping(true);
                 resolve(create);
             };
             // Focus once the modal is open, a frame later (OBS-50)
             modal.onOpen = () => window.requestAnimationFrame(() => yes.focus());
             modal.open();
-        });
-    }
-
-    // Under the preview, while notes are created without asking: say so, and offer to ask again
-    /** @param {HTMLElement} contentEl @param {(() => void) | null} [focus] @returns {void} */
-    askAgainLine(contentEl, focus) {
-        if (!this.skipping()) return;
-        const line = contentEl.createDiv({ cls: "setting-item-description" });
-        line.appendText("Missing notes are created without asking on this device. ");
-        const again = line.createEl("a", { text: "Ask again", href: "#" });
-        again.addEventListener("click", (e) => {
-            e.preventDefault();
-            app.saveLocalStorage(JumpToDate.SKIP_KEY, null);
-            line.setText("Will ask before creating a note.");
-            focus?.();
         });
     }
 }
