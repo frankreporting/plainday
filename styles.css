@@ -362,7 +362,9 @@ body .pm-invoice table tbody tr:nth-child(even) > :first-child:nth-last-child(n 
    .pm-menu-line and sets on the editor's scroller --pm-menu-w, the button's width (the page's margin, up to
    32 px), and --pm-menu-pad, the room a line gives up for it when that margin is narrower than 20 px. The
    button is the line's ::after, placed past its right edge: the text keeps its width, and the caret, which
-   CodeMirror measures from the text, never reaches it. The icon is Lucide's ellipsis-vertical (lucide.dev),
+   CodeMirror measures from the text, never reaches it. It takes the line's top padding (a theme's list
+   spacing) and centres the icon on the first row below it, level with the box and the text. The icon is
+   Lucide's ellipsis-vertical (lucide.dev),
    as Obsidian ships it, under the ISC License in the Task markers' notice below. */
 .markdown-source-view.is-live-preview .cm-line.pm-menu-line {
     position: relative;
@@ -371,12 +373,16 @@ body .pm-invoice table tbody tr:nth-child(even) > :first-child:nth-last-child(n 
         content: "";
         position: absolute;
         top: 0;
+        box-sizing: content-box;
+        padding-top: inherit;
         inset-inline-end: calc(var(--pm-menu-pad, 0px) - var(--pm-menu-w, 20px));
         width: var(--pm-menu-w, 20px);
         height: 1lh;
         background-color: var(--text-faint);
         -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='1'/><circle cx='12' cy='5' r='1'/><circle cx='12' cy='19' r='1'/></svg>") center / 16px 16px no-repeat;
         mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='1'/><circle cx='12' cy='5' r='1'/><circle cx='12' cy='19' r='1'/></svg>") center / 16px 16px no-repeat;
+        -webkit-mask-origin: content-box;
+        mask-origin: content-box;
         cursor: var(--cursor);
     }
 }

@@ -591,17 +591,17 @@ export default class TrailingLinks {
     }
 
     // Whether a point is on the button of a line whose box is `rect`: past the line's text (`pad`, the room
-    // the line gives up for it), on the line's first row (`lh` high)
+    // the line gives up for it), on the line's first row (`h`, the row and the line's top padding)
     /**
      * @param {{ top: number, right: number }} rect
      * @param {number} pad
-     * @param {number} lh
+     * @param {number} h
      * @param {number} x
      * @param {number} y
      * @returns {boolean}
      */
-    static onButton(rect, pad, lh, x, y) {
-        return x >= rect.right - pad && y >= rect.top && y < rect.top + lh;
+    static onButton(rect, pad, h, x, y) {
+        return x >= rect.right - pad && y >= rect.top && y < rect.top + h;
     }
 
     // The line whose button a press at (x, y) on `target` is on, or null. The button is the line's ::after,
@@ -618,8 +618,9 @@ export default class TrailingLinks {
         const rect = line.getBoundingClientRect();
         const cs = line.ownerDocument.defaultView?.getComputedStyle(line);
         const pad = parseFloat(cs?.paddingRight ?? "") || 0;
+        const top = parseFloat(cs?.paddingTop ?? "") || 0;
         const lh = parseFloat(cs?.lineHeight ?? "") || rect.height;
-        return TrailingLinks.onButton(rect, pad, lh, x, y) ? line : null;
+        return TrailingLinks.onButton(rect, pad, top + lh, x, y) ? line : null;
     }
 
     // A handler for the editor's pointer, mouse and touch events, caught on the way down: a press on a
