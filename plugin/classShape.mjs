@@ -38,7 +38,7 @@ export const SRC = path.join(here, "src");
 // The class files' folders, by what starts them: you run a command, a startup script starts with
 // Plainday and acts on its own, and only other classes call a shared one
 export const FOLDERS = ["commands", "startup", "shared"];
-export const MODULES = ["obsidian", "../host.js", "@codemirror/view", "@codemirror/state", "@codemirror/language"];
+export const MODULES = ["obsidian", "../host.js", "@codemirror/view", "@codemirror/state", "@codemirror/language", "@codemirror/commands"];
 
 const NAME = /^[A-Za-z_$][\w$]*$/;
 const NAMED = /^import \{([^}]*)\} from "([^"]+)";\s*$/;

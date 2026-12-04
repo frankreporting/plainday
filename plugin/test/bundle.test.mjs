@@ -39,6 +39,7 @@ const CODEMIRROR = {
     "@codemirror/view": { EditorView: class EditorView {}, ViewPlugin: {}, Decoration: {}, keymap: {} },
     "@codemirror/state": { EditorState: class EditorState {}, Prec: {}, StateEffect: {} },
     "@codemirror/language": { foldedRanges: () => [] },
+    "@codemirror/commands": { undo: () => false, redo: () => false, isolateHistory: { of: () => ({}) }, invertedEffects: { of: () => ({}) } },
 };
 const instances = (o) => Object.keys(o).filter((k) => !OWN.has(k));
 // A copy of plugin/src/ to build from, for a test that changes a file
@@ -1692,7 +1693,7 @@ test("the three editor features import CodeMirror, and no class file requires it
     for (const f of classFiles) {
         assert.doesNotMatch(read(f), /require\(\s*["'`]@codemirror\//, f);
     }
-    for (const f of ["startup/trailingLinks.js", "startup/listCursor.js", "startup/checkOff.js"]) {
+    for (const f of ["startup/trailingLinks.js", "startup/listCursor.js", "startup/checkOff.js", "startup/undo.js"]) {
         assert.match(read(f), /^import \{[^}]+\} from "@codemirror\/view";$/m, f);
     }
 });
@@ -1798,7 +1799,7 @@ test("a worker that doesn't build stops the build, and names its files for npm r
 });
 
 test("every class file passes the checks, and comments about CustomJS are left alone", () => {
-    assert.equal(classFiles.length, 46);
+    assert.equal(classFiles.length, 47);
     for (const f of classFiles) {
         assert.deepEqual(check(f, read(f)), [], f);
         assert.deepEqual(shapeProblems(f, read(f)), [], f);

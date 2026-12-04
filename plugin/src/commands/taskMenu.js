@@ -177,7 +177,11 @@ export default class TaskMenu {
      */
     async run(action, editor) {
         await new Promise((done) => window.requestAnimationFrame(() => done(undefined)));
-        if (action.run) return plainday[action.run].invoke();
+        // Through Undo, as from the palette: ⌘Z takes back what Schedule or Due date wrote in every note (OBS-390)
+        if (action.run) {
+            const script = plainday[action.run];
+            return plainday.Undo ? plainday.Undo.command(action.run, () => script.invoke()) : script.invoke();
+        }
         if (editor.getLine(action.line) !== action.text) { new Notice("The line changed while the menu was open, so nothing was changed"); return; }
         const ch = /^\s*[-*+]\s+\[/.exec(action.text)?.[0].length ?? 0;
         editor.replaceRange(/** @type {string} */ (action.mark), { line: action.line, ch }, { line: action.line, ch: ch + 1 });

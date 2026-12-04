@@ -142,7 +142,7 @@ export default class Schedule {
 
         const rules = plainday.DatePrompt.weekRules();
         const jump = plainday.JumpToDate;
-        plainday.DatePrompt.open("Schedule for", async (result, picker) => {
+        await plainday.DatePrompt.open("Schedule for", async (result, picker) => {
             // Closed once: Add note's question, when the notes need a note made, comes after the date (OBS-211)
             let shut = false;
             const modal = { close: () => { if (!shut) picker.close(); shut = true; } };
@@ -369,7 +369,7 @@ export default class Schedule {
             periods: true,
             name: (text) => jump.fromName(text, rules, { ahead: true }),
             label: (r) => (r.unit === "week" ? jump.periodName(r, rules) : null),
-        });
+        })?.settled;
     }
 
     // A task that has moved shows its deadline (OBS-66): when `lineText`, one of its lines, read from `from`, links a
@@ -453,7 +453,7 @@ export default class Schedule {
         if (had && !this.takes(had)) return;
         const rules = plainday.DatePrompt.weekRules();
         const jump = plainday.JumpToDate;
-        plainday.DatePrompt.open("Schedule for", async (result, modal) => {
+        await plainday.DatePrompt.open("Schedule for", async (result, modal) => {
             const dest = this.destination(result, rules);
             modal.close();
             if (dest.path === srcFile.path) { new Notice("Already in this note"); return; }
@@ -546,7 +546,7 @@ export default class Schedule {
             periods: true,
             name: (text) => jump.fromName(text, rules, { ahead: true }),
             label: (r) => (r.unit === "week" ? jump.periodName(r, rules) : null),
-        });
+        })?.settled;
     }
 
     // Whether `note`, a nested task's parent's note, is one Schedule adds a subtask to (OBS-254): a task note, log
@@ -832,7 +832,8 @@ export default class Schedule {
     // Rewrites `file` with `fn(text) → text`: through its editor when it's open in one, changing only
     // the span that differs so the editor keeps its cursor and folds, else through the vault (OBS-181). Only an
     // editor in editing view: one in reading view still has an editor, but an edit there never reaches the file
-    // (as ToggleTimeEntry found, 2026-09-15).
+    // (as ToggleTimeEntry found, 2026-09-15). Each write is told to Undo, which records it for ⌘Z while a command
+    // that keeps a record runs (OBS-390).
     /**
      * @param {TFile} file
      * @param {(text: string) => string} fn
@@ -841,9 +842,16 @@ export default class Schedule {
     async rewrite(file, fn) {
         const view = app.workspace.getLeavesOfType("markdown").map((l) => /** @type {MarkdownView} */ (l.view)).find((v) => v?.file?.path === file.path && v.editor && (v.getMode?.() ?? "source") === "source");
         plainday.TaskIds?.touched?.(file);
-        if (!view) return app.vault.process(file, fn);
+        if (!view) {
+            return app.vault.process(file, (text) => {
+                const out = fn(text);
+                plainday.Undo?.wrote?.(file, text, out);
+                return out;
+            });
+        }
         const before = view.editor.getValue(), after = fn(before);
         if (after === before) return after;
+        plainday.Undo?.wrote?.(file, before, after);
         let s = 0;
         while (s < before.length && s < after.length && before[s] === after[s]) s++;
         let e = 0;
@@ -983,7 +991,7 @@ export default class Schedule {
         const jump = plainday.JumpToDate;
         const title = open ? `Scheduled for ${this.labelOf(open.file)}. Move it to`
             : done ? `${done.task === "-" ? "Canceled" : "Done"} on ${this.labelOf(done.file)}. Reopen it on` : "Schedule for";
-        plainday.DatePrompt.open(title, async (result, modal) => {
+        await plainday.DatePrompt.open(title, async (result, modal) => {
             const dest = this.destination(result, rules);
             modal.close();
             const moved = await this.moveTask({ editor, srcFile, lineNum, lineText, id, lines, restore, named, dest });
@@ -998,7 +1006,7 @@ export default class Schedule {
             periods: true,
             name: (text) => jump.fromName(text, rules, { ahead: true }),
             label: (r) => (r.unit === "week" ? jump.periodName(r, rules) : null),
-        });
+        })?.settled;
     }
 
     // Where task `id` is, among `lines` (its lines, from gather): { open, done, current, sources, kept }. `open`:

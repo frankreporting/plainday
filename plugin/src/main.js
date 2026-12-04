@@ -61,7 +61,7 @@ export default class Plainday extends Plugin {
         if (plainday.plugin !== this) return;
 
         for (const c of COMMANDS) {
-            this.addCommand({ id: c.id, name: c.name, icon: c.icon, callback: () => this.run(c.script, !!c.periodic) });
+            this.addCommand({ id: c.id, name: c.name, icon: c.icon, callback: () => this.run(c.script, !!c.periodic, true) });
         }
 
         this.addSettingTab(new PlaindaySettingTab(this.app, this));
@@ -115,10 +115,11 @@ export default class Plainday extends Plugin {
 
     /**
      * Runs a class's invoke(). A command that needs the periodic notes (`periodic`) says what's wrong
-     * with their source instead, while none is chosen or the chosen one is off (OBS-336).
-     * @param {string} name @param {boolean} [periodic]
+     * with their source instead, while none is chosen or the chosen one is off (OBS-336). A command
+     * (`command`) runs through Undo, which keeps a record for ⌘Z of what Schedule and Due date write (OBS-390).
+     * @param {string} name @param {boolean} [periodic] @param {boolean} [command]
      */
-    async run(name, periodic = false) {
+    async run(name, periodic = false, command = false) {
         /** @type {Record<string, unknown>} */
         const registry = plainday;
         const script = registry[name];
@@ -132,7 +133,8 @@ export default class Plainday extends Plugin {
                 new Notice(notice);
                 return;
             }
-            await script.invoke();
+            const undo = command ? plainday.Undo : null;
+            await (undo ? undo.command(name, () => script.invoke()) : script.invoke());
         } catch (e) {
             new Notice(`Plainday: ${name} failed\n${messageOf(e)}\nSee the developer console for details`);
             console.error(`Plainday: ${name} failed`, e);

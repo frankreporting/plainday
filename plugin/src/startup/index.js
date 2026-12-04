@@ -16,9 +16,10 @@ import SyncProjectName from "./syncProjectName.js";
 import TaskMarkers from "./taskMarkers.js";
 import TimeReportOnStartup from "./timeReportOnStartup.js";
 import TrailingLinks from "./trailingLinks.js";
+import Undo from "./undo.js";
 
 export const CLASSES = {
-    CheckOff, FinishLinkedLogs, FinishPeriodicNotes, InvoicePrint, ListCursor, MoveToProjectMenu, NewNoteGuard, RefoldOnOpen, SyncArea, SyncProjectName, TaskMarkers, TimeReportOnStartup, TrailingLinks,
+    CheckOff, FinishLinkedLogs, FinishPeriodicNotes, InvoicePrint, ListCursor, MoveToProjectMenu, NewNoteGuard, RefoldOnOpen, SyncArea, SyncProjectName, TaskMarkers, TimeReportOnStartup, TrailingLinks, Undo,
 };
 
 // Run once the layout is ready, one after the other, in this order
@@ -35,6 +36,8 @@ export const STARTUP = [
     "TrailingLinks",
     "InvoicePrint",
     "ListCursor",
+    // Before CheckOff, which asks it whether an edit is a command's step (OBS-390)
+    "Undo",
     "CheckOff",
     "TimeReportOnStartup",
 ];

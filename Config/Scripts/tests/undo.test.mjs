@@ -1,0 +1,226 @@
+// Undo (OBS-390): ⌘Z after Schedule, Due date or a tick takes back what it wrote in every note. Here: how a note's
+// changed lines are put back (reapply), and what a record holds and takes back, with the real scripts on the
+// stand-in vault (today is 9/16). The stand-in's editor has no CodeMirror, so a record's steps in the note it ran
+// from, and ⌘Z itself, are plugin/test/undo.test.mjs's, with CodeMirror's own history.
+// Run from the vault root:
+//   node --test "Config/Scripts/tests/*.test.mjs"
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { loadClass } from "../../../plugin/classShape.mjs";
+import { standIn, PLANNER } from "./standInVault.mjs";
+
+const Undo = loadClass("undo.js", vm.createContext({}));
+const day = (d) => `${PLANNER}/days/${d}.md`;
+const COPY = "Projects/Freelance/Pinecrest Library Brochure/Write brochure copy.md";
+const PIN = "Projects/Freelance/Pinecrest Library Brochure/Pinecrest Library Brochure.md";
+const SOURCE = "- [>] Send final copy to Rafe [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe";
+const OPEN = "- [ ] Send final copy to Rafe [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^p7d2qe|↗]] ^p7d2qe";
+const copyNote = (line = SOURCE) => `---\ntags: [task]\nparent: "[[Pinecrest Library Brochure]]"\n---\nCopy for the six panels.\n\n- [x] First draft\n${line}\n\n## Notes\n\n- Keep every panel short.\n`;
+const notes = (extra = {}) => ({
+    [PIN]: "---\ntags: [project]\n---\n## To Do\n\n- [ ] Pick the paper stock\n",
+    [COPY]: copyNote(),
+    [day("2026-09-17")]: `- [ ] Homepage build: category pages\n${OPEN}\n- [ ] Renew the car registration\n`,
+    [day("2026-09-16")]: "- [ ] Water the plants\n",
+    ...extra,
+});
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+// ------------------------------------------------------------------ putting back lines
+
+test("reapply: a note as the command left it goes back whole; one already back is left; nothing to do is nothing", () => {
+    const before = "a\nb\nc\n", after = "a\nB\nc\n";
+    assert.equal(Undo.reapply(after, after, before), before);
+    assert.equal(Undo.reapply(before, after, before), before, "already back");
+    assert.equal(Undo.reapply("x\n", "x\n", "x\n"), "x\n");
+});
+
+test("reapply: lines changed elsewhere since stay; only the command's lines go back", () => {
+    const before = "# Day\n- [ ] Call the printer ^a1\n- [ ] Pay rent ^b2\n";
+    const after = "# Day\n- [x] Call the printer ^a1\n- [ ] Pay rent ^b2\n";
+    const now = "# Day\nNotes typed since\n- [x] Call the printer ^a1\n- [ ] Pay rent ^b2\n- [ ] A new task\n";
+    assert.equal(Undo.reapply(now, after, before), "# Day\nNotes typed since\n- [ ] Call the printer ^a1\n- [ ] Pay rent ^b2\n- [ ] A new task\n");
+});
+
+test("reapply: a line the command changed and you changed since is no one place, so the note is left (null)", () => {
+    const before = "- [ ] Call the printer ^a1\n", after = "- [x] Call the printer ^a1\n";
+    assert.equal(Undo.reapply("- [x] Call the printer about paper ^a1\n", after, before), null);
+    assert.equal(Undo.reapply("", after, before), null, "gone");
+});
+
+test("reapply: a line found twice is told apart by the line above or below it", () => {
+    const before = "## Mon\n- [ ] Stretch\n## Tue\n- [ ] Stretch\n", after = "## Mon\n- [ ] Stretch\n## Tue\n- [x] Stretch\n";
+    assert.equal(Undo.reapply(`Top\n${after}`, after, before), `Top\n${before}`);
+    // Both copies and their neighbours alike: no one place
+    assert.equal(Undo.reapply("x\n- [x] Stretch\ny\nx\n- [x] Stretch\ny\n", "x\n- [x] Stretch\ny\n", "x\n- [ ] Stretch\ny\n"), null);
+});
+
+test("reapply: lines the command added go, and lines it took out come back beside the line that was next to them", () => {
+    const before = "- [ ] One ^a1\n- [ ] Two ^b2\n- [ ] Three ^c3\n", after = "- [ ] One ^a1\n- [ ] Three ^c3\n- [ ] Four ^d4\n";
+    const now = "Since\n- [ ] One ^a1\n- [ ] Three ^c3\n- [ ] Four ^d4\n";
+    assert.equal(Undo.reapply(now, after, before), "Since\n- [ ] One ^a1\n- [ ] Two ^b2\n- [ ] Three ^c3\n");
+    // and the other way, as ⇧⌘Z writes them again
+    assert.equal(Undo.reapply("Since\n" + before, before, after), now);
+});
+
+test("reapply: a note with Windows line ends keeps them", () => {
+    const before = "a\nb\n", after = "a\nB\n";
+    assert.equal(Undo.reapply("x\r\na\r\nB\r\n", after, before), "x\r\na\r\nb\r\n");
+});
+
+test("hunks: the runs of changed lines, in order, between lines both share", () => {
+    assert.deepEqual(plain(Undo.hunks(["a", "b", "c", "d"], ["a", "B", "c", "D", "e"])), [{ a1: 1, a2: 2, b1: 1, b2: 2 }, { a1: 3, a2: 4, b1: 3, b2: 5 }]);
+    assert.deepEqual(plain(Undo.hunks(["a"], ["a"])), []);
+});
+
+// ------------------------------------------------------------------ what a record holds and takes back
+
+// The stand-in's editor has no CodeMirror, so a record that wrote only in other notes gets a step here by hand, as
+// close() gives it one in the editor; it's kept then, as in Obsidian
+const setUp = (options) => {
+    const v = standIn(options);
+    const U = v.plainday.Undo;
+    U.mark = (rec) => { rec.steps.set(rec.next++, { fwd: "[]", inv: "[]", done: true }); };
+    return { v, U, last: () => v.globals.window.pmUndo?.records.at(-1) ?? null };
+};
+// A command run as from the palette, its date box answered with `date`
+const command = async (v, U, script, date, unit = "day") => {
+    let prompt = null;
+    v.plainday.DatePrompt.open = (title, onPick) => { prompt = { onPick }; return {}; };
+    v.tick();
+    await U.command(script, async () => {
+        await v.plainday[script].invoke();
+        if (!prompt) return;
+        U.answered();
+        await prompt.onPick(v.plainday.DatePrompt.result(date, unit), { close() {} });
+    });
+};
+
+test("Schedule from a day: the record holds the note it ran from, the source note's write and the day it made; ⌘Z takes them back, ⇧⌘Z writes them again", async () => {
+    const { v, U, last } = setUp({ notes: notes(), open: day("2026-09-17"), at: 1 });
+    const was = v.notes();
+    await command(v, U, "Schedule", "2026-09-20");
+    const after = v.notes();
+    assert.match(after[day("2026-09-20")], /Send final copy/, "the day made");
+    assert.match(after[COPY], /2026-09-20/, "the forward date followed");
+    const rec = last();
+    assert.equal(rec.name, "Schedule");
+    assert.equal(rec.home, day("2026-09-17"));
+    assert.equal(rec.state, "closed");
+    assert.deepEqual([...rec.notes.keys()], [COPY], "the note it ran from is the editor's; the day made is taken whole");
+    assert.deepEqual([...rec.made.keys()], [day("2026-09-20")]);
+    await U.takeBack(rec);
+    assert.equal(v.notes()[COPY], was[COPY]);
+    assert.deepEqual(plain(v.trashed), [day("2026-09-20")]);
+    assert.equal(v.notes()[day("2026-09-20")], undefined);
+    await U.putBack(rec);
+    assert.equal(v.notes()[COPY], after[COPY]);
+    assert.equal(v.notes()[day("2026-09-20")], after[day("2026-09-20")], "made again as it was");
+    assert.deepEqual(plain(v.notices.filter((n) => /^(Undo|Redo) left/.test(n))), []);
+});
+
+test("Schedule to a week whose folder isn't there: ⌘Z trashes the note, then the folder, ⇧⌘Z makes both again", async () => {
+    const { v, U, last } = setUp({ notes: notes(), open: day("2026-09-17"), at: 1 });
+    await command(v, U, "Schedule", "2026-09-20", "week");
+    const rec = last();
+    const week = [...rec.made.keys()][0];
+    assert.ok(week?.startsWith(`${PLANNER}/weeks/`), week);
+    assert.deepEqual(plain(rec.folders), [`${PLANNER}/weeks`]);
+    const text = v.notes()[week];
+    await U.takeBack(rec);
+    assert.deepEqual(plain(v.trashed), [week, `${PLANNER}/weeks`], "the note, then its folder");
+    assert.equal(v.app.vault.getFolderByPath(`${PLANNER}/weeks`), null);
+    await U.putBack(rec);
+    assert.ok(v.app.vault.getFolderByPath(`${PLANNER}/weeks`));
+    assert.equal(v.notes()[week], text);
+});
+
+test("a note changed since, where the command wrote, is left as it is, named; ⇧⌘Z leaves it too, and a made note changed since stays", async () => {
+    const { v, U, last } = setUp({ notes: notes(), open: day("2026-09-17"), at: 1 });
+    await command(v, U, "Schedule", "2026-09-20");
+    const rec = last();
+    const copy = v.app.vault.getFileByPath(COPY), made = v.app.vault.getFileByPath(day("2026-09-20"));
+    await v.app.vault.process(copy, (t) => t.replace(/- \[>\] Send final copy to Rafe/, "- [>] Send the final copy to Rafe"));
+    await v.app.vault.process(made, (t) => `${t}- [ ] Something typed there\n`);
+    const changed = v.notes();
+    await U.takeBack(rec);
+    assert.equal(v.notes()[COPY], changed[COPY]);
+    assert.equal(v.notes()[day("2026-09-20")], changed[day("2026-09-20")]);
+    assert.deepEqual(plain(v.notices.filter((n) => /^Undo left/.test(n))), ["Undo left Write brochure copy as it is: changed after Schedule", "Undo left 2026-09-20 as it is: changed after Schedule"]);
+    await U.putBack(rec);
+    assert.deepEqual(v.notes(), changed, "nothing written again where the undo wrote nothing");
+});
+
+test("Due date: the deadline it spreads to the task's other notes is recorded, and goes", async () => {
+    const { v, U, last } = setUp({ notes: notes(), open: day("2026-09-17"), at: 1 });
+    const was = v.notes();
+    await command(v, U, "DueDate", "2026-09-25");
+    assert.notEqual(v.notes()[COPY], was[COPY], "the deadline spread");
+    const rec = last();
+    assert.equal(rec.name, "Due date");
+    assert.ok(rec.notes.has(COPY));
+    await U.takeBack(rec);
+    assert.equal(v.notes()[COPY], was[COPY]);
+});
+
+test("nothing is recorded while the date box or a question waits, nor once the box closes without an answer", async () => {
+    const { v, U, last } = setUp({ notes: notes(), open: day("2026-09-17"), at: 1 });
+    const copy = v.app.vault.getFileByPath(COPY);
+    v.plainday.DatePrompt.open = () => ({});
+    await U.command("Schedule", async () => {
+        await v.plainday.Schedule.invoke();
+        // A write meanwhile (the calendar sync, another pane): the box hasn't been answered
+        await v.plainday.Schedule.rewrite(copy, (t) => `${t}- written while the box waits\n`);
+    });
+    assert.equal(last(), null, "a box closed with no answer keeps no record");
+    await U.command("Schedule", async () => {
+        U.answered();
+        const resume = U.pause();
+        await v.plainday.Schedule.rewrite(copy, (t) => `${t}- written while a question waits\n`);
+        resume();
+        await v.plainday.Schedule.rewrite(copy, (t) => `${t}- written after it\n`);
+    });
+    const rec = last();
+    assert.match(rec.notes.get(COPY).before, /written while a question waits/);
+    assert.doesNotMatch(rec.notes.get(COPY).before, /written after it/);
+});
+
+test("a command not on Undo's list, or with no note open in editing view, runs with no record", async () => {
+    const { v, U, last } = setUp({ notes: notes(), open: day("2026-09-17"), at: 1 });
+    let ran = 0;
+    await U.command("AddTaskNote", async () => { ran++; U.answered(); });
+    assert.equal(ran, 1);
+    assert.equal(last(), null);
+    v.reading(true);
+    await U.command("Schedule", async () => { ran++; U.answered(); });
+    assert.equal(ran, 2);
+    assert.equal(last(), null);
+});
+
+test("a tick: what CheckOff writes for it is recorded under it, and goes", async () => {
+    const { v, U, last } = setUp({ notes: notes(), open: day("2026-09-17"), at: 1 });
+    const was = v.notes();
+    // As CheckOff's listener runs a tick's jobs: within the record its first step opened, then closed
+    const rec = U.open(Undo.TICK, day("2026-09-17"), "recording");
+    await U.within(rec, () => v.click());
+    await U.close(rec);
+    assert.match(v.notes()[COPY], /- \[x\] Send final copy/);
+    assert.equal(last(), rec);
+    assert.deepEqual([...rec.notes.keys()], [COPY]);
+    await U.takeBack(rec);
+    assert.equal(v.notes()[COPY], was[COPY]);
+});
+
+test("the answer to a [>] box's question is recorded as what you picked, from the note you answered in", async () => {
+    const open = `- [ ] Send final copy to Rafe [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^p7d2qe|↗]] ^p7d2qe`;
+    const sent = "- [>] Send final copy to Rafe [[2026-09-18#^p7d2qe|9/18]] ^p7d2qe";
+    const { v, U, last } = setUp({ notes: notes({ [day("2026-09-17")]: `${sent}\n`, [day("2026-09-18")]: `${open}\n`, [COPY]: copyNote(SOURCE.replace("2026-09-17#^p7d2qe|9/17", "2026-09-18#^p7d2qe|9/18")) }), open: day("2026-09-17"), at: 0 });
+    const was = v.notes();
+    await v.click({ answer: "Mark done" });
+    const rec = last();
+    assert.equal(rec.name, "Mark done");
+    assert.equal(rec.home, day("2026-09-17"));
+    assert.ok(rec.notes.size, "it wrote in the task's other notes");
+    await U.takeBack(rec);
+    for (const p of rec.notes.keys()) assert.equal(v.notes()[p], was[p], p);
+});

@@ -202,6 +202,8 @@ test("the preview line, and the same date spelled out", () => {
 // The prompt, reading with the recorded answers as Plainday's own reader, and `plugin` as Revived
 const harness = (plugin = null) => {
     const frames = [], picks = [], notices = [];
+    // Undo's answered(), counted (OBS-390)
+    const undo = { answered: 0 };
     const el = () => {
         const e = { classes: [], text: "", listeners: {}, children: [] };
         e.addClass = (...c) => { e.classes.push(...c); };
@@ -216,7 +218,7 @@ const harness = (plugin = null) => {
     class Modal {
         constructor() { this.titleEl = el(); this.contentEl = el(); this.closed = false; }
         open() { this.onOpen?.(); }
-        close() { this.closed = true; }
+        close() { this.closed = true; this.onClose?.(); }
     }
     class TextComponent {
         constructor() { this.inputEl = el(); this.value = ""; input = this; }
@@ -230,14 +232,14 @@ const harness = (plugin = null) => {
     const { dp } = load({
         notices,
         moment,
-        plainday: { DateWords: { at: () => revived(SUN) } },
+        plainday: { DateWords: { at: () => revived(SUN) }, Undo: { answered: () => { undo.answered++; } } },
         app: { plugins: { getPlugin: (id) => (id === "nldates-revived" ? plugin : null), plugins: {} } },
         requestAnimationFrame: (fn) => frames.push(fn),
         Modal, TextComponent,
     });
     const type = (text) => { input.value = text; input.change(); };
     const enter = (extra = {}) => input.inputEl.listeners.keydown({ key: "Enter", preventDefault() {}, ...extra });
-    return { dp, frames, picks, notices, type, enter, onPick: (r, modal) => { picks.push(r.date); modal.close(); } };
+    return { dp, frames, picks, notices, undo, type, enter, onPick: (r, modal) => { picks.push(r.date); modal.close(); } };
 };
 
 test("prompt: the preview follows the typing, and Enter on a word it can't read picks nothing", () => {
@@ -278,6 +280,33 @@ test("prompt: a pick that fails can be tried again", async () => {
     await new Promise((r) => setTimeout(r, 0));
     h2.enter();
     assert.equal(later, 2);
+});
+
+test("prompt: settled once the pick's work is done, not when it closes the box; or once the box closes with no pick; Enter starts a command's record (OBS-390)", async () => {
+    const h = harness();
+    let finish;
+    const modal = h.dp.open("Schedule for", async (r, m) => { m.close(); await new Promise((ok) => { finish = ok; }); h.picks.push(r.date); });
+    let done = false;
+    void modal.settled.then(() => { done = true; });
+    h.type("friday");
+    h.enter();
+    assert.equal(h.undo.answered, 1);
+    await new Promise((ok) => setTimeout(ok, 0));
+    assert.equal(done, false, "the box closed, its work not yet done");
+    finish();
+    await modal.settled;
+    assert.deepEqual(h.picks, ["2026-10-02"]);
+    const esc = harness();
+    const closed = esc.dp.open("Due date", esc.onPick);
+    closed.close();
+    await closed.settled;
+    assert.equal(esc.undo.answered, 0, "Esc answers nothing");
+    const failing = harness();
+    const box = failing.dp.open("Due date", async (r, m) => { m.close(); throw new Error("boom"); });
+    failing.type("friday");
+    failing.enter();
+    await box.settled;
+    assert.deepEqual(failing.notices, ["Due date failed — check console"]);
 });
 
 test("prompt: without Natural Language Dates, it opens and reads all the same, and asks for nothing (OBS-139)", () => {

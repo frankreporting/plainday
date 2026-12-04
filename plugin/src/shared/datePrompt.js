@@ -281,7 +281,9 @@ export default class DatePrompt {
     // Opens the prompt. `onPick(result, modal, event)` runs on Enter and closes the modal itself; if it
     // fails, Enter can be tried again. `periods`, `name` and `nearest` as in read(); `label(result)` adds a word
     // to the preview. `extra(contentEl, { focus })` adds anything under the preview, and `focus()`
-    // puts the cursor back in the box. Returns the modal.
+    // puts the cursor back in the box. Returns the modal, whose `settled` resolves once `onPick` is done, or once
+    // the box closes with none running: a command that awaits it is done when its writes are (OBS-390). Enter
+    // starts the record of a command that keeps one (Undo.answered).
     /**
      * @param {string} title
      * @param {(result: DateResult, modal: Modal, event: KeyboardEvent) => unknown} onPick
@@ -292,13 +294,15 @@ export default class DatePrompt {
      *   label?: ((result: DateResult) => string | null) | null,
      *   extra?: (contentEl: HTMLElement, controls: { focus: () => void }) => void,
      * }} [options]
-     * @returns {Modal}
+     * @returns {Modal & { settled: Promise<void> }}
      */
     open(title, onPick, { periods = false, name = null, nearest = false, label = null, extra } = {}) {
         let weekStart = 0;
         try { weekStart = this.weekRules().weekStart; } catch { weekStart = 0; }
 
-        const modal = new Modal(app);
+        /** @type {() => void} */
+        let settle = () => {};
+        const modal = Object.assign(new Modal(app), { settled: new Promise((/** @type {(v?: void) => void} */ r) => { settle = r; }) });
         modal.titleEl.setText(title);
         const input = new TextComponent(modal.contentEl);
         input.inputEl.addClass("plainday-wide-input");
@@ -307,7 +311,7 @@ export default class DatePrompt {
 
         /** @type {DateResult | null} */
         let result = null;
-        let picked = false;
+        let picked = false, closed = false;
         const update = () => {
             const text = input.getValue();
             result = this.read(text, { periods, weekStart, name, nearest });
@@ -318,6 +322,7 @@ export default class DatePrompt {
             picked = false;
             console.error(`${title}:`, err);
             new Notice(`${title} failed — check console`);
+            if (closed) settle();
         };
         input.onChange(update);
         input.inputEl.addEventListener("keydown", (e) => {
@@ -327,12 +332,14 @@ export default class DatePrompt {
             update();
             if (!result) { new Notice("Couldn't read that date"); return; }
             picked = true;
+            plainday.Undo?.answered?.();
             try {
-                Promise.resolve(onPick(result, modal, e)).catch(failed);
+                Promise.resolve(onPick(result, modal, e)).then(() => settle(), failed);
             } catch (err) {
                 failed(err);
             }
         });
+        modal.onClose = () => { closed = true; if (!picked) settle(); };
 
         // Focus once the modal is open and the hotkey's keydown is over; focusing straight after
         // open() fights the editor for focus, and the first key typed can land in the note (OBS-50)

@@ -153,7 +153,7 @@ export default class DueDate {
         const foldBefore = view.currentMode.getFoldInfo?.();
 
         const file = view.file;
-        plainday.DatePrompt.open("Due date", async ({ m }, modal) => {
+        await plainday.DatePrompt.open("Due date", async ({ m }, modal) => {
             const lineText = editor.getLine(lineNum);
             // The date box waited on you: don't write into a line that changed meanwhile (rule 12)
             if (lineText !== read) {
@@ -163,8 +163,9 @@ export default class DueDate {
             }
             const change = this.placement(lineText, this.dueLink(m));
 
-            // Insert while the modal is still open — same order NLD uses
-            editor.replaceRange(change.text, { line: lineNum, ch: change.from }, { line: lineNum, ch: change.to });
+            // Insert while the modal is still open — same order NLD uses. Tagged as the system's write, so ⌘Z takes it
+            // back with the deadlines it spreads (OBS-390)
+            editor.replaceRange(change.text, { line: lineNum, ch: change.from }, { line: lineNum, ch: change.to }, plainday.Schedule.constructor.ORIGIN);
             // The cursor stays where it was, on the line or under it
             editor.setCursor(lineNum !== cursor.line ? cursor : { line: lineNum, ch: this.cursorAfter(cursor.ch, change) });
             modal.close();
@@ -181,7 +182,7 @@ export default class DueDate {
 
             // The rest of the task follows, searched only now, so the date box never waits on it (OBS-229)
             if (file && plainday.TaskChange) await this.spread({ file, at: lineNum }, m);
-        });
+        })?.settled;
     }
 
     // Every other line of the task on line `start` ({ file, at }, the one just written) gets the same 🚩, and

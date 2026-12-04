@@ -305,7 +305,7 @@ test("confirmMove: the note to decide about, highlighted with what it is, then w
     let opened;
     const Cls = vm.runInContext(
         classScript("addTaskNote.js") + "\n;AddTaskNote",
-        withWindow(vm.createContext({ app: { metadataCache: { getFileCache: (f) => f.cache ?? null } }, Modal, ButtonComponent, requestAnimationFrame: () => {}, setTimeout })),
+        withWindow(vm.createContext({ app: { metadataCache: { getFileCache: (f) => f.cache ?? null } }, plainday: {}, Modal, ButtonComponent, requestAnimationFrame: () => {}, setTimeout })),
     );
     const helper = new Cls();
     helper.isArea = (f) => f.basename === "Household";
@@ -422,7 +422,7 @@ test("makeFolder: a logs folder it makes gets Navigator's history icon; another 
         },
         plugins: { plugins: { "notebook-navigator": { api: { metadata: { setFolderMeta: async (f, meta) => icons.push([f.path, meta]) } } } } },
     };
-    const Cls = vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", withWindow(vm.createContext({ app, console })));
+    const Cls = vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", withWindow(vm.createContext({ app, plainday: {}, console })));
     const helper = new Cls();
     await helper.makeFolder("Projects/B/›logs");
     await helper.makeFolder("Projects/C");
@@ -435,7 +435,7 @@ test("makeFolder: a logs folder it makes gets Navigator's history icon; another 
     app.plugins.plugins["notebook-navigator"] = { api: { metadata: { setFolderMeta: async () => { throw new Error("no"); } } } };
     const errors = [];
     const quiet = new (vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote",
-        withWindow(vm.createContext({ app, console: { error: (...a) => errors.push(a.join(" ")) } }))))();
+        withWindow(vm.createContext({ app, plainday: {}, console: { error: (...a) => errors.push(a.join(" ")) } }))))();
     await quiet.makeFolder("Projects/E/›logs");
     assert.equal(made.at(-1), "Projects/E/›logs", "an icon that can't be set doesn't stop the folder");
     assert.equal(errors.length, 1);

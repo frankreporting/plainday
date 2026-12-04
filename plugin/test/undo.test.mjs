@@ -1,0 +1,304 @@
+// Undo (OBS-390) with CodeMirror's own history: one ⌘Z in the note a command ran from takes back every one of its
+// steps there and what it wrote in other notes, and ⇧⌘Z writes it all again. The editor is a real EditorState with
+// Obsidian's history, and Undo's real editor extension; the notes elsewhere are a stand-in vault. What a record holds,
+// with the real Schedule and CheckOff, is Config/Scripts/tests/undo.test.mjs's.
+//
+// Run from the repository root, after `npm ci`: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { history, historyField, invertedEffects, isolateHistory, redo, undo } from "@codemirror/commands";
+import { loadClass } from "../classShape.mjs";
+
+const ORIGIN = "obsidian-pm";
+const HOME = "Reference/Planner/days/2026-09-17.md", OTHER = "Projects/Kestrel/Draft wireframes.md";
+
+// A stand-in vault, Plainday and Obsidian's editor around a real EditorState per open note
+function setUp(notes = {}) {
+    const vault = new Map(Object.entries({ [HOME]: "- [ ] Draft the wireframes ^w2h5nf\n- [ ] Call the printer\n", [OTHER]: "# Draft wireframes\n\n- [>] Draft the wireframes [[2026-09-17#^w2h5nf|9/17]] ^w2h5nf\n", ...notes }));
+    const files = new Map();
+    const fileOf = (p) => (vault.has(p) ? (files.get(p) ?? files.set(p, { path: p, basename: p.split("/").pop().replace(/\.md$/, "") }).get(p)) : null);
+    const notices = [], trashed = [];
+    // The note an editor shows, read by Undo as Obsidian's editorInfoField gives it
+    let opening = null;
+    const editorInfoField = StateField.define({ create: () => ({ file: opening }), update: (v) => v });
+    const views = new Map();
+    const app = {
+        workspace: {
+            editorExtensions: [],
+            updateOptions() {},
+            getActiveViewOfType: () => views.get(HOME) ?? null,
+            getLeavesOfType: () => [...views.values()].map((view) => ({ view })),
+        },
+        vault: {
+            getFileByPath: fileOf,
+            getFolderByPath: () => null,
+            getAbstractFileByPath: fileOf,
+            process: async (f, fn) => { const t = fn(vault.get(f.path)); vault.set(f.path, t); return t; },
+            create: async (p, t) => { vault.set(p, t); return fileOf(p); },
+        },
+        fileManager: { trashFile: async (f) => { vault.delete(f.path); trashed.push(f.path); } },
+    };
+    let slot = null;
+    const plainday = {
+        plugin: { registerEditorExtension: (e) => { slot = e; } },
+        TaskIds: { readNow: async (f) => views.get(f.path)?.editor.getValue() ?? vault.get(f.path), touched() {} },
+        // A tick CheckOff follows: here, any edit of yours that changes a box
+        CheckOff: { ticks: (tr) => !tr.annotation(Transaction.userEvent)?.startsWith(ORIGIN) && /\[[x ]\]/.test(tr.newDoc.toString()) && tr.startState.doc.toString().replace(/\[x\]/g, "[ ]") === tr.newDoc.toString().replace(/\[x\]/g, "[ ]") },
+    };
+    const context = vm.createContext({
+        EditorView, EditorState, StateEffect, Transaction, invertedEffects, isolateHistory, undo, redo, editorInfoField,
+        MarkdownView: class {}, Notice: class { constructor(m) { notices.push(m); } }, app, plainday, console,
+    });
+    const Undo = loadClass("undo.js", context);
+    const U = new Undo();
+    plainday.Undo = U;
+    // Each transaction a test's editors made, and what Undo said each one was (stepOf, as CheckOff asks)
+    const seen = [];
+    // A note open in editing view: its EditorState with Obsidian's history and Plainday's extensions, dispatching
+    // as an EditorView does and running the update listeners after each edit
+    const open = (path) => {
+        opening = fileOf(path);
+        const spy = EditorView.updateListener.of((u) => { for (const tr of u.transactions) seen.push({ tr, step: U.stepOf(tr) }); });
+        let state = EditorState.create({ doc: vault.get(path), extensions: [history(), editorInfoField, slot, spy] });
+        const cm = {
+            get state() { return state; },
+            dispatch(spec) {
+                const tr = spec instanceof Transaction ? spec : state.update(spec);
+                state = tr.state;
+                vault.set(path, state.doc.toString());
+                for (const l of state.facet(EditorView.updateListener)) l({ transactions: [tr], view: cm, state });
+            },
+            // A tab switched away and back, or the note closed and opened: the history kept as JSON, as Obsidian
+            // keeps it, which drops effects
+            reload() {
+                state = EditorState.fromJSON(state.toJSON({ history: historyField }), { extensions: [history(), editorInfoField, slot, spy] }, { history: historyField });
+            },
+        };
+        const editor = {
+            cm,
+            getValue: () => cm.state.doc.toString(),
+            replaceRange: (text, from, to) => cm.dispatch({ changes: { from, to, insert: text }, userEvent: ORIGIN }),
+        };
+        const view = { file: opening, editor, getMode: () => "source" };
+        views.set(path, view);
+        return cm;
+    };
+    // Undo's queue and the chain's ⌘Zs, done
+    const settle = async () => {
+        for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+        await context.window.pmUndo?.queue;
+    };
+    // A write in another note through the vault, as Schedule.rewrite makes one
+    const write = async (path, fn) => {
+        const before = vault.get(path), after = fn(before);
+        U.wrote(fileOf(path), before, after);
+        vault.set(path, after);
+    };
+    // Your own typing at the end of the note
+    const type = (cm, text) => cm.dispatch({ changes: { from: cm.state.doc.length, insert: text }, userEvent: "input.type" });
+    return { U, vault, notices, trashed, seen, open, settle, write, type, kept: () => context.window.pmUndo, edit: (cm, from, to, insert) => cm.dispatch({ changes: { from, to, insert }, userEvent: ORIGIN }) };
+}
+
+// A command that changes two lines of the note it ran from, in two writes, and a line in another note
+const schedule = async (s, cm) => {
+    await s.U.command("Schedule", async () => {
+        s.U.answered();
+        s.edit(cm, 3, 4, ">");
+        await s.write(OTHER, (t) => t.replace("[>] Draft the wireframes [[2026-09-17#^w2h5nf|9/17]]", "[ ] Draft the wireframes"));
+        const at = cm.state.doc.toString().indexOf("Call the printer");
+        s.edit(cm, at, at, "Today: ");
+    });
+};
+
+test("one ⌘Z takes back every step in the note and the write in another; ⇧⌘Z writes them all again; typing after comes off first", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    const before = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
+    await schedule(s, cm);
+    const after = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
+    assert.notEqual(after.home, before.home);
+    s.type(cm, "typed after");
+    undo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), after.home, "the first ⌘Z takes back the typing");
+    assert.equal(s.vault.get(OTHER), after.other);
+    undo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), before.home, "one ⌘Z, both steps");
+    assert.equal(s.vault.get(OTHER), before.other, "and the other note");
+    redo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), after.home, "one ⇧⌘Z, both steps again");
+    assert.equal(s.vault.get(OTHER), after.other);
+    redo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), `${after.home}typed after`);
+    assert.deepEqual(s.notices, []);
+});
+
+test("each ⌘Z and ⇧⌘Z of a step is one CheckOff leaves alone; your own edits aren't", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    await schedule(s, cm);
+    s.type(cm, "x");
+    s.seen.length = 0;
+    undo(cm);
+    await s.settle();
+    undo(cm);
+    await s.settle();
+    const undos = s.seen.filter((x) => /^undo/.test(x.tr.annotation(Transaction.userEvent)));
+    assert.deepEqual(undos.map((x) => !!x.step), [false, true, true], "the typing, then the two steps");
+});
+
+test("after the tab switched away and back, the history kept as JSON: ⌘Z still finds the steps by their changes", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    const before = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
+    await schedule(s, cm);
+    const after = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
+    cm.reload();
+    undo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), before.home);
+    assert.equal(s.vault.get(OTHER), before.other);
+    redo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), after.home);
+    assert.equal(s.vault.get(OTHER), after.other);
+});
+
+test("after Plainday reloads, the steps already in the history still match", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    const before = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
+    await schedule(s, cm);
+    s.U.deconstructor();
+    await s.U.invoke();
+    undo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), before.home);
+    assert.equal(s.vault.get(OTHER), before.other);
+});
+
+test("an edit Obsidian makes twice gets one step", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    await s.U.command("Schedule", async () => {
+        s.U.answered();
+        const step = s.kept().step;
+        const spec = { changes: { from: 3, to: 4, insert: ">" }, userEvent: ORIGIN };
+        const first = cm.state.update(spec);
+        const again = cm.state.update({ ...spec, effects: first.effects });
+        assert.equal(again.effects.filter((e) => e.is(step)).length, 1);
+        cm.dispatch(again);
+    });
+    assert.equal(s.kept().records.at(-1).steps.size, 1);
+});
+
+test("a command that wrote only in other notes gets a step with no changes, so ⌘Z in the note it ran from reaches it", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    const before = s.vault.get(OTHER);
+    const home = cm.state.doc.toString();
+    await s.U.command("DueDate", async () => {
+        s.U.answered();
+        await s.write(OTHER, (t) => t.replace("^w2h5nf", "[[2026-09-25|🚩 9/25]] ^w2h5nf"));
+    });
+    undo(cm);
+    await s.settle();
+    assert.equal(s.vault.get(OTHER), before);
+    assert.equal(cm.state.doc.toString(), home);
+});
+
+test("a tick: ⌘Z takes back the tick and what CheckOff wrote for it in the task's other note", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    const before = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
+    // Your click on the box: the tick's record is made with its first step
+    cm.dispatch({ changes: { from: 3, to: 4, insert: "x" } });
+    const rec = s.kept().records.at(-1);
+    assert.equal(rec.name, "the tick");
+    // What CheckOff then writes, within the record, which closes after it
+    await s.U.within(rec, () => s.write(OTHER, (t) => t.replace("[>]", "[x]")));
+    await s.U.close(rec);
+    undo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), before.home);
+    assert.equal(s.vault.get(OTHER), before.other);
+});
+
+test("a ⌘Z the chain sends that reaches your own edit between two steps puts it back and stops; the next ⌘Zs go on", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    const before = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
+    await s.U.command("Schedule", async () => {
+        s.U.answered();
+        s.edit(cm, 3, 4, ">");
+        await s.write(OTHER, (t) => t.replace("[>]", "[ ]"));
+        s.type(cm, "typed between");
+        s.edit(cm, 0, 0, "Top\n");
+    });
+    undo(cm);
+    await s.settle();
+    assert.match(cm.state.doc.toString(), /typed between$/, "your edit stays");
+    assert.doesNotMatch(cm.state.doc.toString(), /^Top/, "the last step went");
+    assert.notEqual(s.vault.get(OTHER), before.other, "the other note waits for the first step");
+    undo(cm);
+    await s.settle();
+    undo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), before.home);
+    assert.equal(s.vault.get(OTHER), before.other);
+});
+
+test("⌘Z of a command whose write in another note was changed there since leaves that note, and says so", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    await schedule(s, cm);
+    s.vault.set(OTHER, s.vault.get(OTHER).replace("- [ ] Draft the wireframes", "- [ ] Draft the wireframes for the homepage"));
+    const changed = s.vault.get(OTHER);
+    undo(cm);
+    await s.settle();
+    assert.equal(s.vault.get(OTHER), changed);
+    assert.deepEqual(s.notices, ["Undo left Draft wireframes as it is: changed after Schedule"]);
+});
+
+test("the other note open in a tab: ⌘Z there afterwards takes back Undo's write, then the command's, and never garbles the line", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const other = s.open(OTHER);
+    const cm = s.open(HOME);
+    const before = { home: cm.state.doc.toString(), other: other.state.doc.toString() };
+    await s.U.command("Schedule", async () => {
+        s.U.answered();
+        s.edit(cm, 3, 4, ">");
+        // As Schedule.rewrite writes a note open in editing view: through its editor, with the system's tag
+        const was = other.state.doc.toString(), at = was.indexOf("[>]") + 1;
+        s.U.wrote({ path: OTHER }, was, `${was.slice(0, at)} ${was.slice(at + 1)}`);
+        s.edit(other, at, at + 1, " ");
+    });
+    const after = { home: cm.state.doc.toString(), other: other.state.doc.toString() };
+    undo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), before.home);
+    assert.equal(other.state.doc.toString(), before.other, "through its editor");
+    undo(other);
+    await s.settle();
+    assert.equal(other.state.doc.toString(), after.other, "⌘Z there takes back Undo's write");
+    undo(other);
+    await s.settle();
+    assert.equal(other.state.doc.toString(), before.other, "and then the command's");
+    assert.deepEqual(s.notices, []);
+});
