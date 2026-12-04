@@ -1,10 +1,10 @@
-import { editorInfoField, editorLivePreviewField, Keymap, moment } from "obsidian";
+import { editorInfoField, editorLivePreviewField, Keymap, moment, Platform } from "obsidian";
 import { Decoration, EditorView, keymap, ViewPlugin } from "@codemirror/view";
 import { EditorSelection, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
-import { foldedRanges } from "@codemirror/language";
+import { foldedRanges, syntaxTree } from "@codemirror/language";
 import { app, plainday } from "../host.js";
 
-/** @import { EventRef, Events, TFile, View, WorkspaceLeaf } from "obsidian" */
+/** @import { EventRef, Events, MarkdownFileInfo, TFile, View, WorkspaceLeaf } from "obsidian" */
 /** @import { DecorationSet, ViewUpdate } from "@codemirror/view" */
 /** @import { Extension, Range, StateEffectType, Text } from "@codemirror/state" */
 /** @import { CmEditor, MomentFn } from "../host.js" */
@@ -71,6 +71,12 @@ export default class TrailingLinks {
     //   - A click on one of them opens that link, and a hover asks Page Preview for that link's note
     //     (OBS-377). Obsidian finds a clicked or hovered link from where the pointer is in the text,
     //     which the moved, reordered links throw off.
+    //   - On a phone or tablet, a faint ⋮ in the page's right margin, level with the first row of every
+    //     task and event line, opens that line's Task menu (OBS-358, Brian, 12/2): a tap puts the cursor
+    //     at the end of the line's text and opens the menu, without bringing up the keyboard first. Only
+    //     in notes in Plainday's folders, where the menu's actions work, and not on a line Obsidian shows
+    //     as code or a comment. The desktop has none: ⌘Y opens the menu there. Drawn by the CSS, so the
+    //     line's text keeps its width and the caret can't reach it.
     // It only draws the lines on screen, and while you type only the edited line and the lines
     // nested under it; a cursor move redraws only the lines it left and reached that have an ID.
     //
@@ -93,6 +99,11 @@ export default class TrailingLinks {
     // measured again this often, for this long at most; after that the guess stays.
     static RETRY_MS = 100;
     static RETRY_FOR_MS = 5000;
+    // The Task menu's button (OBS-358): as wide as the page's right margin, within these
+    static MENU_MIN_PX = 20;
+    static MENU_MAX_PX = 32;
+    // A touch that moves further than this is a scroll, not a tap
+    static TAP_SLOP_PX = 10;
 
     // The layout is in styles.css, keyed to the classes the extension puts on a line:
     //   .pm-trail-line  the line, with --pm-run-w (the links' width) and --pm-word-w (the last word's,
@@ -104,6 +115,9 @@ export default class TrailingLinks {
     //                   and .pm-trail-overdue on a due date that's passed; and around a shown task ID,
     //                   with .pm-trail-id
     //   .pm-project-name  a ⭕/🗃️ link's alias, with data-pm-name, drawn as that name
+    //   .pm-menu-line   a line with the Task menu's button (OBS-358), drawn as its ::after; the editor's
+    //                   scroller has --pm-menu-w (the button's width) and --pm-menu-pad (the room a line
+    //                   gives up for it when the page's margin is narrower than MENU_MIN_PX)
 
     // A task or event line: a list item with a checkbox
     static TASK_LINE = /^\s*[-*+] \[.\] /;
@@ -514,6 +528,161 @@ export default class TrailingLinks {
         });
     }
 
+    // ---------------------------------------------------------------- the Task menu's button (OBS-358)
+
+    // Whether the lines of an editor get the button: on a phone or tablet (`mobile`), in Live Preview
+    // (`live`), in a note in Plainday's folders (`owner`, the editor's note), where the menu's actions work
+    /**
+     * @param {MarkdownFileInfo | null | undefined} owner
+     * @param {boolean} live
+     * @param {boolean} mobile
+     * @returns {boolean}
+     */
+    static menusFor(owner, live, mobile) {
+        return mobile && live && !!owner?.file && !!plainday.TaskIds?.inSystem(owner.file);
+    }
+
+    // Whether line `text` gets the button, in an editor whose lines get them: a task or event line (a
+    // checkbox), done ones too, but not one Obsidian shows as code or a comment (`hidden`, hiddenAt)
+    /**
+     * @param {string} text
+     * @param {boolean} [hidden]
+     * @returns {boolean}
+     */
+    static menuLine(text, hidden = false) {
+        return !hidden && TrailingLinks.TASK_LINE.test(text);
+    }
+
+    // Whether Obsidian's syntax tree has the text at `pos` in a code block or a comment, where it's no
+    // task line (as the Task menu has no actions there, OBS-356)
+    /**
+     * @param {{ resolveInner(pos: number, side?: -1 | 0 | 1): { name: string, parent: unknown } }} tree
+     * @param {number} pos
+     * @returns {boolean}
+     */
+    static hiddenAt(tree, pos) {
+        for (let n = /** @type {{ name: string, parent: unknown } | null} */ (tree.resolveInner(pos, 1)); n; n = /** @type {{ name: string, parent: unknown } | null} */ (n.parent)) {
+            if (/codeblock|comment/i.test(n.name)) return true;
+        }
+        return false;
+    }
+
+    // The button's width and the room a line gives up for it, from `gap`, the page's right margin past
+    // the lines: the margin, up to MENU_MAX_PX, and when it's narrower than MENU_MIN_PX, that width with
+    // the rest taken from the line
+    /**
+     * @param {number} gap
+     * @returns {{ w: number, pad: number }}
+     */
+    static menuRoom(gap) {
+        const T = TrailingLinks;
+        const g = Math.max(0, Math.floor(gap));
+        return g >= T.MENU_MIN_PX ? { w: Math.min(g, T.MENU_MAX_PX), pad: 0 } : { w: T.MENU_MIN_PX, pad: T.MENU_MIN_PX - g };
+    }
+
+    // The page's right margin past the lines, in px: from the lines' right edge to the scroller's, inside
+    // its scrollbar
+    /** @param {EditorView} v @returns {number} */
+    static gapOf(v) {
+        const s = v.scrollDOM, c = v.contentDOM;
+        const cs = c.ownerDocument.defaultView?.getComputedStyle(c);
+        const right = c.getBoundingClientRect().right - (parseFloat(cs?.paddingRight ?? "") || 0) - (parseFloat(cs?.borderRightWidth ?? "") || 0);
+        return s.getBoundingClientRect().left + s.clientLeft + s.clientWidth - right;
+    }
+
+    // Whether a point is on the button of a line whose box is `rect`: past the line's text (`pad`, the room
+    // the line gives up for it), on the line's first row (`lh` high)
+    /**
+     * @param {{ top: number, right: number }} rect
+     * @param {number} pad
+     * @param {number} lh
+     * @param {number} x
+     * @param {number} y
+     * @returns {boolean}
+     */
+    static onButton(rect, pad, lh, x, y) {
+        return x >= rect.right - pad && y >= rect.top && y < rect.top + lh;
+    }
+
+    // The line whose button a press at (x, y) on `target` is on, or null. The button is the line's ::after,
+    // so a press on it has the line for its target.
+    /**
+     * @param {EventTarget | null} target
+     * @param {number} x
+     * @param {number} y
+     * @returns {HTMLElement | null}
+     */
+    static buttonAt(target, x, y) {
+        const line = /** @type {HTMLElement | null | undefined} */ (/** @type {Element | null} */ (target)?.closest?.(".pm-menu-line"));
+        if (!line) return null;
+        const rect = line.getBoundingClientRect();
+        const cs = line.ownerDocument.defaultView?.getComputedStyle(line);
+        const pad = parseFloat(cs?.paddingRight ?? "") || 0;
+        const lh = parseFloat(cs?.lineHeight ?? "") || rect.height;
+        return TrailingLinks.onButton(rect, pad, lh, x, y) ? line : null;
+    }
+
+    // A handler for the editor's pointer, mouse and touch events, caught on the way down: a press on a
+    // button runs `act` with its line, and nothing else sees it, so neither CodeMirror nor the phone
+    // focuses the note, which would bring up the keyboard first. A touch is a tap only when it ends on the
+    // button it started on without moving: one that moves scrolls the page as before. `at` finds the line
+    // a press is on (buttonAt).
+    /**
+     * @param {(line: HTMLElement) => void} act
+     * @param {(target: EventTarget | null, x: number, y: number) => HTMLElement | null} [at]
+     * @returns {(e: Event) => void}
+     */
+    static buttonEvents(act, at = TrailingLinks.buttonAt) {
+        const T = TrailingLinks;
+        /** @type {{ line: HTMLElement, x: number, y: number } | null} */
+        let touch = null;
+        // When a tap last ran, so the click a phone may still send after it runs nothing
+        let tapped = 0;
+        return (e) => {
+            const te = /** @type {TouchEvent} */ (e);
+            const point = e.type.startsWith("touch") ? (te.changedTouches ?? te.touches)?.[0] : /** @type {MouseEvent} */ (e);
+            if (!point) return;
+            const line = at(e.target, point.clientX, point.clientY);
+            if (e.type === "touchstart") {
+                touch = line && te.touches.length === 1 ? { line, x: point.clientX, y: point.clientY } : null;
+                return;
+            }
+            if (e.type === "touchcancel") { touch = null; return; }
+            if (e.type === "touchend") {
+                const start = touch;
+                touch = null;
+                if (!start || line !== start.line || Math.hypot(point.clientX - start.x, point.clientY - start.y) > T.TAP_SLOP_PX) return;
+                e.preventDefault();
+                e.stopPropagation();
+                tapped = Date.now();
+                act(line);
+                return;
+            }
+            if (!line) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.type === "click" && Date.now() - tapped > 800) act(line);
+        };
+    }
+
+    // A press on a line's button: the line's note becomes the active one, without focus, so the page
+    // doesn't jump; the cursor goes to the end of the line's text, as a tap there puts it; then the Task
+    // menu opens for the line, as ⌘Y opens it. `pos` is where the line starts.
+    /**
+     * @param {EditorView} v
+     * @param {number} pos
+     * @param {NameReader} [read]
+     * @returns {Promise<void>}
+     */
+    static async press(v, pos, read) {
+        const owner = /** @type {(MarkdownFileInfo & { leaf?: WorkspaceLeaf }) | undefined} */ (v.state.field(editorInfoField, false));
+        if (!owner?.leaf) return;
+        app.workspace.setActiveLeaf(owner.leaf, { focus: false });
+        const line = v.state.doc.lineAt(pos);
+        v.dispatch({ selection: { anchor: line.from + (TrailingLinks.textEnd(line.text, read) ?? line.length) }, userEvent: "select" });
+        await plainday.TaskMenu.invoke();
+    }
+
     // ---------------------------------------------------------------- the editor extension
 
     async invoke() {
@@ -522,6 +691,8 @@ export default class TrailingLinks {
         this.deconstructor();
         const T = TrailingLinks;
         const ws = app.workspace;
+        // A phone or tablet gets the Task menu's button (OBS-358)
+        const mobile = Platform.isMobile;
 
         // One registered slot per load of Plainday; a rerun swaps what's in it
         const kept = /** @type {HandleWindow} */ (window).pmTrailingLinks;
@@ -555,6 +726,9 @@ export default class TrailingLinks {
             // The names of periodic notes read as the settings are now, once for the lines drawn
             const read = T.reader();
             const folds = foldedRanges(v.state);
+            // The Task menu's button (OBS-358), and the syntax tree that says which lines are code or comments
+            const menus = T.menusFor(v.state.field(editorInfoField, false), true, mobile);
+            const tree = menus ? syntaxTree(v.state) : null;
             const outer = /** @type {Range<Decoration>[]} */ ([]), inner = /** @type {Range<Decoration>[]} */ ([]);
             let unmeasured = false;
             // The last words' widths (OBS-347), measured on a canvas in the editor's font, the first time
@@ -597,7 +771,11 @@ export default class TrailingLinks {
                         else idShown = id;
                     }
                     const t = T.trail(line.text, read);
-                    if (!t) continue;
+                    const menu = !!tree && T.menuLine(line.text) && !T.hiddenAt(tree, line.from + line.text.length - line.text.trimStart().length);
+                    if (!t) {
+                        if (menu) outer.push(Decoration.line({ class: "pm-menu-line" }).range(line.from));
+                        continue;
+                    }
                     // A shown ID (OBS-185) is drawn in the run, last, at the right edge after the links: where
                     // it is in the text, after the room the last word keeps, it lands on top of them
                     const idText = idShown ? line.text.slice(idShown.from + 1, idShown.to) : null;
@@ -612,7 +790,7 @@ export default class TrailingLinks {
                     const guess = shown.reduce((w, s) => w + T.PILL_PX + T.CHAR_PX * s.text.length, 0) + (idText ? T.PILL_PX + T.CHAR_PX * idText.length : 0);
                     const width = Math.ceil((handles.widths.get(sig) ?? guess) + T.GAP_PX);
 
-                    const cls = `pm-trail-line${T.folded(folds, line.to) ? " pm-trail-folded" : ""}${open.has(line.from) ? " pm-trail-open" : ""}`;
+                    const cls = `pm-trail-line${T.folded(folds, line.to) ? " pm-trail-folded" : ""}${open.has(line.from) ? " pm-trail-open" : ""}${menu ? " pm-menu-line" : ""}`;
                     const word = T.lastWordStart(line.text, t.bodyFrom, t.textEnd);
                     // The last word's width too, for the CSS to tell whether it and the links can ever
                     // share a row (OBS-347)
@@ -877,6 +1055,48 @@ export default class TrailingLinks {
             }
         });
 
+        // The Task menu's button (OBS-358), on a phone or tablet: its width, from the page's margin, measured
+        // when the editor's size changes; and a press on it, caught on the way down as the clicks are
+        const BUTTON_EVENTS = ["touchstart", "touchend", "touchcancel", "pointerdown", "pointerup", "mousedown", "mouseup", "click"];
+        // The button's width and room, on the editor's scroller: like the links' widths, values only code can
+        // know, which styles.css reads ("" takes them off)
+        const setRoom = (/** @type {EditorView} */ v, /** @type {string} */ w, /** @type {string} */ pad) => v.scrollDOM.setCssProps({ "--pm-menu-w": w, "--pm-menu-pad": pad });
+        const button = ViewPlugin.fromClass(class {
+            /** @param {EditorView} v */
+            constructor(v) {
+                this.v = v;
+                // The width and room last set, so an unchanged measure writes nothing
+                this.room = "";
+                this.handler = T.buttonEvents((line) => {
+                    T.press(v, v.posAtDOM(line)).catch((/** @type {Error} */ err) => console.error("TrailingLinks: the Task menu's button:", err));
+                });
+                for (const type of BUTTON_EVENTS) v.dom.addEventListener(type, this.handler, { capture: true, passive: false });
+                this.measure();
+            }
+
+            /** @param {ViewUpdate} u */
+            update(u) {
+                if (u.geometryChanged) this.measure();
+            }
+
+            measure() {
+                this.v.requestMeasure({
+                    key: this,
+                    read: (rv) => T.menuRoom(T.gapOf(rv)),
+                    write: ({ w, pad }, wv) => {
+                        if (this.room === `${w} ${pad}`) return;
+                        this.room = `${w} ${pad}`;
+                        setRoom(wv, `${w}px`, `${pad}px`);
+                    },
+                });
+            }
+
+            destroy() {
+                for (const type of BUTTON_EVENTS) this.v.dom.removeEventListener(type, this.handler, { capture: true });
+                setRoom(this.v, "", "");
+            }
+        });
+
         // A task's ID stays at the end of its line (OBS-181, spec default 11): text typed or pasted
         // just after a hidden ID goes where keepIdAtEnd says (ahead of the links). Only input (typing,
         // a paste), with one cursor and one change on one line, so commands, Sync, undo, Enter and the
@@ -910,7 +1130,7 @@ export default class TrailingLinks {
         });
 
         handles.slot.length = 0;
-        handles.slot.push(Prec.highest(plugin), outer, keys, clicks, keepId);
+        handles.slot.push(Prec.highest(plugin), outer, keys, clicks, keepId, ...(mobile ? [button] : []));
         ws.updateOptions();
 
         // A note moved, renamed, retagged or given an alias changes a name; a theme or snippet

@@ -594,3 +594,160 @@ test("widthsOf: runs measured before, a line with a link open for editing, and p
     // Nothing new to measure: the stylesheet isn't asked about, and nothing waits for it
     assert.deepEqual(plain(TrailingLinks.widthsOf(runsIn([{ sig: "due:🚩 9/30", pills: [[600, 640]] }], { styled: false }), known)), { found: [], unstyled: false });
 });
+
+// ---------------------------------------------------------------- the Task menu's button (OBS-358)
+
+test("menuLine: every task and event line gets the button, nested and done ones too", () => {
+    for (const box of [" ", "x", "X", ">", "<", "/", "-", "w"]) assert.equal(TrailingLinks.menuLine(`- [${box}] A task`), true, `[${box}]`);
+    assert.equal(TrailingLinks.menuLine("\t- [ ] Pick a hero image for each category"), true, "nested with a tab");
+    assert.equal(TrailingLinks.menuLine("    * [x] Nested with spaces and a star"), true);
+    assert.equal(TrailingLinks.menuLine("- [<] 10:00am\tKickoff call [[2026-09-27 Kickoff call|⋯]] [[Kestrel Outfitters 2026|⭕]] ^e-k1ck0f"), true, "an event");
+});
+
+test("menuLine: no button on a plain bullet, a time entry, a heading or text, or a line shown as code or a comment", () => {
+    for (const text of ["- The printer sent a proof", "\t- 9:20am - 10:00am", "## Tasks", "Some text", "", "- [ ]"]) {
+        assert.equal(TrailingLinks.menuLine(text), false, JSON.stringify(text));
+    }
+    assert.equal(TrailingLinks.menuLine("- [ ] In a code block", true), false);
+});
+
+test("menusFor: only on a phone or tablet, in Live Preview, in a note in Plainday's folders", () => {
+    const inside = { file: { path: "Planner/days/2026-09-17.md" } }, outside = { file: { path: "Welcome.md" } };
+    const T = vm.runInContext(classScript("trailingLinks.js") + "\n;TrailingLinks", vm.createContext({
+        plainday: { PeriodicNotes: periodicNames(), TaskIds: { inSystem: (file) => file.path.startsWith("Planner/") } },
+    }));
+    assert.equal(T.menusFor(inside, true, true), true);
+    assert.equal(T.menusFor(inside, true, false), false, "the desktop");
+    assert.equal(T.menusFor(inside, false, true), false, "Source mode");
+    assert.equal(T.menusFor(outside, true, true), false, "a note outside Plainday's folders");
+    assert.equal(T.menusFor({ file: null }, true, true), false, "an editor with no note");
+    assert.equal(T.menusFor(undefined, true, true), false, "an editor outside a note's view");
+});
+
+test("hiddenAt: a line Obsidian shows as code or a comment, by any node around it", () => {
+    const tree = (...names) => ({
+        resolveInner: () => names.reduceRight((parent, name) => ({ name, parent }), null),
+    });
+    assert.equal(TrailingLinks.hiddenAt(tree("hmd-codeblock"), 0), true);
+    assert.equal(TrailingLinks.hiddenAt(tree("comment_hmd-comment"), 0), true);
+    assert.equal(TrailingLinks.hiddenAt(tree("list-1", "HyperMD-codeblock"), 0), true, "a parent counts");
+    assert.equal(TrailingLinks.hiddenAt(tree("formatting_formatting-list_formatting-list-ul_list-1"), 0), false);
+    assert.equal(TrailingLinks.hiddenAt(tree("Document"), 0), false);
+});
+
+test("menuRoom: as wide as the page's margin up to 32 px; a margin under 20 px takes the rest from the line", () => {
+    assert.deepEqual(plain(TrailingLinks.menuRoom(24)), { w: 24, pad: 0 }, "a phone's margin");
+    assert.deepEqual(plain(TrailingLinks.menuRoom(23.7)), { w: 23, pad: 0 });
+    assert.deepEqual(plain(TrailingLinks.menuRoom(200)), { w: 32, pad: 0 }, "a tablet's readable line width");
+    assert.deepEqual(plain(TrailingLinks.menuRoom(20)), { w: 20, pad: 0 });
+    assert.deepEqual(plain(TrailingLinks.menuRoom(12)), { w: 20, pad: 8 });
+    assert.deepEqual(plain(TrailingLinks.menuRoom(0)), { w: 20, pad: 20 });
+    assert.deepEqual(plain(TrailingLinks.menuRoom(-3)), { w: 20, pad: 20 });
+});
+
+test("onButton: past the line's text, on its first row", () => {
+    const rect = { top: 100, right: 300 };
+    assert.equal(TrailingLinks.onButton(rect, 0, 24, 300, 100), true);
+    assert.equal(TrailingLinks.onButton(rect, 0, 24, 315, 123), true);
+    assert.equal(TrailingLinks.onButton(rect, 0, 24, 299, 110), false, "on the text");
+    assert.equal(TrailingLinks.onButton(rect, 0, 24, 310, 124), false, "beside the second row");
+    assert.equal(TrailingLinks.onButton(rect, 8, 24, 292, 110), true, "in the room the line gave up");
+    assert.equal(TrailingLinks.onButton(rect, 8, 24, 291, 110), false);
+});
+
+// Stand-ins for the events on the editor: `at` finds a button only on the target "button"
+const buttonSetup = () => {
+    const acted = [];
+    const LINE = { line: "Renew car registration" };
+    const handle = TrailingLinks.buttonEvents((line) => acted.push(line), (target) => (target === "button" ? LINE : null));
+    const send = (type, target, x = 310, y = 110, fingers = 1) => {
+        const point = { clientX: x, clientY: y };
+        const e = {
+            type, target, ...point, prevented: false, stopped: false,
+            touches: type === "touchend" ? [] : Array(fingers).fill(point), changedTouches: [point],
+            preventDefault() { this.prevented = true; },
+            stopPropagation() { this.stopped = true; },
+        };
+        if (!type.startsWith("touch")) { delete e.touches; delete e.changedTouches; }
+        handle(e);
+        return e;
+    };
+    return { acted, LINE, send };
+};
+
+test("buttonEvents: a tap on the button opens its line's menu, and nothing else sees the tap's end", () => {
+    const { acted, LINE, send } = buttonSetup();
+    const start = send("touchstart", "button");
+    assert.equal(start.prevented, false, "a touch may still scroll the page");
+    const end = send("touchend", "button", 313, 112);
+    assert.equal(end.prevented, true, "so the phone doesn't focus the note");
+    assert.equal(end.stopped, true);
+    assert.deepEqual(acted, [LINE]);
+    const click = send("click", "button");
+    assert.equal(click.prevented, true);
+    assert.equal(acted.length, 1, "a click after the tap runs nothing more");
+});
+
+test("buttonEvents: a touch that scrolls, ends elsewhere or uses two fingers isn't a tap", () => {
+    const { acted, send } = buttonSetup();
+    send("touchstart", "button");
+    assert.equal(send("touchend", "button", 310, 140).prevented, false, "moved 30 px: a scroll");
+    send("touchstart", "text");
+    assert.equal(send("touchend", "button").prevented, false, "started on the text");
+    send("touchstart", "button");
+    assert.equal(send("touchend", "text").prevented, false, "ended on the text");
+    send("touchstart", "button", 310, 110, 2);
+    assert.equal(send("touchend", "button").prevented, false, "two fingers");
+    send("touchstart", "button");
+    send("touchcancel", "button");
+    assert.equal(send("touchend", "button").prevented, false, "canceled");
+    assert.equal(acted.length, 0);
+});
+
+test("buttonEvents: a mouse or trackpad press on the button is kept from the editor, and its click opens the menu", () => {
+    const { acted, LINE, send } = buttonSetup();
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+        const e = send(type, "button");
+        assert.equal(e.prevented && e.stopped, true, type);
+    }
+    assert.equal(acted.length, 0);
+    send("click", "button");
+    assert.deepEqual(acted, [LINE]);
+    for (const type of ["pointerdown", "mousedown", "click"]) {
+        const e = send(type, "text");
+        assert.equal(e.prevented || e.stopped, false, `${type} on the text`);
+    }
+    assert.equal(acted.length, 1);
+});
+
+test("press: the line's note becomes active without focus, the cursor goes to the end of its text, then the Task menu opens", () => {
+    const calls = [];
+    const leaf = { id: "leaf" };
+    const RENEW = "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Car|🗃️]] ^r3n3w1";
+    const PLAIN = "- [ ] Call the printer";
+    const lines = [{ from: 100, text: RENEW }, { from: 200, text: PLAIN }];
+    const context = vm.createContext({
+        plainday: { PeriodicNotes: periodicNames(), TaskMenu: { invoke: async () => calls.push(["menu"]) } },
+        editorInfoField: "editorInfoField",
+        app: { workspace: { setActiveLeaf: (l, params) => calls.push(["active", l, plain(params)]) } },
+    });
+    const T = vm.runInContext(classScript("trailingLinks.js") + "\n;TrailingLinks", context);
+    const view = (owner) => ({
+        state: {
+            field: (f) => (f === "editorInfoField" ? owner : undefined),
+            doc: { lineAt: (pos) => { const l = lines.find((x) => x.from === pos); return { ...l, to: l.from + l.text.length, length: l.text.length }; } },
+        },
+        dispatch: (spec) => calls.push(["cursor", spec.selection.anchor, spec.userEvent]),
+    });
+    const v = view({ leaf, file: { path: "Planner/days/2026-09-17.md" } });
+    return (async () => {
+        await T.press(v, 100);
+        assert.deepEqual(calls, [["active", leaf, { focus: false }], ["cursor", 100 + RENEW.indexOf(" [[2026"), "select"], ["menu"]]);
+        calls.length = 0;
+        await T.press(v, 200);
+        assert.deepEqual(calls[1], ["cursor", 200 + PLAIN.length, "select"], "a line with nothing after its text: the line's end");
+        calls.length = 0;
+        await T.press(view(undefined), 100);
+        assert.deepEqual(calls, [], "an editor outside a note's view does nothing");
+    })();
+});

@@ -357,6 +357,30 @@ body .pm-invoice table tbody tr:nth-child(even) > :first-child:nth-last-child(n 
         color-mix(in oklab, var(--background-primary), var(--text-normal) var(--pm-table-stripe-mix)));
 }
 
+/* The Task menu's button (OBS-358): on a phone or tablet, a faint ⋮ in the page's right margin, level with the
+   first row of every task and event line; a tap opens that line's Task menu. TrailingLinks marks the line
+   .pm-menu-line and sets on the editor's scroller --pm-menu-w, the button's width (the page's margin, up to
+   32 px), and --pm-menu-pad, the room a line gives up for it when that margin is narrower than 20 px. The
+   button is the line's ::after, placed past its right edge: the text keeps its width, and the caret, which
+   CodeMirror measures from the text, never reaches it. The icon is Lucide's ellipsis-vertical (lucide.dev),
+   as Obsidian ships it, under the ISC License in the Task markers' notice below. */
+.markdown-source-view.is-live-preview .cm-line.pm-menu-line {
+    position: relative;
+    padding-inline-end: var(--pm-menu-pad, 0px);
+    &::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        inset-inline-end: calc(var(--pm-menu-pad, 0px) - var(--pm-menu-w, 20px));
+        width: var(--pm-menu-w, 20px);
+        height: 1lh;
+        background-color: var(--text-faint);
+        -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='1'/><circle cx='12' cy='5' r='1'/><circle cx='12' cy='19' r='1'/></svg>") center / 16px 16px no-repeat;
+        mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='1'/><circle cx='12' cy='5' r='1'/><circle cx='12' cy='19' r='1'/></svg>") center / 16px 16px no-repeat;
+        cursor: var(--cursor);
+    }
+}
+
 /* Task markers (OBS-140): an event `[<]`, a forwarded task `[>]`, a started `[/]`, a canceled `[-]` and a
    goal `[w]` drawn with looks of their own, in Live Preview and reading view. Obsidian draws every mark
    but a space as a ticked box, so without these they'd all look done. Every rule sits under
