@@ -153,6 +153,8 @@ export default class Undo {
     static MAX_DIFF = 1000000;
     // How long a note's next write from outside its editor is waited for, to keep it out of its history (frontMatter)
     static HUSH_MS = 2000;
+    // How long a note being opened is waited for to show in its tab (showing; OBS-392)
+    static OPEN_MS = 2000;
 
     // An edit tagged `userEvent` is ⌘Z or ⇧⌘Z
     /** @param {string | undefined} userEvent @returns {boolean} */
@@ -548,14 +550,33 @@ export default class Undo {
     // it to the note the command ran from (handBack). `by`, the class that opened it, opens it again on ⇧⌘Z. `rec` is
     // the record writes go to, unless given (reopen, once the record is closed). A note it didn't make (a log that
     // was there already) gets none, so ⌘Z there acts as ever.
-    /** @param {WorkspaceLeaf} leaf @param {TFile} file @param {Opened["by"]} by @param {Rec | null} [rec] */
-    opened(leaf, file, by, rec = this.live()) {
+    /** @param {WorkspaceLeaf} leaf @param {TFile} file @param {Opened["by"]} by @param {Rec | null} [rec] @returns {Promise<void>} */
+    async opened(leaf, file, by, rec = this.live()) {
         const step = this.kept().step;
         if (!rec || !step || !file?.path || !rec.made.has(file.path)) return;
-        const view = /** @type {MarkdownView | undefined} */ (leaf?.view), cm = /** @type {CmEditor | undefined} */ (view?.editor)?.cm;
-        if (view?.file?.path !== file.path || !cm?.dispatch) return;
+        const at = await this.showing(file, leaf);
+        const cm = /** @type {CmEditor | undefined} */ (at?.view.editor)?.cm;
+        if (!cm?.dispatch) return;
         rec.opened = { path: file.path, by, back: false, leaf: null };
         cm.dispatch({ effects: step.of({ id: rec.id, i: rec.next++, f: 0 }), annotations: isolateHistory.of("full") });
+    }
+
+    // The tab that shows note `file` in editing view, with its text loaded: `leaf` when it does, else any. Opening a
+    // note can finish a moment after openFile or the back button says it has: a plugin that wraps openFile, such as
+    // Vertical Tabs, opens it then, and can open it in another tab. Null after OPEN_MS.
+    /** @param {TFile} file @param {WorkspaceLeaf | null} leaf @returns {Promise<{ leaf: HistoryLeaf, view: MarkdownView } | null>} */
+    async showing(file, leaf) {
+        const shows = async (/** @type {WorkspaceLeaf | null | undefined} */ l) => {
+            const view = /** @type {MarkdownView | undefined} */ (l?.view);
+            if (view?.file?.path !== file.path || !view.editor || (view.getMode?.() ?? "source") !== "source") return false;
+            return view.editor.getValue() === await app.vault.read(file);
+        };
+        for (const end = Date.now() + Undo.OPEN_MS; ;) {
+            if (await shows(leaf)) return { leaf: /** @type {HistoryLeaf} */ (leaf), view: /** @type {MarkdownView} */ (leaf?.view) };
+            for (const l of app.workspace.getLeavesOfType("markdown")) if (await shows(l)) return { leaf: l, view: /** @type {MarkdownView} */ (l.view) };
+            if (Date.now() >= end) return null;
+            await new Promise((r) => window.setTimeout(r, 20));
+        }
     }
 
     // A ⌘Z in `view`, in the note `rec` made and opened (opened), reached the command (OBS-392). The note the command
@@ -582,15 +603,17 @@ export default class Undo {
         const h = leaf.history, at = (/** @type {HistoryEntry | undefined} */ e) => e?.state?.state?.file;
         if (h && at(h.backHistory.at(-1)) === rec.home) await h.back();
         else await leaf.openFile(home, { state: { mode: "source" }, eState: { focus: true } });
-        if (h) {
-            h.backHistory = h.backHistory.filter((e) => at(e) !== o.path);
-            h.forwardHistory = h.forwardHistory.filter((e) => at(e) !== o.path);
-            leaf.trigger("history-change");
+        const shown = await this.showing(home, leaf), cm = /** @type {CmEditor | undefined} */ (shown?.view.editor)?.cm;
+        for (const l of new Set([leaf, shown?.leaf])) {
+            const lh = /** @type {HistoryLeaf | undefined} */ (l)?.history;
+            if (!l || !lh) continue;
+            lh.backHistory = lh.backHistory.filter((e) => at(e) !== o.path);
+            lh.forwardHistory = lh.forwardHistory.filter((e) => at(e) !== o.path);
+            l.trigger("history-change");
         }
-        const shown = /** @type {MarkdownView | undefined} */ (leaf.view), cm = /** @type {CmEditor | undefined} */ (shown?.editor)?.cm;
-        if (shown?.file?.path !== rec.home || (shown.getMode?.() ?? "source") !== "source" || !cm?.dispatch) return elsewhere();
+        if (!shown || !cm?.dispatch) return elsewhere();
         o.back = true;
-        o.leaf = leaf;
+        o.leaf = shown.leaf;
         const last = [...rec.steps.entries()].filter(([, s]) => s.path === rec.home && s.done).sort(([a], [b]) => b - a)[0];
         if (last && !Undo.blank(last[1])) {
             k.expect = { view: cm, dir: "undo", rec, i: last[0] };
@@ -621,7 +644,7 @@ export default class Undo {
         const leaf = o.leaf && leaves.includes(o.leaf) && shows(o.leaf) ? o.leaf : leaves.find(shows) ?? null;
         if (!leaf) return;
         await plainday[o.by]?.open?.(file, leaf);
-        this.opened(leaf, file, o.by, rec);
+        await this.opened(leaf, file, o.by, rec);
     }
 
     // The tab whose editor is `view`

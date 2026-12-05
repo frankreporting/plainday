@@ -208,7 +208,7 @@ export default class EventLog {
     async open(file, leaf) {
         const tab = leaf ?? app.workspace.getLeaf(false);
         await tab.openFile(file, { state: { mode: "source" }, eState: { focus: true } });
-        plainday.Undo?.opened?.(tab, file, "EventLog");
+        await plainday.Undo?.opened?.(tab, file, "EventLog");
         const toBody = () => {
             const editor = app.workspace.activeEditor?.editor;
             if (!editor || app.workspace.getActiveFile() !== file) return;

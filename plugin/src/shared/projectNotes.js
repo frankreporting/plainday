@@ -530,7 +530,7 @@ export default class ProjectNotes {
         await this.read(file);
         const tab = leaf ?? app.workspace.getLeaf(false);
         await tab.openFile(file, { state: { mode: "source" }, eState: { focus: true } });
-        plainday.Undo?.opened?.(tab, file, "ProjectNotes");
+        await plainday.Undo?.opened?.(tab, file, "ProjectNotes");
         const at = this.cursorAt?.path === file.path ? this.cursorAt.offset : null;
         this.cursorAt = null;
         const place = () => {

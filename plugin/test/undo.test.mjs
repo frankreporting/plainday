@@ -768,8 +768,10 @@ const project = (name) => ({ folder: `Projects/${name}`, path: `Projects/${name}
 
 // One tab as Obsidian has it, its back and forward history included, over a stand-in vault with folders. Leaving a
 // note keeps its undo history as JSON (which drops effects), by path, when an event in it has changes (a step with
-// no changes counts); opening it again gives that history back when the note's length is the same.
-function tabs() {
+// no changes counts); opening it again gives that history back when the note's length is the same. With `lag`, the
+// tab shows a note that many ms after openFile or the back button resolves, as with a plugin that wraps openFile
+// (Vertical Tabs).
+function tabs({ lag = 0 } = {}) {
     const vault = new Map([[HOME, DAY], [DAY18, "- [ ] Call the printer\n"]]);
     const folders = new Set(["Projects", "Inbox", "Reference", "Reference/Planner", "Reference/Planner/days"]);
     const files = new Map();
@@ -800,7 +802,7 @@ function tabs() {
                 const e = this.backHistory.pop();
                 if (!e) return;
                 this.forwardHistory.push(leaf.entry());
-                await leaf.show(e.state.state.file);
+                await leaf.later(e.state.state.file);
             },
         },
         changed: 0,
@@ -811,7 +813,11 @@ function tabs() {
                 leaf.history.backHistory.push(leaf.entry());
                 leaf.history.forwardHistory = [];
             }
-            await leaf.show(file.path);
+            await leaf.later(file.path);
+        },
+        async later(path) {
+            if (lag) setTimeout(() => void leaf.show(path), lag);
+            else await leaf.show(path);
         },
         async show(path) {
             const was = leaf.view;
@@ -862,8 +868,8 @@ function tabs() {
         TaskIds: { readNow: async (f) => (leaf.view?.file.path === f.path ? leaf.view.editor.getValue() : vault.get(f.path)), touched() {} },
         CheckOff: { ticks: () => false },
         // As ProjectNotes and EventLog open a note they made: in the tab given, else this one, then Undo told
-        ProjectNotes: { look: async (f, kind) => looks.push([f.path, kind]), async open(file, tab = leaf) { await tab.openFile(file); plainday.Undo.opened(tab, file, "ProjectNotes"); } },
-        EventLog: { async open(file, tab = leaf) { await tab.openFile(file); plainday.Undo.opened(tab, file, "EventLog"); } },
+        ProjectNotes: { look: async (f, kind) => looks.push([f.path, kind]), async open(file, tab = leaf) { await tab.openFile(file); await plainday.Undo.opened(tab, file, "ProjectNotes"); } },
+        EventLog: { async open(file, tab = leaf) { await tab.openFile(file); await plainday.Undo.opened(tab, file, "EventLog"); } },
     };
     const context = vm.createContext({
         EditorView, EditorState, StateEffect, Transaction, invertedEffects, isolateHistory, undo, redo, editorInfoField,
@@ -874,6 +880,7 @@ function tabs() {
     plainday.Undo = U;
     // Undo's queue, the chain's ⌘Zs and the tab's moves, done
     const settle = async () => {
+        if (lag) await new Promise((r) => setTimeout(r, lag * 4));
         for (let round = 0; round < 20; round++) {
             for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
             const q = context.window.pmUndo?.queue;
@@ -886,6 +893,8 @@ function tabs() {
         await U.invoke();
         await leaf.show(path);
     };
+    // The tab, once it shows what it was last asked to
+    const shown = () => new Promise((r) => setTimeout(r, lag * 3));
     // New project, as ProjectNotes.create makes and opens one, run from the note the tab shows
     const newProject = async (name = "Riverside Mural") => {
         const p = project(name);
@@ -912,11 +921,11 @@ function tabs() {
     const shows = () => leaf.view.file.path;
     const cm = () => leaf.view.editor.cm;
     const inHistory = (h) => [...h.backHistory, ...h.forwardHistory].map((e) => e.state.state.file);
-    return { U, app, vault, folders, notices, trashed, looks, kept, leaf, settle, start, newProject, newEventLog, shows, cm, files: inHistory, fileOf, records: () => context.window.pmUndo.records };
+    return { U, app, vault, folders, notices, trashed, looks, kept, leaf, settle, start, newProject, newEventLog, shows, cm, files: inHistory, fileOf, shown, records: () => context.window.pmUndo.records };
 }
 
-test("New project: ⌘Z in the note it opened puts it and its folder in the trash and shows the day again in that tab; ⇧⌘Z there makes it again and opens it; ⌘Z there takes it back again; ⌘Z back on the day leaves it in the trash", async () => {
-    const s = tabs();
+for (const lag of [0, 30]) test(`New project: ⌘Z in the note it opened puts it and its folder in the trash and shows the day again in that tab; ⇧⌘Z there makes it again and opens it; ⌘Z there takes it back again; ⌘Z back on the day leaves it in the trash${lag ? ", with the tab a moment behind openFile" : ""}`, async () => {
+    const s = tabs({ lag });
     await s.start();
     // A line typed on the day before the command, for the last ⌘Z there to reach
     s.cm().dispatch({ changes: { from: s.cm().state.doc.length, insert: "- [ ] Typed first\n" }, userEvent: "input.type" });
@@ -957,8 +966,8 @@ test("New project: ⌘Z in the note it opened puts it and its folder in the tras
     assert.deepEqual(s.notices, []);
 });
 
-test("New event log: ⌘Z in the log takes the ⋯ off the day's line through the day's own history, puts the log in the trash, and shows the day; ⇧⌘Z there puts both back and opens the log again", async () => {
-    const s = tabs();
+for (const lag of [0, 30]) test(`New event log: ⌘Z in the log takes the ⋯ off the day's line through the day's own history, puts the log in the trash, and shows the day; ⇧⌘Z there puts both back and opens the log again${lag ? ", with the tab a moment behind openFile" : ""}`, async () => {
+    const s = tabs({ lag });
     await s.start();
     let takes = 0;
     const takeBack = s.U.takeBack.bind(s.U);
