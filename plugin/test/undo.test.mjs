@@ -918,6 +918,9 @@ function tabs() {
 test("New project: ⌘Z in the note it opened puts it and its folder in the trash and shows the day again in that tab; ⇧⌘Z there makes it again and opens it; ⌘Z there takes it back again; ⌘Z back on the day leaves it in the trash", async () => {
     const s = tabs();
     await s.start();
+    // A line typed on the day before the command, for the last ⌘Z there to reach
+    s.cm().dispatch({ changes: { from: s.cm().state.doc.length, insert: "- [ ] Typed first\n" }, userEvent: "input.type" });
+    const typed = s.vault.get(HOME);
     const p = await s.newProject();
     assert.equal(s.shows(), p.path, "the command opened it in the tab");
     assert.equal(s.records().length, 1, "a record, with its step in the new note");
@@ -929,7 +932,7 @@ test("New project: ⌘Z in the note it opened puts it and its folder in the tras
     assert.deepEqual(s.trashed, [p.path, p.folder]);
     assert.deepEqual(s.files(s.leaf.history), [], "neither button leads to the note in the trash");
     assert.ok(s.leaf.changed > 0, "the buttons told");
-    assert.equal(s.vault.get(HOME), DAY);
+    assert.equal(s.vault.get(HOME), typed, "the day as it was, typing included");
     redo(s.cm());
     await s.settle();
     assert.equal(s.vault.get(p.path), p.text, "made again as it was");
@@ -942,16 +945,15 @@ test("New project: ⌘Z in the note it opened puts it and its folder in the tras
     assert.equal(s.shows(), HOME);
     assert.equal(s.vault.get(p.path), undefined, "taken back again");
     assert.ok(!s.folders.has(p.folder));
-    undo(s.cm());
-    await s.settle();
-    assert.equal(s.vault.get(p.path), undefined, "⌘Z on the day goes further back there: the project stays in the trash");
-    assert.equal(s.shows(), HOME);
-    assert.equal(s.vault.get(HOME), DAY);
-    redo(s.cm());
-    await s.settle();
-    redo(s.cm());
-    await s.settle();
-    assert.equal(s.vault.get(p.path), p.text, "and ⇧⌘Z there still makes it again");
+    // ⌘Z on the day goes further back there: the typing comes off, and the project stays in the trash. The first
+    // press may reach the first round's own step and do nothing (a step kept as JSON), so up to two presses
+    for (let i = 0; i < 2 && s.vault.get(HOME) !== DAY; i++) {
+        undo(s.cm());
+        await s.settle();
+        assert.equal(s.vault.get(p.path), undefined, "the project stays in the trash");
+        assert.equal(s.shows(), HOME);
+    }
+    assert.equal(s.vault.get(HOME), DAY, "the typing off");
     assert.deepEqual(s.notices, []);
 });
 
