@@ -18,7 +18,8 @@ export default class NewEventLog {
         await /** @type {(WorkspaceLeaf & { view: SomeView }) | null} */ (app.workspace.activeLeaf)?.view?.save?.();
         const made = await plainday.EventLog.make({ date, title });
         if (!made) return;
-        // The log opens in this tab: ⌘Z back in the note you ran it from takes it back (OBS-391)
+        // The log opens in this tab: ⌘Z back in the note you ran it from takes it back (OBS-391), and so does ⌘Z in
+        // the log itself, which shows that note again (OBS-392)
         plainday.Undo?.leaving?.();
         await plainday.EventLog.open(made.file);
     }

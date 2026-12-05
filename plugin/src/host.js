@@ -52,7 +52,7 @@ export * as chronoEn from "chrono-node/en";
 // a class file imports by name, in a comment: `/** @import { FoldView } from "../host.js" */`. Each
 // says what the code already expects there. Nothing here is checked when Plainday runs: the code
 // keeps its own checks (`?.`, `typeof … === "function"`) for a feature that's gone or has changed.
-/** @import { App, Editor, MarkdownView, MenuItem, MetadataCache, TAbstractFile, TFile, TFolder, Vault, View, Workspace } from "obsidian" */
+/** @import { App, Editor, MarkdownView, MenuItem, MetadataCache, TAbstractFile, TFile, TFolder, Vault, View, Workspace, WorkspaceLeaf } from "obsidian" */
 /** @import { EditorView } from "@codemirror/view" */
 /** @import { Extension } from "@codemirror/state" */
 /** @import { Moment } from "moment" */
@@ -79,6 +79,13 @@ export * as chronoEn from "chrono-node/en";
  *
  * Any view, which may be a Markdown view (`app.workspace.activeLeaf?.view`):
  * @typedef {View & Partial<Pick<MarkdownView, "editor" | "file" | "save">>} SomeView
+ *
+ * A tab's back and forward history, as its back and forward buttons use it: each entry is a view's
+ * state, whose own state names the note it showed (`file`, a path); `back()` shows the last entry
+ * of `backHistory`, as the back button does (Undo, OBS-392):
+ * @typedef {{ state?: { state?: { file?: unknown } } }} HistoryEntry
+ * @typedef {{ backHistory: HistoryEntry[], forwardHistory: HistoryEntry[], back(): Promise<void> }} LeafHistory
+ * @typedef {WorkspaceLeaf & { history?: LeafHistory }} HistoryLeaf
  *
  * The core plugins' options Plainday reads: Daily notes' (and whether it's on) and Templates':
  * @typedef {{ format?: string, folder?: string, template?: string }} DailyNotesOptions
