@@ -95,7 +95,7 @@ function setUp(notes = {}, { active = HOME } = {}) {
     };
     const context = vm.createContext({
         EditorView, EditorState, StateEffect, Transaction, invertedEffects, isolateHistory, undo, redo, editorInfoField,
-        MarkdownView: class {}, Notice: class { constructor(m) { notices.push(m); } }, app, plainday, console,
+        MarkdownView: class {}, Notice: class { constructor(m) { notices.push(m); } }, app, plainday, console, setTimeout, clearTimeout,
     });
     const Undo = loadClass("undo.js", context);
     const U = new Undo();
@@ -121,7 +121,7 @@ function setUp(notes = {}, { active = HOME } = {}) {
             // A tab switched away and back, or the note closed and opened: the history kept as JSON, as Obsidian
             // keeps it, which drops effects
             reload() {
-                opening = fileOf(path);
+                opening = file;
                 state = EditorState.fromJSON(state.toJSON({ history: historyField }), { extensions: [history(), editorInfoField, slot, spy] }, { history: historyField });
             },
         };
@@ -292,6 +292,27 @@ test("a command that wrote only in other notes gets a step with no changes, so �
     await s.settle();
     assert.equal(s.vault.get(OTHER), before);
     assert.equal(cm.state.doc.toString(), home);
+});
+
+test("a command that wrote only in other notes, the tab switched away and back: ⌘Z there takes it back and ⇧⌘Z writes it again, each time (OBS-394)", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const cm = s.open(HOME);
+    const before = s.vault.get(OTHER), home = cm.state.doc.toString();
+    await s.U.command("DueDate", async () => {
+        s.U.answered();
+        await s.write(OTHER, (t) => t.replace("9/17]] ^w2h5nf", "9/17]] [[2026-09-25|🚩 9/25]] ^w2h5nf"));
+    });
+    const after = s.vault.get(OTHER);
+    // The trip before the first ⌘Z only, then before each press: a ⇧⌘Z whose history kept it as JSON too
+    for (const [trip, press, want] of [[true, undo, before], [false, redo, after], [true, undo, before], [true, redo, after], [true, undo, before]]) {
+        if (trip) cm.reload();
+        press(cm);
+        await s.settle();
+        assert.equal(s.vault.get(OTHER), want);
+        assert.equal(cm.state.doc.toString(), home, "nothing in the note itself");
+    }
+    assert.deepEqual(s.notices, []);
 });
 
 test("a tick: ⌘Z takes back the tick and what CheckOff wrote for it in the task's other note", async () => {
@@ -645,6 +666,26 @@ test("a note the command moved: its parent, set from outside its editor, stays o
     assert.deepEqual(s.notices, []);
 });
 
+test("a note the command moved, its tab switched away and back: ⌘Z there moves it all back, ⇧⌘Z moves it all again, each time (OBS-394)", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const cm = s.open(OTHER);
+    const before = s.vault.get(HOME);
+    await moveToProject(s);
+    const after = { note: cm.state.doc.toString(), day: s.vault.get(HOME) };
+    const back = { path: OTHER, note: NOTE("Kestrel"), day: before }, again = { path: MOVED, note: after.note, day: after.day };
+    // The trip before each ⌘Z: the ⇧⌘Z right after it carries the step the ⌘Z put back
+    for (const [trip, press, want] of [[true, undo, back], [false, redo, again], [true, undo, back], [false, redo, again]]) {
+        if (trip) cm.reload();
+        press(cm);
+        await s.settle();
+        assert.equal(s.vault.get(want.path), want.note, "moved, with its parent");
+        assert.equal(s.vault.get(want.path === OTHER ? MOVED : OTHER), undefined);
+        assert.equal(s.vault.get(HOME), want.day, "and the day's line");
+    }
+    assert.deepEqual(s.notices, []);
+});
+
 test("a ⌘Z in the day the move wrote takes it all back too, the moved note's parent in its own history (OBS-393, OBS-391)", async () => {
     const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
     await s.U.invoke();
@@ -907,11 +948,18 @@ function tabs({ lag = 0 } = {}) {
         });
         return p;
     };
-    // New event log on the day the tab shows: the ⋯ on its event line through its editor, then the log made and opened
+    // New event log, run from the note the tab shows: the ⋯ on the day's event line, through its editor when the tab
+    // shows the day, else on disk, as Schedule.rewrite writes a note that isn't open; then the log made and opened
     const newEventLog = async () => {
         await U.command("NewEventLog", async () => {
-            const cm = leaf.view.editor.cm, at = cm.state.doc.toString().indexOf("Kestrel standup") + "Kestrel standup".length;
-            leaf.view.editor.replaceRange(" [[2026-09-17 Kestrel standup|⋯]]", at, at);
+            if (leaf.view.file.path === HOME) {
+                const cm = leaf.view.editor.cm, at = cm.state.doc.toString().indexOf("Kestrel standup") + "Kestrel standup".length;
+                leaf.view.editor.replaceRange(" [[2026-09-17 Kestrel standup|⋯]]", at, at);
+            } else {
+                const before = vault.get(HOME), after = before.replace("Kestrel standup", "Kestrel standup [[2026-09-17 Kestrel standup|⋯]]");
+                U.wrote(fileOf(HOME), before, after);
+                vault.set(HOME, after);
+            }
             const file = await app.vault.create(LOG, "---\ntags:\n  - log\n---\n");
             U.made(file);
             U.leaving();
@@ -1090,4 +1138,31 @@ test("a log that was there already: the command made nothing, so ⌘Z in it acts
     await s.settle();
     assert.equal(s.shows(), LOG, "nothing to take back there");
     assert.ok(s.vault.get(LOG));
+});
+
+const KESTREL = "Projects/Kestrel/Kestrel.md";
+for (const trip of ["back", "again", "each"]) test(`New event log run from a project note, back in that note ${{ back: "by the back button", again: "opened again in that tab", each: "and away and back before each press" }[trip]}: ⌘Z there takes the log back, ⇧⌘Z makes it again, each time, and the tab stays on that note (OBS-394)`, async () => {
+    const s = tabs();
+    s.vault.set(KESTREL, "# Kestrel\n\n- [ ] Draft the wireframes\n");
+    await s.start(KESTREL);
+    await s.newEventLog();
+    const after = s.vault.get(HOME), log = s.vault.get(LOG);
+    assert.match(after, /Kestrel standup \[\[2026-09-17 Kestrel standup\|⋯\]\]/);
+    assert.equal(s.shows(), LOG, "the log took the tab");
+    if (trip === "again") await s.leaf.openFile(s.fileOf(KESTREL));
+    else await s.leaf.history.back();
+    assert.equal(s.shows(), KESTREL);
+    for (const [press, day, made] of [[undo, DAY, undefined], [redo, after, log], [undo, DAY, undefined], [redo, after, log]]) {
+        if (trip === "each") {
+            await s.leaf.openFile(s.fileOf(DAY18));
+            await s.leaf.history.back();
+        }
+        press(s.cm());
+        await s.settle();
+        assert.equal(s.vault.get(HOME), day, "the day's line");
+        assert.equal(s.vault.get(LOG), made, "the log");
+        assert.equal(s.shows(), KESTREL, "the tab stays on the note");
+        assert.equal(s.cm().state.doc.toString(), "# Kestrel\n\n- [ ] Draft the wireframes\n", "nothing in the note itself");
+    }
+    assert.deepEqual(s.notices, []);
 });
