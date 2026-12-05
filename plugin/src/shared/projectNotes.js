@@ -1,7 +1,7 @@
 import { ButtonComponent, getFrontMatterInfo, Modal, moment, Notice, Setting, stringifyYaml, TextComponent } from "obsidian";
 import { app, plainday } from "../host.js";
 
-/** @import { TFile, TFolder } from "obsidian" */
+/** @import { TFile, TFolder, WorkspaceLeaf } from "obsidian" */
 /** @import { MomentFn, NavigatorPlugin, Templater } from "../host.js" */
 /**
  * A project, an area or a client (OBS-368)
@@ -523,12 +523,14 @@ export default class ProjectNotes {
     }
 
     // Opens the new note once the metadata cache has read it, so its properties show (OBS-177), with the cursor
-    // where its template's marker was, else at the end of its body, below the properties
-    /** @param {TFile} file */
-    async open(file) {
+    // where its template's marker was, else at the end of its body, below the properties. In `leaf` when given
+    // (Undo opening it again on ⇧⌘Z), else in this tab. ⌘Z in it right after takes the command back (OBS-392).
+    /** @param {TFile} file @param {WorkspaceLeaf} [leaf] */
+    async open(file, leaf) {
         await this.read(file);
-        const leaf = app.workspace.getLeaf(false);
-        await leaf.openFile(file, { state: { mode: "source" }, eState: { focus: true } });
+        const tab = leaf ?? app.workspace.getLeaf(false);
+        await tab.openFile(file, { state: { mode: "source" }, eState: { focus: true } });
+        await plainday.Undo?.opened?.(tab, file, "ProjectNotes");
         const at = this.cursorAt?.path === file.path ? this.cursorAt.offset : null;
         this.cursorAt = null;
         const place = () => {

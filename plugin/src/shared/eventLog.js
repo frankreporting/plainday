@@ -1,7 +1,7 @@
 import { MarkdownView, moment, normalizePath, Notice, stringifyYaml } from "obsidian";
 import { app, plainday } from "../host.js";
 
-/** @import { Editor, TFile } from "obsidian" */
+/** @import { Editor, TFile, WorkspaceLeaf } from "obsidian" */
 /** @import { MomentFn, Registry, Templater } from "../host.js" */
 /**
  * A log make() found or made: its note, and whether it was made just now.
@@ -202,10 +202,13 @@ export default class EventLog {
         return { status, name: file.basename, path: file.path, ...more };
     }
 
-    /** @param {TFile} file */
-    async open(file) {
-        const leaf = app.workspace.getLeaf(false);
-        await leaf.openFile(file, { state: { mode: "source" }, eState: { focus: true } });
+    // In `leaf` when given (Undo opening a log again on ⇧⌘Z), else in this tab. ⌘Z in a log New event log just made
+    // takes it back (OBS-392).
+    /** @param {TFile} file @param {WorkspaceLeaf} [leaf] */
+    async open(file, leaf) {
+        const tab = leaf ?? app.workspace.getLeaf(false);
+        await tab.openFile(file, { state: { mode: "source" }, eState: { focus: true } });
+        await plainday.Undo?.opened?.(tab, file, "EventLog");
         const toBody = () => {
             const editor = app.workspace.activeEditor?.editor;
             if (!editor || app.workspace.getActiveFile() !== file) return;

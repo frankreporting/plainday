@@ -409,3 +409,49 @@ test("Add note, then the new note changed: ⌘Z leaves it, with a notice naming 
     assert.equal(v.notes()[made], kept);
     assert.equal(Object.keys(v.notes()).filter((p) => p.includes("Send final copy")).length, 1);
 });
+
+// ------------------------------------------------------------------ notes a command made and opened (OBS-392)
+
+test("New project, New area and New client: the record holds the note and folder made, Undo is told as the note opens, ⌘Z puts them in the trash, ⇧⌘Z makes them again; a client's folder stays (OBS-392)", async () => {
+    const ENTITIES = "Reference/Entities/Kestrel Outfitters.md";
+    // Each command's invoke() is ProjectNotes.create with its kind
+    for (const [script, kind, name, made, folder] of [
+        ["NewProject", "project", "Riverside Mural", "Projects/Riverside Mural/Riverside Mural.md", "Projects/Riverside Mural"],
+        ["NewArea", "area", "Volunteering", "Projects/Volunteering/Volunteering.md", "Projects/Volunteering"],
+        ["NewClient", "client", "Juniper Bakery", "Reference/Entities/Juniper Bakery.md", null],
+    ]) {
+        const { v, U, last } = setUp({ notes: { ...notes(), [ENTITIES]: "---\ntags:\n  - client\n---\n" }, open: day("2026-09-17"), at: 0 });
+        v.plainday.Settings.get().folders.clients = [{ folder: "Reference/Entities", template: "" }];
+        const p = v.plainday.ProjectNotes;
+        p.ask = async () => name;
+        p.askClient = async () => ({ name, folder: "Reference/Entities" });
+        v.app.workspace.getLeaf = () => ({ openFile: async (f) => v.open(f.path, 0) });
+        // What the note's opening tells Undo, which in Obsidian puts a step in its editor (plugin/test/undo.test.mjs)
+        const told = [];
+        U.opened = (leaf, file, by) => told.push({ path: file.path, by, recording: U.live()?.name ?? null });
+        const was = v.notes();
+        await U.command(script, () => p.create(kind));
+        const after = v.notes();
+        assert.ok(after[made], `${script} made ${made}`);
+        const rec = last();
+        assert.equal(rec.name, Undo.COMMANDS[script]);
+        assert.deepEqual([...rec.made.keys()], [made]);
+        assert.deepEqual([...rec.folders], folder ? [folder] : [], "a client goes into a folder that's there");
+        assert.equal(rec.looks.get(made) ?? null, kind === "client" ? null : kind, "a folder's look, for ⇧⌘Z");
+        assert.deepEqual(told, [{ path: made, by: "ProjectNotes", recording: Undo.COMMANDS[script] }], "told while the command records");
+        await U.takeBack(rec);
+        assert.deepEqual(v.notes(), was);
+        if (folder) assert.equal(v.app.vault.getFolderByPath(folder), null, "its folder too");
+        assert.ok(v.app.vault.getFolderByPath("Reference/Entities"));
+        await U.putBack(rec);
+        assert.deepEqual(v.notes(), after);
+        if (folder) assert.ok(v.app.vault.getFolderByPath(folder));
+    }
+});
+
+test("New project's name box closed: nothing is recorded (OBS-392)", async () => {
+    const { v, U, last } = setUp({ notes: notes(), open: day("2026-09-17"), at: 0 });
+    v.plainday.ProjectNotes.ask = async () => null;
+    await U.command("NewProject", () => v.plainday.ProjectNotes.create("project"));
+    assert.equal(last(), null);
+});
