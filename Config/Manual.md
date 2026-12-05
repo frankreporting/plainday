@@ -978,7 +978,7 @@ After *Schedule*, *Due date*, a tick, or a command that makes or moves notes, on
 - **Typing after it comes off first,** as ⌘Z always takes back the last thing; the next ⌘Z takes back the command.
 - **Lines you changed since stay.** Only the command's own lines go back, so what you typed elsewhere in a note keeps. A note where you changed the command's lines is left as it is, and a notice names it: "Undo left Write brochure copy as it is: changed after Schedule". ⇧⌘Z leaves that note alone too.
 - **A note it made** (a new day, week or task note, a log, a project) goes to the trash, and a folder it made goes once it's empty; ⇧⌘Z makes them again, as the command left them, a project's folder with its look in Notebook Navigator. A note you've changed since stays.
-- **A note or folder it moved** moves back, with its `parent`; a project or area moved with *Move to project* moves back with its whole folder. After *Move to project*, press ⌘Z in the moved note, where it leaves you; after *New event log*, back on the day you ran it from. If another note has taken the old place since, nothing changes anywhere, and a notice says why: "Undo left Move to project as it is: Projects/Freelance/Kestrel Outfitters 2026 already has a note named Draft homepage wireframes".
+- **A note or folder it moved** moves back, with its `parent`; a project or area moved with *Move to project* moves back with its whole folder. After *Move to project*, press ⌘Z in the moved note, where it leaves you; after *New event log*, back in the note you ran it from. If another note has taken the old place since, nothing changes anywhere, and a notice says why: "Undo left Move to project as it is: Projects/Freelance/Kestrel Outfitters 2026 already has a note named Draft homepage wireframes".
 - **In any note it wrote:** with *Write brochure copy* open beside 9/17, ⌘Z there takes it all back too. After a ⌘Z in one note, ⌘Z in another writes it all again, as ⇧⌘Z does, so the notes never disagree.
 - **What it survives:** switching tabs, closing and reopening a note, and reloading Plainday. After Obsidian restarts, ⌘Z takes back only the note you're in.
 
@@ -1047,7 +1047,7 @@ Links a line to a note of its own, of one of two kinds: a **task note** for a ta
 
 Asks for an event's title (the box shows the day: *Today*, *Yesterday*, or a date such as *Sat 11/21/26*) and makes its log on the day of the daily note you're in, or else today, then opens it with the cursor in its body (see *Log notes*). The day's event line of that title gets the ⋯; with none, `- [<] Title [[log|⋯]]` is added after the day's events. A log of that name already there opens instead.
 
-- **⌘Z** back on the day you ran it from takes the ⋯ off the line and puts the log in the trash: see *⌘Z after a command*.
+- **⌘Z** back in the note you ran it from takes the ⋯ off the day's line and puts the log in the trash: see *⌘Z after a command*.
 
 ### Add project link (`⌥⌘P`)
 

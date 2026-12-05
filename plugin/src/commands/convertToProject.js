@@ -43,7 +43,7 @@ export default class ConvertToProject {
         if (editor.getRange(from, to) === selection) {
             // Keep any spaces that were selected around the name. The system's edit, so ⌘Z takes it back with the
             // project (OBS-391)
-            editor.replaceRange(selection.replace(title, () => link), from, to, plainday.Schedule.constructor.ORIGIN);
+            editor.replaceRange(selection.replace(title, () => link), from, to, plainday.Schedule?.constructor.ORIGIN);
         } else {
             new Notice(`Made [[${file.basename}]], but the text changed, so the link wasn't put in`);
         }

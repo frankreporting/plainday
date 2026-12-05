@@ -305,7 +305,7 @@ export default class EventLog {
             // Nothing to write
         } else if (editor && was.length === now.length) {
             // The system's edits, so ⌘Z takes them back with the log (OBS-391)
-            now.forEach((l, i) => { if (l !== was[i]) editor.replaceRange(l, { line: i, ch: 0 }, { line: i, ch: was[i].length }, plainday.Schedule.constructor.ORIGIN); });
+            now.forEach((l, i) => { if (l !== was[i]) editor.replaceRange(l, { line: i, ch: 0 }, { line: i, ch: was[i].length }, plainday.Schedule?.constructor.ORIGIN); });
             text = recorded;
         } else {
             // As Schedule writes a note, so Undo records it

@@ -148,7 +148,7 @@ function setUp(notes = {}, { active = HOME } = {}) {
     const close = (path) => views.delete(path);
     // Your own typing at the end of the note
     const type = (cm, text) => cm.dispatch({ changes: { from: cm.state.doc.length, insert: text }, userEvent: "input.type" });
-    return { U, vault, notices, trashed, seen, open, close, settle, write, type, fileOf, kept: () => context.window.pmUndo, edit: (cm, from, to, insert) => cm.dispatch({ changes: { from, to, insert }, userEvent: ORIGIN }) };
+    return { U, app, vault, notices, trashed, seen, open, close, settle, write, type, fileOf, kept: () => context.window.pmUndo, edit: (cm, from, to, insert) => cm.dispatch({ changes: { from, to, insert }, userEvent: ORIGIN }) };
 }
 
 // A command that changes two lines of the note it ran from, in two writes, and a line in another note
@@ -652,6 +652,11 @@ test("a ⌘Z in the day the move wrote takes it all back too, the moved note's p
     assert.equal(s.vault.get(MOVED), note.state.doc.toString(), "⌘Z in the note then moves it all again");
     assert.match(s.vault.get(MOVED), /Pinecrest/);
     assert.match(day.state.doc.toString(), /\[\[Pinecrest\|⭕\]\]/);
+    undo(day);
+    await s.settle();
+    assert.equal(day.state.doc.toString(), before, "and ⌘Z in the day takes it all back again");
+    assert.equal(s.vault.get(OTHER), NOTE("Kestrel"));
+    assert.deepEqual(s.notices, []);
 });
 
 test("a moved note's old place taken: ⌘Z in it or in the day changes nothing anywhere, and says why", async () => {
@@ -675,4 +680,72 @@ test("a moved note's old place taken: ⌘Z in it or in the day changes nothing a
     undo(day);
     await s.settle();
     assert.equal(s.vault.get(OTHER), NOTE("Kestrel"));
+});
+
+test("a ⇧⌘Z pressed while the ⌘Z is still moving the note back waits for it, and moves it all again", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const cm = s.open(OTHER);
+    await moveToProject(s);
+    const after = { note: cm.state.doc.toString(), day: s.vault.get(HOME) };
+    // A move that takes a while, as Obsidian's does while it updates links
+    const rename = s.app.fileManager.renameFile;
+    s.app.fileManager.renameFile = async (f, to) => { await new Promise((r) => setTimeout(r, 20)); return rename(f, to); };
+    undo(cm);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.ok(s.vault.get(MOVED), "still moving back");
+    redo(cm);
+    await s.settle();
+    await new Promise((r) => setTimeout(r, 60));
+    await s.settle();
+    assert.equal(s.vault.get(OTHER), undefined);
+    assert.equal(s.vault.get(MOVED), after.note, "moved again, with its parent");
+    assert.equal(s.vault.get(HOME), after.day);
+    assert.deepEqual(s.notices, []);
+});
+
+test("New event log run from a note it doesn't write: that note gets its step before the log takes its tab, so ⌘Z back there takes the log back", async () => {
+    const LOG = "Inbox/2026-09-17 Kestrel standup.md";
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const cm = s.open(OTHER);
+    const day = s.vault.get(HOME);
+    await s.U.command("NewEventLog", async () => {
+        await s.write(HOME, (t) => `${t}- [<] Kestrel standup [[2026-09-17 Kestrel standup|⋯]]\n`);
+        s.vault.set(LOG, "---\ntags: [log]\n---\n");
+        s.U.made(s.fileOf(LOG));
+        s.U.leaving();
+        // EventLog.open: the log takes the tab
+        s.close(OTHER);
+    });
+    assert.equal(s.kept().records.length, 1, "kept");
+    // Back in the note it ran from
+    undo(cm);
+    await s.settle();
+    assert.equal(s.vault.get(HOME), day);
+    assert.equal(s.vault.get(LOG), undefined);
+    assert.equal(cm.state.doc.toString(), NOTE("Kestrel"), "nothing in the note itself");
+});
+
+test("⌘Z in the day, then in the moved note, then in the day: each takes the whole move back or does it again, the note's own lines and parent with it, and no notice", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const note = s.open(OTHER), day = s.open(HOME);
+    const was = { note: note.state.doc.toString(), day: day.state.doc.toString() };
+    await s.U.command("MoveToProject", async () => {
+        const file = s.fileOf(OTHER);
+        await s.U.rename(file, MOVED);
+        await s.U.frontMatter(file, (f) => { f.parent = "[[Pinecrest]]"; });
+        // The task's line in the note itself takes the ⭕ too
+        await s.write(MOVED, (t) => t.replace("- [ ] Draft the wireframes ^w2h5nf", "- [ ] Draft the wireframes [[Pinecrest|⭕]] ^w2h5nf"));
+        await s.write(HOME, (t) => t.replace("Draft the wireframes ^w2h5nf", "Draft the wireframes [[Pinecrest|⭕]] ^w2h5nf"));
+    });
+    const after = { note: note.state.doc.toString(), day: day.state.doc.toString() };
+    for (const [cm, want, path] of [[day, was, OTHER], [note, after, MOVED], [day, was, OTHER]]) {
+        undo(cm);
+        await s.settle();
+        assert.deepEqual({ note: note.state.doc.toString(), day: day.state.doc.toString() }, want);
+        assert.equal(s.vault.get(path), want.note);
+    }
+    assert.deepEqual(s.notices, []);
 });

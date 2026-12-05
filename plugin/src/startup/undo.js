@@ -65,12 +65,12 @@ import { app, plainday } from "../host.js";
  * already in the notes' histories unmatched), the records, the slot its editor extensions are in, the record
  * writes go to now, the last record's id, the chain's next ⌘Z, how many ⌘Zs the chain has sent for this press, whether
  * it's putting back an edit it reached by mistake, the queue its writes wait in, the note whose next write from
- * outside its editor stays out of its history (`hush`, frontMatter), and the last ⌘Z refused (`refused`, so its
- * notice shows once).
+ * outside its editor stays out of its history (`hush`, frontMatter), the last ⌘Z refused (`refused`, so its
+ * notice shows once), and how many take-backs and write-agains are queued or running (`busy`).
  * @typedef {{
  *   step?: StateEffectType<StepRef>, records: Rec[], slot?: Extension[], current: Rec | null, seq: number,
  *   expect: Expect | null, chained: number, reversing: boolean, queue: Promise<unknown>,
- *   hush?: { path: string, until: number } | null, refused?: { id: number, at: number } | null,
+ *   hush?: { path: string, until: number } | null, refused?: { id: number, at: number } | null, busy?: number,
  * }} Kept
  * @typedef {Window & { pmUndo?: Kept }} KeptWindow
  */
@@ -482,7 +482,7 @@ export default class Undo {
             // Taken back whole
             rec.notes.delete(path);
         }
-        const elsewhere = rec.notes.size - (rec.notes.has(rec.home) ? 1 : 0) + rec.made.size + rec.folders.length + rec.moves.length + (rec.quiet.has(rec.home) ? 1 : 0);
+        const elsewhere = Undo.elsewhere(rec);
         const stepped = (/** @type {string} */ path) => [...rec.steps.values()].some((s) => s.path === path);
         if (elsewhere && !stepped(rec.home)) this.mark(rec, 0);
         // A note open in editing view that has only a write kept out of its history: a step there too, so ⌘Z there
@@ -505,6 +505,22 @@ export default class Undo {
         }
     }
 
+    // How much `rec` did outside the note it ran from's own history: other notes written, notes and folders made,
+    // moves, and a write kept out of that note's history
+    /** @param {Rec} rec @returns {number} */
+    static elsewhere(rec) {
+        return rec.notes.size - (rec.notes.has(rec.home) ? 1 : 0) + rec.made.size + rec.folders.length + rec.moves.length + (rec.quiet.has(rec.home) ? 1 : 0);
+    }
+
+    // The command is about to show another note in the tab of the note it ran from (New event log opens its log
+    // there): the step with no changes that close gives that note when the command wrote nothing in it, given now,
+    // while it's still open, so ⌘Z back there reaches the command
+    leaving() {
+        const rec = this.live();
+        if (!rec || !Undo.elsewhere(rec) || [...rec.steps.values()].some((s) => s.path === rec.home)) return;
+        this.mark(rec, 0);
+    }
+
     // A step of `rec`'s flip `f` with no changes in the editor of note `path` (the one it ran from unless said), when
     // it's open in editing view: the command's own (0) when it wrote nothing there, or a flip that changed nothing
     // there, so a ⌘Z there reaches the flip first
@@ -515,11 +531,14 @@ export default class Undo {
         cm.dispatch({ effects: step.of({ id: rec.id, i: rec.next++, f }), annotations: isolateHistory.of("full") });
     }
 
-    // `job` after the writes before it, one at a time, so a ⇧⌘Z right after a ⌘Z waits for it
+    // `job` after the writes before it, one at a time, so a ⇧⌘Z right after a ⌘Z waits for it. While one is queued
+    // or running, the vault isn't yet as the record will leave it, so whether a move can go is decided in the job
+    // (stopped)
     /** @param {() => Promise<void>} job @returns {Promise<void>} */
     async queue(job) {
         const k = this.kept();
-        const run = k.queue.then(job).catch((e) => console.error("Undo:", e));
+        k.busy = (k.busy ?? 0) + 1;
+        const run = k.queue.then(job).catch((e) => console.error("Undo:", e)).finally(() => { k.busy = Math.max(0, (k.busy ?? 1) - 1); });
         k.queue = run;
         await run;
     }
@@ -536,10 +555,11 @@ export default class Undo {
     // made goes to the trash, and then a folder made, once it's empty. A note changed since, there, is left as it
     // is, and named. A note open in editing view gets it as a step of a new flip; the note the command ran from gets
     // one with no changes when nothing in it changes, so a ⌘Z there reaches this flip first. `walker` gets back what
-    // was kept out of its history (quiet) out of its history too. When something moved can't go back (another note
-    // is where it was), nothing changes, and a notice says why.
-    /** @param {Rec} rec @param {string} [walker] @returns {Promise<void>} */
-    async takeBack(rec, walker = rec.home) {
+    // was kept out of its history (quiet) out of its history too, when the steps it went through were the command's
+    // own (`quiet`), which don't hold it; a later flip's step there held it. When something moved can't go back
+    // (another note is where it was), nothing changes, and a notice says why.
+    /** @param {Rec} rec @param {string} [walker] @param {boolean} [quiet] @returns {Promise<void>} */
+    async takeBack(rec, walker = rec.home, quiet = true) {
         const why = this.blocked(rec, "undone");
         if (why) {
             rec.state = "closed";
@@ -553,7 +573,7 @@ export default class Undo {
             new Notice(`Undo left ${Undo.nameOf(path)} as it is: changed after ${rec.name}`);
         };
         for (const m of [...rec.moves].reverse()) walker = await this.move(rec, m.to, m.from, walker);
-        await this.hushed(rec, walker, "undone");
+        if (quiet) await this.hushed(rec, walker, "undone");
         for (const [path, w] of rec.notes) {
             if (path === walker) continue;
             if (skip.has(path)) { rec.leftByUndo.add(path); continue; }
@@ -586,9 +606,9 @@ export default class Undo {
     // folders it made are made again, what it moved moves again, the notes it made are made again, as it left them,
     // and each other note the undo put back gets the command's changes again, as takeBack writes them. A note changed
     // since the undo, there, is left as it is, and named. When something can't move again (another note is where it
-    // went), nothing changes, and a notice says why.
-    /** @param {Rec} rec @param {string} [walker] @returns {Promise<void>} */
-    async putBack(rec, walker = rec.home) {
+    // went), nothing changes, and a notice says why. `quiet` as for takeBack.
+    /** @param {Rec} rec @param {string} [walker] @param {boolean} [quiet] @returns {Promise<void>} */
+    async putBack(rec, walker = rec.home, quiet = true) {
         const why = this.blocked(rec, "closed");
         if (why) {
             rec.state = "undone";
@@ -624,7 +644,7 @@ export default class Undo {
             const look = rec.looks.get(path), file = app.vault.getFileByPath(path);
             if (look && file) await this.safely(async () => { await plainday.ProjectNotes?.look?.(file, look); return true; });
         }
-        await this.hushed(rec, walker, "closed");
+        if (quiet) await this.hushed(rec, walker, "closed");
         for (const [path, w] of rec.notes) {
             if (path === walker) continue;
             if (skip.has(path)) { rec.leftByRedo.add(path); continue; }
@@ -918,11 +938,11 @@ export default class Undo {
             if (before !== undefined) return this.chain(view, "undo", rec, before);
             const target = side === "closed" ? "undone" : "closed";
             if (this.stopped(rec, target, view, order.filter((j) => !rec.steps.get(j).done), "redo")) return;
-            return this.reach(rec, target, s.path);
+            return this.reach(rec, target, s.path, !s.flip);
         }
         if (i === order[0]) {
             if (this.stopped(rec, side, view, [i], "undo")) return;
-            this.reach(rec, side, s.path);
+            this.reach(rec, side, s.path, !s.flip);
         }
         const after = order.find((j) => j > i && !rec.steps.get(j).done);
         if (after !== undefined) this.chain(view, "redo", rec, after);
@@ -931,10 +951,11 @@ export default class Undo {
     // A ⌘Z or ⇧⌘Z in `view` went through `rec`'s steps `went` there, to take the record to `target`, and what it
     // moved can't go there (blocked): the steps are put back as they were (`back`, the other way), so nothing
     // changes in any note, and a notice says why. False when it can go, or the record is there already or still
-    // being written.
+    // being written, or a take-back or write-again is still under way (busy): the vault isn't as it will be, and
+    // takeBack or putBack decide for themselves once it's done.
     /** @param {Rec} rec @param {Side} target @param {EditorView} view @param {number[]} went @param {"undo" | "redo"} back @returns {boolean} */
     stopped(rec, target, view, went, back) {
-        if (rec.state === target || (rec.state !== "closed" && rec.state !== "undone")) return false;
+        if (rec.state === target || (rec.state !== "closed" && rec.state !== "undone") || this.kept().busy) return false;
         const why = this.blocked(rec, target);
         if (!why) return false;
         this.refuse(rec, why);
@@ -953,9 +974,10 @@ export default class Undo {
 
     // A ⌘Z or ⇧⌘Z in note `walker` went through a flip's steps there, which leaves that note `side`: every other note
     // follows (takeBack, putBack). While the command still writes, a ⌘Z is owed until it's done, and a ⇧⌘Z cancels
-    // it. When the record is there already, only that note has caught up, and the next flip writes it again.
-    /** @param {Rec} rec @param {Side} side @param {string} walker */
-    reach(rec, side, walker) {
+    // it. When the record is there already, only that note has caught up, and the next flip writes it again. `quiet`:
+    // the steps it went through were the command's own (flip 0), so what was kept out of its history follows too.
+    /** @param {Rec} rec @param {Side} side @param {string} walker @param {boolean} [quiet] */
+    reach(rec, side, walker, quiet = true) {
         if (rec.state === "waiting" || rec.state === "recording") {
             rec.owed = side === "undone" ? walker : null;
             return;
@@ -965,7 +987,7 @@ export default class Undo {
             return;
         }
         rec.state = side;
-        void this.queue(() => (side === "undone" ? this.takeBack(rec, walker) : this.putBack(rec, walker)));
+        void this.queue(() => (side === "undone" ? this.takeBack(rec, walker, quiet) : this.putBack(rec, walker, quiet)));
     }
 
     // The next ⌘Z or ⇧⌘Z of a record's steps, once this edit is made, expecting its step `i`
