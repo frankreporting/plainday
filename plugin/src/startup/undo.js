@@ -478,7 +478,9 @@ export default class Undo {
         rec.state = "closed";
         for (const path of rec.made.keys()) {
             const file = app.vault.getFileByPath(path);
-            rec.made.set(path, file ? await plainday.TaskIds.readNow(file) : null);
+            // From disk, where the commands write the notes they make: a note being opened in a pane (New event
+            // log's) can show the pane's last note in its editor for a moment (OBS-391)
+            rec.made.set(path, file ? await app.vault.read(file) : null);
             // Taken back whole
             rec.notes.delete(path);
         }
