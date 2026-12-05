@@ -74,6 +74,7 @@ function setUp(notes = {}) {
             // A tab switched away and back, or the note closed and opened: the history kept as JSON, as Obsidian
             // keeps it, which drops effects
             reload() {
+                opening = fileOf(path);
                 state = EditorState.fromJSON(state.toJSON({ history: historyField }), { extensions: [history(), editorInfoField, slot, spy] }, { history: historyField });
             },
         };
@@ -92,15 +93,24 @@ function setUp(notes = {}) {
         for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
         await context.window.pmUndo?.queue;
     };
-    // A write in another note through the vault, as Schedule.rewrite makes one
+    // A write in another note as Schedule.rewrite makes one: through its editor when it's open, changing only the
+    // span that differs, with the system's tag; else through the vault
     const write = async (path, fn) => {
-        const before = vault.get(path), after = fn(before);
+        const view = views.get(path);
+        const before = view ? view.editor.getValue() : vault.get(path), after = fn(before);
+        if (after === before) return;
         U.wrote(fileOf(path), before, after);
-        vault.set(path, after);
+        if (!view) return void vault.set(path, after);
+        let s = 0, e = 0;
+        while (s < before.length && s < after.length && before[s] === after[s]) s++;
+        while (e < before.length - s && e < after.length - s && before[before.length - 1 - e] === after[after.length - 1 - e]) e++;
+        view.editor.cm.dispatch({ changes: { from: s, to: before.length - e, insert: after.slice(s, after.length - e) }, userEvent: ORIGIN });
     };
+    // A note closed: its editor gone, so a write reaches it through the vault
+    const close = (path) => views.delete(path);
     // Your own typing at the end of the note
     const type = (cm, text) => cm.dispatch({ changes: { from: cm.state.doc.length, insert: text }, userEvent: "input.type" });
-    return { U, vault, notices, trashed, seen, open, settle, write, type, kept: () => context.window.pmUndo, edit: (cm, from, to, insert) => cm.dispatch({ changes: { from, to, insert }, userEvent: ORIGIN }) };
+    return { U, vault, notices, trashed, seen, open, close, settle, write, type, kept: () => context.window.pmUndo, edit: (cm, from, to, insert) => cm.dispatch({ changes: { from, to, insert }, userEvent: ORIGIN }) };
 }
 
 // A command that changes two lines of the note it ran from, in two writes, and a line in another note
@@ -293,32 +303,203 @@ test("⌘Z of a command whose write in another note was changed there since leav
     assert.deepEqual(s.notices, ["Undo left Draft wireframes as it is: changed after Schedule"]);
 });
 
-test("the other note open in a tab: ⌘Z there afterwards takes back Undo's write, then the command's, and never garbles the line", async () => {
+// The command's notes as they are: the one it ran from, and the other one, through its editor when it's open
+const both = (s, cm, other) => ({ home: cm.state.doc.toString(), other: other ? other.state.doc.toString() : s.vault.get(OTHER) });
+
+test("the other note open in a tab: after ⌘Z in the note it ran from, ⌘Z there writes it all again, the next takes it all back, and so does ⌘Z back home (OBS-393)", async () => {
     const s = setUp();
     await s.U.invoke();
     const other = s.open(OTHER);
     const cm = s.open(HOME);
-    const before = { home: cm.state.doc.toString(), other: other.state.doc.toString() };
-    await s.U.command("Schedule", async () => {
+    const before = both(s, cm, other);
+    await schedule(s, cm);
+    const after = both(s, cm, other);
+    assert.notEqual(after.other, before.other, "the command wrote it through its editor");
+    undo(cm);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), before, "⌘Z in the note it ran from: all of it");
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), after, "⌘Z there: all of it again, as ⇧⌘Z does");
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), before, "the next ⌘Z there: all of it back");
+    undo(cm);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), after, "⌘Z back in the note it ran from: all of it again");
+    assert.deepEqual(s.notices, []);
+});
+
+test("⌘Z in the other note right after the command takes it all back, ⇧⌘Z there writes it all again, and ⌘Z takes it back again", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const other = s.open(OTHER);
+    const cm = s.open(HOME);
+    const before = both(s, cm, other);
+    await schedule(s, cm);
+    const after = both(s, cm, other);
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), before);
+    redo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), after);
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), before);
+    // And the note it ran from follows: its ⌘Z now writes it all again
+    undo(cm);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), after);
+    assert.deepEqual(s.notices, []);
+});
+
+test("typing in the other note since the command comes off first; the next ⌘Z there takes the command back everywhere", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const other = s.open(OTHER);
+    const cm = s.open(HOME);
+    const before = both(s, cm, other);
+    await schedule(s, cm);
+    const after = both(s, cm, other);
+    s.type(other, "\nA note typed since");
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), after, "only the typing");
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), before, "then the command, in every note");
+});
+
+test("after the other note's tab switched away and back, its history kept as JSON: ⌘Z and ⇧⌘Z there still act on the whole command", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const other = s.open(OTHER);
+    const cm = s.open(HOME);
+    const before = both(s, cm, other);
+    await schedule(s, cm);
+    const after = both(s, cm, other);
+    other.reload();
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), before);
+    redo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), after);
+    // The note it ran from, switched too, after a flip from the other note: ⌘Z there finds Undo's write by its changes
+    undo(other);
+    await s.settle();
+    cm.reload();
+    undo(cm);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), after);
+});
+
+test("two records that both wrote the other note: each ⌘Z there takes back one of them, the later first, each whole", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const other = s.open(OTHER);
+    const cm = s.open(HOME);
+    const before = both(s, cm, other);
+    await schedule(s, cm);
+    const middle = both(s, cm, other);
+    await s.U.command("DueDate", async () => {
         s.U.answered();
-        s.edit(cm, 3, 4, ">");
-        // As Schedule.rewrite writes a note open in editing view: through its editor, with the system's tag
-        const was = other.state.doc.toString(), at = was.indexOf("[>]") + 1;
-        s.U.wrote({ path: OTHER }, was, `${was.slice(0, at)} ${was.slice(at + 1)}`);
-        s.edit(other, at, at + 1, " ");
+        const at = cm.state.doc.toString().indexOf(" ^w2h5nf");
+        s.edit(cm, at, at, " [[2026-09-25|🚩 9/25]]");
+        await s.write(OTHER, (t) => t.replace(" ^w2h5nf", " [[2026-09-25|🚩 9/25]] ^w2h5nf"));
     });
-    const after = { home: cm.state.doc.toString(), other: other.state.doc.toString() };
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), middle, "the later record, in both notes");
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), before, "then the earlier one");
+    assert.deepEqual(s.notices, []);
+});
+
+test("a tick: ⌘Z in the task's other note takes back the tick and what CheckOff wrote there, and CheckOff stays out of each ⌘Z and ⇧⌘Z", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const other = s.open(OTHER);
+    const cm = s.open(HOME);
+    const before = both(s, cm, other);
+    cm.dispatch({ changes: { from: 3, to: 4, insert: "x" } });
+    const rec = s.kept().records.at(-1);
+    await s.U.within(rec, () => s.write(OTHER, (t) => t.replace("[>]", "[x]")));
+    await s.U.close(rec);
+    const after = both(s, cm, other);
+    s.seen.length = 0;
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), before);
+    redo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), after);
+    const undos = s.seen.filter((x) => /^(undo|redo)/.test(x.tr.annotation(Transaction.userEvent)));
+    assert.deepEqual(undos.map((x) => !!x.step), [true, true], "each a step CheckOff leaves to Undo");
+    const own = s.seen.filter((x) => x.tr.annotation(Transaction.userEvent) === "obsidian-pm.undo");
+    assert.equal(own.length, 2, "Undo's writes in the note ticked in, tagged its own, which CheckOff never follows");
+    assert.ok(own.every((x) => x.step), "and each a step, so a ⌘Z of it is one too");
+});
+
+test("a command that wrote nothing in the note it ran from: after ⌘Z in the other note, ⌘Z in the note it ran from writes it all again", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const other = s.open(OTHER);
+    const cm = s.open(HOME);
+    const before = both(s, cm, other);
+    await s.U.command("DueDate", async () => {
+        s.U.answered();
+        await s.write(OTHER, (t) => t.replace(" ^w2h5nf", " [[2026-09-25|🚩 9/25]] ^w2h5nf"));
+    });
+    const after = both(s, cm, other);
+    undo(other);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), before);
+    undo(cm);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), after, "a step with no changes was there to reach");
+});
+
+test("the note it ran from closed: ⌘Z in the other note puts it back through the vault", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const other = s.open(OTHER);
+    const cm = s.open(HOME);
+    const before = both(s, cm, other);
+    await schedule(s, cm);
+    s.close(HOME);
+    undo(other);
+    await s.settle();
+    assert.equal(s.vault.get(HOME), before.home);
+    assert.equal(other.state.doc.toString(), before.other);
+});
+
+test("a note the last ⌘Z left as it was catches up by its own ⌘Z alone, and the next ⇧⌘Z writes it again", async () => {
+    const s = setUp();
+    await s.U.invoke();
+    const other = s.open(OTHER);
+    const cm = s.open(HOME);
+    const before = both(s, cm, other);
+    await schedule(s, cm);
+    const after = both(s, cm, other);
+    // Typed into the line the command wrote there
+    const at = other.state.doc.toString().indexOf("Draft the wireframes") + "Draft the wireframes".length;
+    other.dispatch({ changes: { from: at, insert: " today" }, userEvent: "input.type" });
     undo(cm);
     await s.settle();
     assert.equal(cm.state.doc.toString(), before.home);
-    assert.equal(other.state.doc.toString(), before.other, "through its editor");
+    assert.deepEqual(s.notices, ["Undo left Draft wireframes as it is: changed after Schedule"]);
     undo(other);
     await s.settle();
-    assert.equal(other.state.doc.toString(), after.other, "⌘Z there takes back Undo's write");
+    assert.equal(other.state.doc.toString(), after.other, "the typing");
     undo(other);
     await s.settle();
-    assert.equal(other.state.doc.toString(), before.other, "and then the command's");
-    assert.deepEqual(s.notices, []);
+    assert.deepEqual(both(s, cm, other), before, "the command's write there, and nothing else changes");
+    redo(cm);
+    await s.settle();
+    assert.deepEqual(both(s, cm, other), after, "⇧⌘Z writes it again there too");
 });
 
 test("two records whose steps alternate in one note: each ⌘Z goes back a step, never runs on, and both records come back whole", async () => {
@@ -351,12 +532,17 @@ test("the note open in two panes: the second pane's copy of each step, tagged se
     const s = setUp();
     await s.U.invoke();
     const cm = s.open(HOME), second = s.open(HOME, { pane: true });
-    // Each edit in the first pane reaches the second as "set", as Obsidian sends it
+    // Each edit in the first pane reaches the second as "set", as Obsidian sends it: the span that differs
     const dispatch = cm.dispatch;
     cm.dispatch = (spec) => {
-        const was = cm.state.doc;
+        const was = cm.state.doc.toString();
         dispatch(spec);
-        if (cm.state.doc !== was) second.dispatch({ changes: { from: 0, to: second.state.doc.length, insert: cm.state.doc.toString() }, userEvent: "set" });
+        const now = cm.state.doc.toString();
+        if (now === was) return;
+        let s = 0, e = 0;
+        while (s < was.length && s < now.length && was[s] === now[s]) s++;
+        while (e < was.length - s && e < now.length - s && was[was.length - 1 - e] === now[now.length - 1 - e]) e++;
+        second.dispatch({ changes: { from: s, to: was.length - e, insert: now.slice(s, now.length - e) }, userEvent: "set" });
     };
     const before = { home: cm.state.doc.toString(), other: s.vault.get(OTHER) };
     await schedule(s, cm);
