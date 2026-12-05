@@ -16,7 +16,7 @@ const ORIGIN = "obsidian-pm";
 const HOME = "Reference/Planner/days/2026-09-17.md", OTHER = "Projects/Kestrel/Draft wireframes.md";
 
 // A stand-in vault, Plainday and Obsidian's editor around a real EditorState per open note
-function setUp(notes = {}) {
+function setUp(notes = {}, { active = HOME } = {}) {
     const vault = new Map(Object.entries({ [HOME]: "- [ ] Draft the wireframes ^w2h5nf\n- [ ] Call the printer\n", [OTHER]: "# Draft wireframes\n\n- [>] Draft the wireframes [[2026-09-17#^w2h5nf|9/17]] ^w2h5nf\n", ...notes }));
     const files = new Map();
     const fileOf = (p) => (vault.has(p) ? (files.get(p) ?? files.set(p, { path: p, basename: p.split("/").pop().replace(/\.md$/, "") }).get(p)) : null);
@@ -25,21 +25,66 @@ function setUp(notes = {}) {
     let opening = null;
     const editorInfoField = StateField.define({ create: () => ({ file: opening }), update: (v) => v });
     const views = new Map();
+    // A write on disk handed to the note's editor, as Obsidian does: the span that changed, as an edit from outside (set)
+    const setIn = (view, before, after) => {
+        let a = 0;
+        while (before[a] === after[a]) a++;
+        let e = 0;
+        while (e < before.length - a && e < after.length - a && before[before.length - 1 - e] === after[after.length - 1 - e]) e++;
+        view.editor.cm.dispatch({ changes: { from: a, to: before.length - e, insert: after.slice(a, after.length - e) }, userEvent: "set" });
+    };
     const app = {
         workspace: {
             editorExtensions: [],
             updateOptions() {},
-            getActiveViewOfType: () => views.get(HOME) ?? null,
+            getActiveViewOfType: () => views.get(active) ?? null,
             getLeavesOfType: () => [...views.values()].map((view) => ({ view })),
         },
         vault: {
             getFileByPath: fileOf,
             getFolderByPath: () => null,
             getAbstractFileByPath: fileOf,
-            process: async (f, fn) => { const t = fn(vault.get(f.path)); vault.set(f.path, t); return t; },
+            // A write to a note open in an editor reaches it as an edit from outside (set), as Obsidian hands it over
+            process: async (f, fn) => {
+                const before = vault.get(f.path), t = fn(before);
+                vault.set(f.path, t);
+                const view = views.get(f.path);
+                if (view && t !== before) setIn(view, before, t);
+                return t;
+            },
             create: async (p, t) => { vault.set(p, t); return fileOf(p); },
+            read: async (f) => vault.get(f.path),
         },
-        fileManager: { trashFile: async (f) => { vault.delete(f.path); trashed.push(f.path); } },
+        fileManager: {
+            trashFile: async (f) => { vault.delete(f.path); trashed.push(f.path); },
+            // Obsidian's move: the note's text goes to its new path, and its editor shows it there (OBS-391)
+            renameFile: async (f, to) => {
+                if (vault.has(to)) throw new Error("Destination file already exists!");
+                const from = f.path;
+                vault.set(to, vault.get(from));
+                vault.delete(from);
+                files.delete(from);
+                Object.assign(f, { path: to, basename: to.split("/").pop().replace(/\.md$/, "") });
+                files.set(to, f);
+                if (views.has(from)) { views.set(to, views.get(from)); views.delete(from); }
+                if (active === from) active = to;
+            },
+            // Obsidian's processFrontMatter: each property `fn` set written as a line of the note's properties on disk,
+            // and handed to the note's editor, when it's open, as an edit from outside it (set)
+            processFrontMatter: async (f, fn) => {
+                const props = {};
+                fn(props);
+                const before = vault.get(f.path), lines = before.split("\n");
+                for (const [k, v] of Object.entries(props)) {
+                    const at = lines.findIndex((l) => l.startsWith(`${k}:`));
+                    if (at !== -1) lines[at] = `${k}: "${v}"`;
+                }
+                const after = lines.join("\n");
+                vault.set(f.path, after);
+                const view = views.get(f.path);
+                if (view && after !== before) setIn(view, before, after);
+            },
+        },
     };
     let slot = null;
     const plainday = {
@@ -61,6 +106,8 @@ function setUp(notes = {}) {
     // as an EditorView does and running the update listeners after each edit
     const open = (path, { pane = false } = {}) => {
         opening = fileOf(path);
+        // The note it shows, wherever it moves
+        const file = opening;
         const spy = EditorView.updateListener.of((u) => { for (const tr of u.transactions) seen.push({ tr, step: U.stepOf(tr) }); });
         let state = EditorState.create({ doc: vault.get(path), extensions: [history(), editorInfoField, slot, spy] });
         const cm = {
@@ -68,7 +115,7 @@ function setUp(notes = {}) {
             dispatch(spec) {
                 const tr = spec instanceof Transaction ? spec : state.update(spec);
                 state = tr.state;
-                vault.set(path, state.doc.toString());
+                vault.set(file.path, state.doc.toString());
                 for (const l of state.facet(EditorView.updateListener)) l({ transactions: [tr], view: cm, state });
             },
             // A tab switched away and back, or the note closed and opened: the history kept as JSON, as Obsidian
@@ -110,7 +157,7 @@ function setUp(notes = {}) {
     const close = (path) => views.delete(path);
     // Your own typing at the end of the note
     const type = (cm, text) => cm.dispatch({ changes: { from: cm.state.doc.length, insert: text }, userEvent: "input.type" });
-    return { U, vault, notices, trashed, seen, open, close, settle, write, type, kept: () => context.window.pmUndo, edit: (cm, from, to, insert) => cm.dispatch({ changes: { from, to, insert }, userEvent: ORIGIN }) };
+    return { U, app, vault, notices, trashed, seen, open, close, settle, write, type, fileOf, kept: () => context.window.pmUndo, edit: (cm, from, to, insert) => cm.dispatch({ changes: { from, to, insert }, userEvent: ORIGIN }) };
 }
 
 // A command that changes two lines of the note it ran from, in two writes, and a line in another note
@@ -551,4 +598,163 @@ test("the note open in two panes: the second pane's copy of each step, tagged se
     await s.settle();
     assert.equal(cm.state.doc.toString(), before.home);
     assert.equal(s.vault.get(OTHER), before.other);
+});
+
+// ------------------------------------------------------------------ notes moved (OBS-391)
+
+const MOVED = "Projects/Pinecrest/Draft wireframes.md";
+const NOTE = (parent) => `---\nparent: "[[${parent}]]"\n---\n# Draft wireframes\n\n- [ ] Draft the wireframes ^w2h5nf\n`;
+// Move to project, run from the note it moves, as TaskChange writes it: the note moved, its `parent` set by the folder
+// watcher's own write, and the task's line in a day given the new project
+const moveToProject = async (s) => {
+    await s.U.command("MoveToProject", async () => {
+        const file = s.fileOf(OTHER);
+        await s.U.rename(file, MOVED);
+        await s.U.frontMatter(file, (f) => { f.parent = "[[Pinecrest]]"; });
+        await s.write(HOME, (t) => t.replace("Draft the wireframes ^w2h5nf", "Draft the wireframes [[Pinecrest|⭕]] ^w2h5nf"));
+    });
+};
+
+test("a note the command moved: its parent, set from outside its editor, stays out of its history; one ⌘Z there moves it back with its parent and the day's line, ⇧⌘Z moves it all again", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const cm = s.open(OTHER);
+    const before = s.vault.get(HOME);
+    s.type(cm, "- typed before\n");
+    await moveToProject(s);
+    const after = { note: cm.state.doc.toString(), day: s.vault.get(HOME) };
+    assert.match(after.note, /parent: "\[\[Pinecrest\]\]"/);
+    assert.equal(s.vault.get(OTHER), undefined);
+    undo(cm);
+    await s.settle();
+    assert.equal(s.vault.get(MOVED), undefined, "moved back");
+    assert.equal(s.vault.get(OTHER), `${NOTE("Kestrel")}- typed before\n`, "with its parent back, and what you typed before");
+    assert.equal(cm.state.doc.toString(), s.vault.get(OTHER));
+    assert.equal(s.vault.get(HOME), before, "and the day's line");
+    redo(cm);
+    await s.settle();
+    assert.equal(s.vault.get(OTHER), undefined);
+    assert.equal(s.vault.get(MOVED), after.note, "moved again, with its parent");
+    assert.equal(s.vault.get(HOME), after.day);
+    undo(cm);
+    await s.settle();
+    assert.equal(s.vault.get(OTHER), `${NOTE("Kestrel")}- typed before\n`, "and back again");
+    undo(cm);
+    await s.settle();
+    assert.equal(cm.state.doc.toString(), NOTE("Kestrel"), "the next ⌘Z goes on to what you typed before the command");
+    assert.deepEqual(s.notices, []);
+});
+
+test("a ⌘Z in the day the move wrote takes it all back too, the moved note's parent in its own history (OBS-393, OBS-391)", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const note = s.open(OTHER), day = s.open(HOME);
+    const before = day.state.doc.toString();
+    await moveToProject(s);
+    undo(day);
+    await s.settle();
+    assert.equal(day.state.doc.toString(), before);
+    assert.equal(s.vault.get(OTHER), NOTE("Kestrel"), "moved back, its parent with it");
+    assert.equal(note.state.doc.toString(), NOTE("Kestrel"));
+    undo(note);
+    await s.settle();
+    assert.equal(s.vault.get(MOVED), note.state.doc.toString(), "⌘Z in the note then moves it all again");
+    assert.match(s.vault.get(MOVED), /Pinecrest/);
+    assert.match(day.state.doc.toString(), /\[\[Pinecrest\|⭕\]\]/);
+    undo(day);
+    await s.settle();
+    assert.equal(day.state.doc.toString(), before, "and ⌘Z in the day takes it all back again");
+    assert.equal(s.vault.get(OTHER), NOTE("Kestrel"));
+    assert.deepEqual(s.notices, []);
+});
+
+test("a moved note's old place taken: ⌘Z in it or in the day changes nothing anywhere, and says why", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const note = s.open(OTHER), day = s.open(HOME);
+    await moveToProject(s);
+    const after = { note: note.state.doc.toString(), day: day.state.doc.toString() };
+    s.vault.set(OTHER, "A new note where it was\n");
+    undo(note);
+    await s.settle();
+    assert.equal(s.vault.get(MOVED), after.note, "still moved, its parent as it is");
+    assert.equal(day.state.doc.toString(), after.day);
+    undo(day);
+    await s.settle();
+    assert.equal(day.state.doc.toString(), after.day, "the day's own ⌘Z is put back too");
+    assert.equal(s.vault.get(MOVED), after.note);
+    assert.deepEqual(s.notices, ["Undo left Move to project as it is: Projects/Kestrel already has a note named Draft wireframes"]);
+    // Once the place is free again, ⌘Z works
+    s.vault.delete(OTHER);
+    undo(day);
+    await s.settle();
+    assert.equal(s.vault.get(OTHER), NOTE("Kestrel"));
+});
+
+test("a ⇧⌘Z pressed while the ⌘Z is still moving the note back waits for it, and moves it all again", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const cm = s.open(OTHER);
+    await moveToProject(s);
+    const after = { note: cm.state.doc.toString(), day: s.vault.get(HOME) };
+    // A move that takes a while, as Obsidian's does while it updates links
+    const rename = s.app.fileManager.renameFile;
+    s.app.fileManager.renameFile = async (f, to) => { await new Promise((r) => setTimeout(r, 20)); return rename(f, to); };
+    undo(cm);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.ok(s.vault.get(MOVED), "still moving back");
+    redo(cm);
+    await s.settle();
+    await new Promise((r) => setTimeout(r, 60));
+    await s.settle();
+    assert.equal(s.vault.get(OTHER), undefined);
+    assert.equal(s.vault.get(MOVED), after.note, "moved again, with its parent");
+    assert.equal(s.vault.get(HOME), after.day);
+    assert.deepEqual(s.notices, []);
+});
+
+test("New event log run from a note it doesn't write: that note gets its step before the log takes its tab, so ⌘Z back there takes the log back", async () => {
+    const LOG = "Inbox/2026-09-17 Kestrel standup.md";
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const cm = s.open(OTHER);
+    const day = s.vault.get(HOME);
+    await s.U.command("NewEventLog", async () => {
+        await s.write(HOME, (t) => `${t}- [<] Kestrel standup [[2026-09-17 Kestrel standup|⋯]]\n`);
+        s.vault.set(LOG, "---\ntags: [log]\n---\n");
+        s.U.made(s.fileOf(LOG));
+        s.U.leaving();
+        // EventLog.open: the log takes the tab
+        s.close(OTHER);
+    });
+    assert.equal(s.kept().records.length, 1, "kept");
+    // Back in the note it ran from
+    undo(cm);
+    await s.settle();
+    assert.equal(s.vault.get(HOME), day);
+    assert.equal(s.vault.get(LOG), undefined);
+    assert.equal(cm.state.doc.toString(), NOTE("Kestrel"), "nothing in the note itself");
+});
+
+test("⌘Z in the day, then in the moved note, then in the day: each takes the whole move back or does it again, the note's own lines and parent with it, and no notice", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const note = s.open(OTHER), day = s.open(HOME);
+    const was = { note: note.state.doc.toString(), day: day.state.doc.toString() };
+    await s.U.command("MoveToProject", async () => {
+        const file = s.fileOf(OTHER);
+        await s.U.rename(file, MOVED);
+        await s.U.frontMatter(file, (f) => { f.parent = "[[Pinecrest]]"; });
+        // The task's line in the note itself takes the ⭕ too
+        await s.write(MOVED, (t) => t.replace("- [ ] Draft the wireframes ^w2h5nf", "- [ ] Draft the wireframes [[Pinecrest|⭕]] ^w2h5nf"));
+        await s.write(HOME, (t) => t.replace("Draft the wireframes ^w2h5nf", "Draft the wireframes [[Pinecrest|⭕]] ^w2h5nf"));
+    });
+    const after = { note: note.state.doc.toString(), day: day.state.doc.toString() };
+    for (const [cm, want, path] of [[day, was, OTHER], [note, after, MOVED], [day, was, OTHER]]) {
+        undo(cm);
+        await s.settle();
+        assert.deepEqual({ note: note.state.doc.toString(), day: day.state.doc.toString() }, want);
+        assert.equal(s.vault.get(path), want.note);
+    }
+    assert.deepEqual(s.notices, []);
 });

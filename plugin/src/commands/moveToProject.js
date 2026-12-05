@@ -32,7 +32,8 @@ export default class MoveToProject {
     //   - a note named like its folder, in `Projects`, whose properties Obsidian can't read: nothing, since
     //     it can't tell a project's note from a plain one, and moving it alone would leave the project's
     //     folder behind (unreadable, OBS-365).
-    // Obsidian's move updates links, and SyncArea sets `parent`; this never writes `parent` itself. It refuses,
+    // Obsidian's move updates links, and SyncArea sets `parent` (for a folder's note, right after the move, OBS-391);
+    // this never writes `parent` itself. It refuses,
     // with a notice, a move whose target already has a note or folder of that name, and a folder into itself;
     // the menu leaves out the projects inside a folder being moved. MoveToProjectMenu puts the same move in
     // the file menus.
@@ -342,7 +343,15 @@ export default class MoveToProject {
             return { told: `${step.label} or ${home.basename} moved meanwhile, so ${step.label} wasn't moved` };
         }
         if (this.exists(step.to)) return { told: this.why({ ...step, skip: "clash" }, home) };
-        await app.fileManager.renameFile(file, step.to);
+        // Through Undo, which records it for ⌘Z (OBS-391)
+        await (plainday.Undo ? plainday.Undo.rename(file, step.to) : app.fileManager.renameFile(file, step.to));
+        // Its note's `parent` now, as TaskChange sets a moved note's, so ⌘Z puts it back with the folder; the folder
+        // watcher then finds it right
+        try {
+            await plainday.SyncArea?.sync?.(step.note, false);
+        } catch (e) {
+            console.error(`MoveToProject: couldn't set the parent of ${step.note.path}`, e);
+        }
         return { moved: true };
     }
 

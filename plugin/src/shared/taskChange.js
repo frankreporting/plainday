@@ -948,7 +948,8 @@ export default class TaskChange {
         for (const step of weighed.moves) {
             try {
                 await helper.makeFolder(step.to.slice(0, step.to.lastIndexOf("/")));
-                await app.fileManager.renameFile(step.note, step.to);
+                // Through Undo, which records it for ⌘Z while a command records (OBS-391)
+                await (plainday.Undo ? plainday.Undo.rename(step.note, step.to) : app.fileManager.renameFile(step.note, step.to));
             } catch (e) {
                 // The note goes first, so nothing has moved away from it yet
                 console.error(`TaskChange: couldn't move ${step.path}`, e);

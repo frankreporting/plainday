@@ -4,7 +4,7 @@ import { EditorState, StateEffect, Transaction } from "@codemirror/state";
 import { invertedEffects, isolateHistory, redo, undo } from "@codemirror/commands";
 import { app, plainday } from "../host.js";
 
-/** @import { TFile } from "obsidian" */
+/** @import { TAbstractFile, TFile } from "obsidian" */
 /** @import { Extension, StateEffectType, TransactionSpec } from "@codemirror/state" */
 /** @import { ViewUpdate } from "@codemirror/view" */
 /** @import { CmEditor } from "../host.js" */
@@ -20,6 +20,9 @@ import { app, plainday } from "../host.js";
  * and after its last.
  * @typedef {{ before: string, after: string }} Wrote
  *
+ * A note or folder the command moved (OBS-391): from where, to where
+ * @typedef {{ from: string, to: string }} Move
+ *
  * Where a record is once it's done: closed (what the command wrote is there) or undone
  * @typedef {"closed" | "undone"} Side
  *
@@ -28,13 +31,18 @@ import { app, plainday } from "../host.js";
  * `paused` counts the questions up meanwhile. `steps`: its edits in the notes open in editing view, by the order
  * they were made in, across notes; `flips`: where each flip left the record, the command's own (0) first;
  * `notes`: what it wrote in each note; `made`: the notes it made, with their text once it was done (null until then);
- * `folders`: the folders it made, in order. `leftByUndo`: the notes the last undo left as they were, which the next
- * redo leaves too; `leftByRedo` the other way. `owed`: the note a ⌘Z went back through while the command was still
- * writing, which takes the rest back once it closes; null when none.
+ * `folders`: the folders it made, in order. `moves`: the notes and folders it moved, in order (OBS-391); `quiet`:
+ * what it wrote in a note open in editing view kept out of that note's history (the `parent` the folder watcher
+ * sets), so a ⌘Z there that walks its history puts it back by its lines; `looks`: the made notes that are a project's
+ * or an area's own, with their kind, which get their look in Notebook Navigator again when made again. Every path
+ * is where the note is now: a move takes the record's paths with it. `leftByUndo`: the notes the last undo left as
+ * they were, which the next redo leaves too; `leftByRedo` the other way. `owed`: the note a ⌘Z went back through
+ * while the command was still writing, which takes the rest back once it closes; null when none.
  * @typedef {{
  *   id: number, name: string, home: string, state: "waiting" | "recording" | Side,
  *   started: number, paused: number, next: number,
  *   steps: Map<number, Step>, flips: Side[], notes: Map<string, Wrote>, made: Map<string, string | null>, folders: string[],
+ *   moves: Move[], quiet: Map<string, Wrote>, looks: Map<string, string>,
  *   leftByUndo: Set<string>, leftByRedo: Set<string>, owed: string | null,
  * }} Rec
  *
@@ -56,10 +64,13 @@ import { app, plainday } from "../host.js";
  * What Undo keeps on window, so a reload of Plainday finds it: the step type (a new one would leave the steps
  * already in the notes' histories unmatched), the records, the slot its editor extensions are in, the record
  * writes go to now, the last record's id, the chain's next ⌘Z, how many ⌘Zs the chain has sent for this press, whether
- * it's putting back an edit it reached by mistake, and the queue its writes wait in.
+ * it's putting back an edit it reached by mistake, the queue its writes wait in, the note whose next write from
+ * outside its editor stays out of its history (`hush`, frontMatter), the last ⌘Z refused (`refused`, so its
+ * notice shows once), and how many take-backs and write-agains are queued or running (`busy`).
  * @typedef {{
  *   step?: StateEffectType<StepRef>, records: Rec[], slot?: Extension[], current: Rec | null, seq: number,
  *   expect: Expect | null, chained: number, reversing: boolean, queue: Promise<unknown>,
+ *   hush?: { path: string, until: number } | null, refused?: { id: number, at: number } | null, busy?: number,
  * }} Kept
  * @typedef {Window & { pmUndo?: Kept }} KeptWindow
  */
@@ -82,8 +93,12 @@ export default class Undo {
     //     context or alone (a task's ID makes its line unique), or by the line beside them for lines it took out; a
     //     note changed there since keeps its text, with a notice naming it, and ⇧⌘Z leaves it too. A note the
     //     command made goes to the trash if nothing changed it since, and ⇧⌘Z makes it again, as it was.
-    //   - Which runs make a record: Schedule and Due date (COMMANDS), from the palette, a hotkey, the phone's toolbar
-    //     or the Task menu, from your answer in their date box to their last write; a tick CheckOff follows (a
+    //   - A note or folder the command moved moves back, and a ⌘Z that would put it where another one is now changes
+    //     nothing anywhere, with a notice (OBS-391). The `parent` the folder watcher sets in a moved note open in
+    //     editing view stays out of that note's history, so a ⌘Z there reaches the command first.
+    //   - Which runs make a record: Schedule and Due date (COMMANDS), from your answer in their date box to their
+    //     last write, and Add note, Add project link, Move to project, Convert to project and New event log (OBS-391)
+    //     from the start, from the palette, a hotkey, the phone's toolbar or the Task menu; a tick CheckOff follows (a
     //     click, ⌘⏎, typing, Task Status's menu, the Task menu's Complete and Cancel), from the tick to the last
     //     job CheckOff runs for it; and the answer to a [>] box's question. Nothing is recorded while a box or a
     //     question waits for you, so a write made meanwhile is never taken back. CheckOff stays out of a ⌘Z or ⇧⌘Z
@@ -100,7 +115,12 @@ export default class Undo {
     static OWN = "obsidian-pm.undo";
     // The commands that make a record, by class, with their names for a notice
     /** @type {Record<string, string>} */
-    static COMMANDS = { Schedule: "Schedule", DueDate: "Due date" };
+    static COMMANDS = {
+        Schedule: "Schedule", DueDate: "Due date",
+        AddTaskNote: "Add note", AddProjectLink: "Add project link", MoveToProject: "Move to project", ConvertToProject: "Convert to project", NewEventLog: "New event log",
+    };
+    // The ones whose record waits for their date box to be answered (answered); the others record from the start
+    static DATED = ["Schedule", "DueDate"];
     // A tick's name for a notice
     static TICK = "the tick";
 
@@ -118,6 +138,8 @@ export default class Undo {
     // Two versions of a note whose changed lines, once the lines both start and end with are left out, are more
     // than this (as lines times lines) are read as one run of changes
     static MAX_DIFF = 1000000;
+    // How long a note's next write from outside its editor is waited for, to keep it out of its history (frontMatter)
+    static HUSH_MS = 2000;
 
     // An edit tagged `userEvent` is ⌘Z or ⇧⌘Z
     /** @param {string | undefined} userEvent @returns {boolean} */
@@ -135,6 +157,42 @@ export default class Undo {
     /** @param {string} path @returns {string} */
     static nameOf(path) {
         return path.split("/").pop().replace(/\.md$/, "");
+    }
+
+    // `path` once what was at `from` (a note, or a folder with everything in it) is at `to`
+    /** @param {string} path @param {string} from @param {string} to @returns {string} */
+    static moved(path, from, to) {
+        if (path === from) return to;
+        return path.startsWith(`${from}/`) ? to + path.slice(from.length) : path;
+    }
+
+    // Whether `path` is `at` or inside it
+    /** @param {string} path @param {string} at @returns {boolean} */
+    static under(path, at) {
+        return path === at || path.startsWith(`${at}/`);
+    }
+
+    // `map` with each key (a path) as `at` gives it
+    /** @template V @param {Map<string, V>} map @param {(path: string) => string} at @returns {Map<string, V>} */
+    static rekey(map, at) {
+        return new Map([...map].map(([p, v]) => [at(p), v]));
+    }
+
+    // `rec`'s paths, once what was at `from` is at `to`: the note it ran from, its steps, the notes it wrote, made
+    // and left, and the folders it made
+    /** @param {Rec} rec @param {string} from @param {string} to */
+    static repath(rec, from, to) {
+        const at = (/** @type {string} */ p) => Undo.moved(p, from, to);
+        rec.home = at(rec.home);
+        for (const s of rec.steps.values()) s.path = at(s.path);
+        rec.notes = Undo.rekey(rec.notes, at);
+        rec.quiet = Undo.rekey(rec.quiet, at);
+        rec.made = Undo.rekey(rec.made, at);
+        rec.looks = Undo.rekey(rec.looks, at);
+        rec.folders = rec.folders.map(at);
+        rec.leftByUndo = new Set([...rec.leftByUndo].map(at));
+        rec.leftByRedo = new Set([...rec.leftByRedo].map(at));
+        if (rec.owed) rec.owed = at(rec.owed);
     }
 
     // ---------------------------------------------------------------- putting back lines
@@ -248,7 +306,7 @@ export default class Undo {
     open(name, home, state, id) {
         const k = this.kept();
         /** @type {Rec} */
-        const rec = { id: id ?? ++k.seq, name, home, state, started: Date.now(), paused: 0, next: 0, steps: new Map(), flips: ["closed"], notes: new Map(), made: new Map(), folders: [], leftByUndo: new Set(), leftByRedo: new Set(), owed: null };
+        const rec = { id: id ?? ++k.seq, name, home, state, started: Date.now(), paused: 0, next: 0, steps: new Map(), flips: ["closed"], notes: new Map(), made: new Map(), folders: [], moves: [], quiet: new Map(), looks: new Map(), leftByUndo: new Set(), leftByRedo: new Set(), owed: null };
         // One still open long after it could record anything (a run that never closed) is let go
         const now = Date.now();
         k.records = k.records.filter((r) => !((r.state === "waiting" || r.state === "recording") && now - r.started > 2 * Undo.MAX_MS));
@@ -277,8 +335,9 @@ export default class Undo {
     }
 
     // A command run from the palette, a hotkey, the phone's toolbar or the Task menu (`script`, its class): one in
-    // COMMANDS runs with a record, which waits until its date box is answered (answered) and closes once `run` is
-    // done, its date box's work included. Any other runs as it is, and so does one Undo can't keep a record for.
+    // COMMANDS runs with a record, which closes once `run` is done, its date box's work included. One in DATED waits
+    // until its date box is answered (answered); the others record from the start, but for the questions they ask
+    // (pause). Any other runs as it is, and so does one Undo can't keep a record for.
     /** @template T @param {string} script @param {() => Promise<T>} run @returns {Promise<T>} */
     async command(script, run) {
         const name = Object.hasOwn(Undo.COMMANDS, script) ? Undo.COMMANDS[script] : null;
@@ -289,7 +348,7 @@ export default class Undo {
             console.error("Undo:", e);
         }
         if (!name || !home) return run();
-        return this.within(this.open(name, home, "waiting"), run, true);
+        return this.within(this.open(name, home, Undo.DATED.includes(script) ? "waiting" : "recording"), run, true);
     }
 
     // `run`, recorded as `name` from `file`, from now on: an answer to one of CheckOff's questions
@@ -342,18 +401,69 @@ export default class Undo {
     }
 
     // `rec`'s text for note `path`: from `before`, the first time, to `after`
-    /** @param {Rec} rec @param {string} path @param {string} before @param {string} after */
+    /** @param {Pick<Rec, "notes">} rec @param {string} path @param {string} before @param {string} after */
     static note(rec, path, before, after) {
         const had = rec.notes.get(path);
         if (had) had.after = after;
         else rec.notes.set(path, { before, after });
     }
 
-    // A note the command made (PeriodicNotes, AddTaskNote): its text is read once the command is done
-    /** @param {TFile | null | undefined} file */
-    made(file) {
+    // A note the command made (PeriodicNotes, AddTaskNote, ProjectNotes, EventLog): its text is read once the command
+    // is done. `look`: a project's or an area's note, by its kind, whose folder gets its look in Notebook Navigator
+    // again when ⇧⌘Z makes it again.
+    /** @param {TFile | null | undefined} file @param {string | null} [look] */
+    made(file, look = null) {
         const rec = this.live();
-        if (rec && file?.path && file.path !== rec.home) rec.made.set(file.path, null);
+        if (!rec || !file?.path || file.path === rec.home) return;
+        rec.made.set(file.path, null);
+        if (look) rec.looks.set(file.path, look);
+    }
+
+    // `file` (a note, or a folder) moved to `to`, recorded as the command's (OBS-391), and the record's paths with it.
+    // Obsidian's updates of the links to it aren't recorded: moving it back undoes them.
+    /** @param {TAbstractFile} file @param {string} to @returns {Promise<void>} */
+    async rename(file, to) {
+        const rec = this.live(), from = file.path;
+        await app.fileManager.renameFile(file, to);
+        const at = app.vault.getAbstractFileByPath(to) ? to : file.path;
+        if (!rec || at === from) return;
+        rec.moves.push({ from, to: at });
+        Undo.repath(rec, from, at);
+    }
+
+    // `fn` run on `file`'s properties, as processFrontMatter does: recorded as the command's write while a command
+    // records. When the note is open in editing view, Obsidian hands the write to its editor as an edit from outside
+    // (set), which is kept out of that note's history and recorded as `quiet`, so ⌘Z there reaches the command first,
+    // as for the `parent` the folder watcher sets in a note Move to project moved (OBS-391).
+    /** @param {TFile} file @param {(front: Record<string, unknown>) => void} fn @returns {Promise<void>} */
+    async frontMatter(file, fn) {
+        const rec = this.live();
+        if (!rec) return app.fileManager.processFrontMatter(file, fn);
+        const view = this.sourceView(file.path);
+        if (view) await view.save?.();
+        const before = view ? view.editor.getValue() : await app.vault.read(file);
+        await this.hushing(file, view, () => app.fileManager.processFrontMatter(file, fn));
+        const after = await app.vault.read(file);
+        if (before === after) return;
+        Undo.note(rec, file.path, before, after);
+        if (view) Undo.note({ notes: rec.quiet }, file.path, before, after);
+    }
+
+    // `write` to `file` on disk, which Obsidian hands to its editor, when `view` is open, as an edit from outside
+    // (set): kept out of that note's history (extend) until the editor has it, or HUSH_MS
+    /** @param {TFile} file @param {MarkdownView | null} view @param {() => Promise<unknown>} write @returns {Promise<void>} */
+    async hushing(file, view, write) {
+        const k = this.kept(), hush = view ? { path: file.path, until: Date.now() + Undo.HUSH_MS } : null;
+        if (hush) k.hush = hush;
+        try {
+            await write();
+        } finally {
+            if (hush) {
+                const done = () => { if (k.hush === hush) k.hush = null; };
+                if (view.editor.getValue() === (await app.vault.read(file))) done();
+                else window.setTimeout(done, Undo.HUSH_MS);
+            }
+        }
     }
 
     // A folder the command made
@@ -374,12 +484,18 @@ export default class Undo {
         rec.state = "closed";
         for (const path of rec.made.keys()) {
             const file = app.vault.getFileByPath(path);
-            rec.made.set(path, file ? await plainday.TaskIds.readNow(file) : null);
+            // From disk, where the commands write the notes they make: a note being opened in a pane (New event
+            // log's) can show the pane's last note in its editor for a moment (OBS-391)
+            rec.made.set(path, file ? await app.vault.read(file) : null);
             // Taken back whole
             rec.notes.delete(path);
         }
-        const elsewhere = rec.notes.size - (rec.notes.has(rec.home) ? 1 : 0) + rec.made.size + rec.folders.length;
-        if (elsewhere && ![...rec.steps.values()].some((s) => s.path === rec.home)) this.mark(rec, 0);
+        const elsewhere = Undo.elsewhere(rec);
+        const stepped = (/** @type {string} */ path) => [...rec.steps.values()].some((s) => s.path === path);
+        if (elsewhere && !stepped(rec.home)) this.mark(rec, 0);
+        // A note open in editing view that has only a write kept out of its history: a step there too, so ⌘Z there
+        // reaches the command
+        for (const path of rec.quiet.keys()) if (path !== rec.home && !stepped(path)) this.mark(rec, 0, path);
         // Nothing for one ⌘Z to do that ⌘Z doesn't do already: no steps, or one and nothing in other notes
         if (!rec.steps.size || (rec.steps.size === 1 && !elsewhere)) {
             k.records = k.records.filter((r) => r !== rec);
@@ -397,21 +513,40 @@ export default class Undo {
         }
     }
 
-    // A step of `rec`'s flip `f` with no changes in the editor of the note it ran from, when it's open in editing
-    // view: the command's own (0) when it wrote nothing there, or a flip that changed nothing there, so a ⌘Z there
-    // reaches the flip first
-    /** @param {Rec} rec @param {number} f */
-    mark(rec, f) {
-        const step = this.kept().step, cm = /** @type {CmEditor | undefined} */ (this.sourceView(rec.home)?.editor)?.cm;
+    // How much `rec` did outside the note it ran from's own history: other notes written, notes and folders made,
+    // moves, and a write kept out of that note's history
+    /** @param {Rec} rec @returns {number} */
+    static elsewhere(rec) {
+        return rec.notes.size - (rec.notes.has(rec.home) ? 1 : 0) + rec.made.size + rec.folders.length + rec.moves.length + (rec.quiet.has(rec.home) ? 1 : 0);
+    }
+
+    // The command is about to show another note in the tab of the note it ran from (New event log opens its log
+    // there): the step with no changes that close gives that note when the command wrote nothing in it, given now,
+    // while it's still open, so ⌘Z back there reaches the command
+    leaving() {
+        const rec = this.live();
+        if (!rec || !Undo.elsewhere(rec) || [...rec.steps.values()].some((s) => s.path === rec.home)) return;
+        this.mark(rec, 0);
+    }
+
+    // A step of `rec`'s flip `f` with no changes in the editor of note `path` (the one it ran from unless said), when
+    // it's open in editing view: the command's own (0) when it wrote nothing there, or a flip that changed nothing
+    // there, so a ⌘Z there reaches the flip first
+    /** @param {Rec} rec @param {number} f @param {string} [path] */
+    mark(rec, f, path = rec.home) {
+        const step = this.kept().step, cm = /** @type {CmEditor | undefined} */ (this.sourceView(path)?.editor)?.cm;
         if (!step || !cm?.dispatch) return;
         cm.dispatch({ effects: step.of({ id: rec.id, i: rec.next++, f }), annotations: isolateHistory.of("full") });
     }
 
-    // `job` after the writes before it, one at a time, so a ⇧⌘Z right after a ⌘Z waits for it
+    // `job` after the writes before it, one at a time, so a ⇧⌘Z right after a ⌘Z waits for it. While one is queued
+    // or running, the vault isn't yet as the record will leave it, so whether a move can go is decided in the job
+    // (stopped)
     /** @param {() => Promise<void>} job @returns {Promise<void>} */
     async queue(job) {
         const k = this.kept();
-        const run = k.queue.then(job).catch((e) => console.error("Undo:", e));
+        k.busy = (k.busy ?? 0) + 1;
+        const run = k.queue.then(job).catch((e) => console.error("Undo:", e)).finally(() => { k.busy = Math.max(0, (k.busy ?? 1) - 1); });
         k.queue = run;
         await run;
     }
@@ -424,18 +559,29 @@ export default class Undo {
     }
 
     // ⌘Z in `walker` (a path; the note the command ran from unless said) went back through the command's steps
-    // there: each other note goes back as it was before the command, a note made goes to the trash, and then a
-    // folder made, once it's empty. A note changed since, there, is left as it is, and named. A note open in editing
-    // view gets it as a step of a new flip; the note the command ran from gets one with no changes when nothing in it
-    // changes, so a ⌘Z there reaches this flip first.
-    /** @param {Rec} rec @param {string} [walker] @returns {Promise<void>} */
-    async takeBack(rec, walker = rec.home) {
+    // there: what it moved moves back, newest first, each other note goes back as it was before the command, a note
+    // made goes to the trash, and then a folder made, once it's empty. A note changed since, there, is left as it
+    // is, and named. A note open in editing view gets it as a step of a new flip; the note the command ran from gets
+    // one with no changes when nothing in it changes, so a ⌘Z there reaches this flip first. `walker` gets back what
+    // was kept out of its history (quiet) out of its history too, when the steps it went through were the command's
+    // own (`quiet`), which don't hold it; a later flip's step there held it. When something moved can't go back
+    // (another note is where it was), nothing changes, and a notice says why.
+    /** @param {Rec} rec @param {string} [walker] @param {boolean} [quiet] @returns {Promise<void>} */
+    async takeBack(rec, walker = rec.home, quiet = true) {
+        const why = this.blocked(rec, "undone");
+        if (why) {
+            rec.state = "closed";
+            this.refuse(rec, why);
+            return;
+        }
         const skip = rec.leftByRedo, f = Undo.flip(rec, "undone");
         rec.leftByUndo = new Set();
         const keep = (/** @type {string} */ path) => {
             rec.leftByUndo.add(path);
             new Notice(`Undo left ${Undo.nameOf(path)} as it is: changed after ${rec.name}`);
         };
+        for (const m of [...rec.moves].reverse()) walker = await this.move(rec, m.to, m.from, walker);
+        if (quiet) await this.hushed(rec, walker, "undone");
         for (const [path, w] of rec.notes) {
             if (path === walker) continue;
             if (skip.has(path)) { rec.leftByUndo.add(path); continue; }
@@ -465,36 +611,128 @@ export default class Undo {
     }
 
     // ⇧⌘Z in `walker` reached the command's first step there, or a ⌘Z there reached a flip that took it back: the
-    // folders and notes it made are made again, as it left them, and each other note the undo put back gets the
-    // command's changes again, as takeBack writes them. A note changed since the undo, there, is left as it is, and
-    // named.
-    /** @param {Rec} rec @param {string} [walker] @returns {Promise<void>} */
-    async putBack(rec, walker = rec.home) {
+    // folders it made are made again, what it moved moves again, the notes it made are made again, as it left them,
+    // and each other note the undo put back gets the command's changes again, as takeBack writes them. A note changed
+    // since the undo, there, is left as it is, and named. When something can't move again (another note is where it
+    // went), nothing changes, and a notice says why. `quiet` as for takeBack.
+    /** @param {Rec} rec @param {string} [walker] @param {boolean} [quiet] @returns {Promise<void>} */
+    async putBack(rec, walker = rec.home, quiet = true) {
+        const why = this.blocked(rec, "closed");
+        if (why) {
+            rec.state = "undone";
+            this.refuse(rec, why);
+            return;
+        }
         const skip = rec.leftByUndo, f = Undo.flip(rec, "closed");
         rec.leftByRedo = new Set();
         const keep = (/** @type {string} */ path) => {
             rec.leftByRedo.add(path);
             new Notice(`Redo left ${Undo.nameOf(path)} as it is: changed since the undo`);
         };
+        /** @type {Set<string>} */
+        const fresh = new Set();
         for (const path of rec.folders) {
             if (app.vault.getFolderByPath(path)) continue;
             try {
                 await app.vault.createFolder(path);
+                fresh.add(path);
             } catch (e) {
                 if (!app.vault.getFolderByPath(path)) console.error(`Undo: couldn't make the folder ${path} again`, e);
             }
         }
+        for (const m of rec.moves) walker = await this.move(rec, m.from, m.to, walker);
         for (const [path, text] of rec.made) {
             if (skip.has(path) || text === null) { rec.leftByRedo.add(path); continue; }
-            if (app.vault.getAbstractFileByPath(path)) { keep(path); continue; }
-            if (!(await this.safely(async () => { await this.makeAgain(path, text); return true; }))) keep(path);
+            const there = app.vault.getAbstractFileByPath(path);
+            // Another plugin made the folder's note as the folder was made again (Folder Notes): it's blank, and
+            // takes the note's text
+            const blank = there && fresh.has(path.slice(0, path.lastIndexOf("/"))) && !(await app.vault.read(/** @type {TFile} */ (there))).trim();
+            if (there && !blank) { keep(path); continue; }
+            if (!(await this.safely(async () => { await this.makeAgain(path, text, blank ? /** @type {TFile} */ (there) : null); return true; }))) { keep(path); continue; }
+            const look = rec.looks.get(path), file = app.vault.getFileByPath(path);
+            if (look && file) await this.safely(async () => { await plainday.ProjectNotes?.look?.(file, look); return true; });
         }
+        if (quiet) await this.hushed(rec, walker, "closed");
         for (const [path, w] of rec.notes) {
             if (path === walker) continue;
             if (skip.has(path)) { rec.leftByRedo.add(path); continue; }
             if (!(await this.safely(() => this.reapplyIn(path, w.before, w.after, rec, f)))) keep(path);
         }
         if (walker !== rec.home && !rec.notes.has(rec.home)) this.mark(rec, f);
+    }
+
+    // Why what `rec` moved can't be taken to `side` (undone: back where it was; closed: where the command put it),
+    // or null when it can: each move, in the order it's made, finds what it moves where it was left, and nothing
+    // of that name (in any case) where it goes
+    /** @param {Rec} rec @param {Side} side @returns {string | null} */
+    blocked(rec, side) {
+        if (!rec.moves.length) return null;
+        const steps = side === "undone" ? [...rec.moves].reverse().map((m) => ({ at: m.to, to: m.from })) : rec.moves.map((m) => ({ at: m.from, to: m.to }));
+        /** @type {Map<string, boolean>} */
+        const sim = new Map();
+        const has = (/** @type {string} */ p) => sim.get(p.toLowerCase()) ?? !!(app.vault.getAbstractFileByPathInsensitive?.(p) ?? app.vault.getAbstractFileByPath(p));
+        const dir = (/** @type {string} */ p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "The vault");
+        const kind = (/** @type {string} */ p) => (p.endsWith(".md") ? "note" : "folder");
+        for (const { at, to } of steps) {
+            if (!has(at)) return `${Undo.nameOf(at)} isn't where ${rec.name} ${side === "undone" ? "left" : "found"} it`;
+            if (has(to)) return `${dir(to)} already has a ${kind(to)} named ${Undo.nameOf(to)}`;
+            sim.set(at.toLowerCase(), false);
+            sim.set(to.toLowerCase(), true);
+        }
+        return null;
+    }
+
+    // `rec` can't be taken back or written again: why, in a notice, once a press
+    /** @param {Rec} rec @param {string} why */
+    refuse(rec, why) {
+        const k = this.kept(), now = Date.now();
+        if (k.refused?.id === rec.id && now - k.refused.at < 1000) return;
+        k.refused = { id: rec.id, at: now };
+        new Notice(`${rec.state === "closed" ? "Undo" : "Redo"} left ${rec.name} as it is: ${why}`);
+    }
+
+    // What's at `at` (a note, or a folder) moved to `to`, its open editors saved first, or the move reads them again
+    // from disk; the record's paths go with it, and the folder watcher leaves what moved alone (the record puts its
+    // `parent` back). Returns `walker`'s path once it's moved.
+    /** @param {Rec} rec @param {string} at @param {string} to @param {string} walker @returns {Promise<string>} */
+    async move(rec, at, to, walker) {
+        const file = app.vault.getAbstractFileByPath(at);
+        if (!file) return walker;
+        for (const leaf of app.workspace.getLeavesOfType("markdown")) {
+            const view = /** @type {MarkdownView} */ (leaf.view);
+            if (view?.file && Undo.under(view.file.path, at)) await view.save?.();
+        }
+        await app.fileManager.renameFile(file, to);
+        Undo.repath(rec, at, to);
+        const queue = /** @type {{ queue?: Map<TAbstractFile, string> } | undefined} */ (plainday.SyncArea)?.queue;
+        if (queue) for (const f of [...queue.keys()]) if (Undo.under(f.path, to)) queue.delete(f);
+        return Undo.moved(walker, at, to);
+    }
+
+    // `walker`'s writes kept out of its history (quiet), taken to `side` out of its history too: its ⌘Z or ⇧⌘Z went
+    // through its own steps, which don't hold them
+    /** @param {Rec} rec @param {string} walker @param {Side} side @returns {Promise<void>} */
+    async hushed(rec, walker, side) {
+        const q = rec.quiet.get(walker);
+        if (!q) return;
+        const [from, to] = side === "undone" ? [q.after, q.before] : [q.before, q.after];
+        const view = this.sourceView(walker), file = app.vault.getFileByPath(walker);
+        if (!file) return;
+        if (view) await view.save?.();
+        // On disk, as the command wrote it: right after a move, Obsidian reads the open note from disk again, and
+        // would take back a write made only in its editor
+        let ok = true;
+        const wrote = await this.safely(async () => {
+            await this.hushing(file, view, () => app.vault.process(file, (now) => {
+                const next = Undo.reapply(now, from, to);
+                if (next === null) ok = false;
+                return next ?? now;
+            }));
+            return true;
+        });
+        if (wrote && ok) return;
+        (side === "undone" ? rec.leftByUndo : rec.leftByRedo).add(walker);
+        new Notice(`${side === "undone" ? "Undo" : "Redo"} left ${Undo.nameOf(walker)} as it is: changed ${side === "undone" ? `after ${rec.name}` : "since the undo"}`);
     }
 
     // `write`'s answer, or false when it fails, logged: one note that can't be written never stops the others
@@ -508,13 +746,14 @@ export default class Undo {
         }
     }
 
-    // Note `path` made again with `text`, whole, as the command left it: Templater's trigger and Plainday's
-    // finisher for new periodic notes leave it alone, as they leave a note Plainday is making (PeriodicNotes)
-    /** @param {string} path @param {string} text @returns {Promise<void>} */
-    async makeAgain(path, text) {
+    // Note `path` made again with `text`, whole, as the command left it, or `blank` (a note another plugin just made
+    // there) given it: Templater's trigger and Plainday's finisher for new periodic notes leave it alone, as they
+    // leave a note Plainday is making (PeriodicNotes)
+    /** @param {string} path @param {string} text @param {TFile | null} [blank] @returns {Promise<void>} */
+    async makeAgain(path, text, blank = null) {
         const notes = plainday.PeriodicNotes;
         notes?.hold?.(path);
-        const making = app.vault.create(path, text);
+        const making = blank ? app.vault.modify(blank, text).then(() => blank) : app.vault.create(path, text);
         notes?.making?.set(path, making);
         try {
             await making;
@@ -552,8 +791,9 @@ export default class Undo {
     // `view`'s note from `now` to `next`, changing only the span that differs (as Schedule.rewrite does), tagged as
     // Undo's own (OWN) and carrying step `ref`. It's an edit of its own in that note's history, after the command's
     // write there: a ⌘Z there takes it back, which flips the record again. Kept out of the history, it would leave
-    // that write's place in the history pointing at text that's gone, and a ⌘Z there would garble the line.
-    /** @param {MarkdownView} view @param {string} now @param {string} next @param {StepRef} ref */
+    // that write's place in the history pointing at text that's gone, and a ⌘Z there would garble the line. With no
+    // `ref`, it's kept out of the history: what the command kept out of it (hushed).
+    /** @param {MarkdownView} view @param {string} now @param {string} next @param {StepRef | null} ref */
     writeEditor(view, now, next, ref) {
         let s = 0;
         while (s < now.length && s < next.length && now[s] === next[s]) s++;
@@ -564,7 +804,8 @@ export default class Undo {
         if (e > 0 && /[\uD800-\uDBFF]/.test(now[now.length - e - 1] ?? "")) e--;
         const insert = next.slice(s, next.length - e), cm = /** @type {CmEditor} */ (view.editor).cm, step = this.kept().step;
         if (cm?.dispatch) {
-            cm.dispatch({ changes: { from: s, to: now.length - e, insert }, effects: step ? step.of(ref) : [], annotations: [Transaction.userEvent.of(Undo.OWN), isolateHistory.of("full")] });
+            const history = ref ? isolateHistory.of("full") : Transaction.addToHistory.of(false);
+            cm.dispatch({ changes: { from: s, to: now.length - e, insert }, effects: step && ref ? step.of(ref) : [], annotations: [Transaction.userEvent.of(Undo.OWN), history] });
         } else {
             view.editor.replaceRange(insert, view.editor.offsetToPos(s), view.editor.offsetToPos(now.length - e), Undo.OWN);
         }
@@ -637,6 +878,9 @@ export default class Undo {
         if (Undo.undoing(ev) || ev === Undo.OWN || tr.annotation(Transaction.addToHistory) === false) return null;
         const file = tr.startState.field(editorInfoField, false)?.file;
         if (!file) return null;
+        // A command's write to this note from outside its editor (frontMatter): kept out of its history
+        const hush = k.hush;
+        if (hush && hush.path === file.path && Date.now() < hush.until && (ev === undefined || Undo.is(ev, "set"))) return { annotations: Transaction.addToHistory.of(false) };
         const rec = this.live();
         /** @type {StepRef | null} */
         let ref = null;
@@ -704,18 +948,48 @@ export default class Undo {
         if (dir === "undo") {
             const before = order.filter((j) => j < i && rec.steps.get(j).done).pop();
             if (before !== undefined) return this.chain(view, "undo", rec, before);
-            return this.reach(rec, side === "closed" ? "undone" : "closed", s.path);
+            const target = side === "closed" ? "undone" : "closed";
+            if (this.stopped(rec, target, view, order.filter((j) => !rec.steps.get(j).done), "redo")) return;
+            return this.reach(rec, target, s.path, !s.flip);
         }
-        if (i === order[0]) this.reach(rec, side, s.path);
+        if (i === order[0]) {
+            if (this.stopped(rec, side, view, [i], "undo")) return;
+            this.reach(rec, side, s.path, !s.flip);
+        }
         const after = order.find((j) => j > i && !rec.steps.get(j).done);
         if (after !== undefined) this.chain(view, "redo", rec, after);
     }
 
+    // A ⌘Z or ⇧⌘Z in `view` went through `rec`'s steps `went` there, to take the record to `target`, and what it
+    // moved can't go there (blocked): the steps are put back as they were (`back`, the other way), so nothing
+    // changes in any note, and a notice says why. False when it can go, or the record is there already or still
+    // being written, or a take-back or write-again is still under way (busy): the vault isn't as it will be, and
+    // takeBack or putBack decide for themselves once it's done.
+    /** @param {Rec} rec @param {Side} target @param {EditorView} view @param {number[]} went @param {"undo" | "redo"} back @returns {boolean} */
+    stopped(rec, target, view, went, back) {
+        if (rec.state === target || (rec.state !== "closed" && rec.state !== "undone") || this.kept().busy) return false;
+        const why = this.blocked(rec, target);
+        if (!why) return false;
+        this.refuse(rec, why);
+        for (const j of went) rec.steps.get(j).done = back === "redo";
+        void Promise.resolve().then(() => {
+            const k = this.kept();
+            k.reversing = true;
+            try {
+                for (let n = 0; n < went.length; n++) (back === "redo" ? redo : undo)(view);
+            } finally {
+                k.reversing = false;
+            }
+        });
+        return true;
+    }
+
     // A ⌘Z or ⇧⌘Z in note `walker` went through a flip's steps there, which leaves that note `side`: every other note
     // follows (takeBack, putBack). While the command still writes, a ⌘Z is owed until it's done, and a ⇧⌘Z cancels
-    // it. When the record is there already, only that note has caught up, and the next flip writes it again.
-    /** @param {Rec} rec @param {Side} side @param {string} walker */
-    reach(rec, side, walker) {
+    // it. When the record is there already, only that note has caught up, and the next flip writes it again. `quiet`:
+    // the steps it went through were the command's own (flip 0), so what was kept out of its history follows too.
+    /** @param {Rec} rec @param {Side} side @param {string} walker @param {boolean} [quiet] */
+    reach(rec, side, walker, quiet = true) {
         if (rec.state === "waiting" || rec.state === "recording") {
             rec.owed = side === "undone" ? walker : null;
             return;
@@ -725,7 +999,7 @@ export default class Undo {
             return;
         }
         rec.state = side;
-        void this.queue(() => (side === "undone" ? this.takeBack(rec, walker) : this.putBack(rec, walker)));
+        void this.queue(() => (side === "undone" ? this.takeBack(rec, walker, quiet) : this.putBack(rec, walker, quiet)));
     }
 
     // The next ⌘Z or ⇧⌘Z of a record's steps, once this edit is made, expecting its step `i`
@@ -754,6 +1028,12 @@ export default class Undo {
         // Records kept by a Plainday from before OBS-393 never kept the text of the note the command ran from: let go,
         // so ⌘Z takes back only the note you're on, as after a restart
         k.records = k.records.filter((r) => Array.isArray(r.flips));
+        // Records kept by a Plainday from before OBS-391 moved nothing and kept nothing out of a note's history
+        for (const r of k.records) {
+            r.moves ??= [];
+            r.quiet ??= new Map();
+            r.looks ??= new Map();
+        }
         // One registered slot per load of Plainday; a rerun swaps what's in it
         const slot = k.slot && ws.editorExtensions?.includes?.(k.slot) ? k.slot : null;
         k.slot = slot ?? [];

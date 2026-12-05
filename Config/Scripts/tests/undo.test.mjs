@@ -188,7 +188,7 @@ test("nothing is recorded while the date box or a question waits, nor once the b
 test("a command not on Undo's list, or with no note open in editing view, runs with no record", async () => {
     const { v, U, last } = setUp({ notes: notes(), open: day("2026-09-17"), at: 1 });
     let ran = 0;
-    await U.command("AddTaskNote", async () => { ran++; U.answered(); });
+    await U.command("TimeReport", async () => { ran++; U.answered(); });
     assert.equal(ran, 1);
     assert.equal(last(), null);
     v.reading(true);
@@ -256,4 +256,156 @@ test("a note ⇧⌘Z left as it was, changed since the undo, is left by the next
     assert.deepEqual(plain(v.notices.filter((n) => /^Redo left/.test(n))), ["Redo left Write brochure copy as it is: changed since the undo"]);
     await U.takeBack(rec);
     assert.equal(v.notes()[COPY], changed, "nothing taken back that the redo didn't write");
+});
+
+// ------------------------------------------------------------------ notes made and moved (OBS-391)
+
+const PROJECT = "---\ntags: [project]\n---\n";
+const OLD = "Projects/Old/Old.md", NEW = "Projects/New/New.md", NOTE = "Projects/Old/Write copy.md", MOVED = "Projects/New/Write copy.md";
+const taskNote = (body = "") => `---\ntags: [task]\nparent: "[[Old]]"\n---\n${body}`;
+const moving = () => ({
+    [OLD]: `${PROJECT}## To Do\n\n- [x] Write copy [[Write copy|⋯]]\n- [ ] Stay here\n\n## Time Report\n`,
+    [NEW]: `${PROJECT}## To Do\n\n- [ ] Already here\n\n## Time Report\n`,
+    [NOTE]: taskNote("- [x] First draft\n- [>] Send final copy [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n"),
+    [day("2026-09-11")]: "- [x] Copy: first draft [[Old|⭕]] [[Write copy|⋯]]\n\t- 3:00pm - 4:20pm\n",
+    [day("2026-09-17")]: "- [ ] Send final copy [[Old|⭕]] [[Write copy#^p7d2qe|↗]] ^p7d2qe\n",
+});
+// A command run as from the palette, with no date box
+const run = (U, script, fn) => U.command(script, fn);
+
+test("Move to project on a task note: the record holds the move, the note's parent and its lines; ⌘Z there moves it back and puts every line back; ⇧⌘Z does it all again", async () => {
+    const { v, U, last } = setUp({ notes: moving(), open: NOTE, at: 4 });
+    const was = v.notes();
+    await run(U, "MoveToProject", () => v.moveToProject(NEW));
+    const after = v.notes();
+    assert.match(after[MOVED], /parent: "\[\[New/);
+    const rec = last();
+    assert.equal(rec.name, "Move to project");
+    assert.equal(rec.home, MOVED, "the note it ran from, where it is now");
+    assert.deepEqual(plain(rec.moves), [{ from: NOTE, to: MOVED }]);
+    assert.deepEqual([...rec.quiet.keys()], [MOVED], "its parent, kept out of its history");
+    await U.takeBack(rec);
+    assert.deepEqual(v.notes(), was);
+    assert.equal(rec.home, NOTE);
+    await U.putBack(rec);
+    assert.deepEqual(v.notes(), after);
+    assert.deepEqual(plain(v.notices.filter((n) => /^(Undo|Redo) left/.test(n))), []);
+});
+
+test("a moved note's old place taken: ⌘Z leaves the whole move as it is, its lines and parent too, and says why", async () => {
+    const { v, U, last } = setUp({ notes: moving(), open: NOTE, at: 4 });
+    await run(U, "MoveToProject", () => v.moveToProject(NEW));
+    const rec = last();
+    await v.app.vault.create(NOTE, "A new note where it was\n");
+    const now = v.notes();
+    await U.takeBack(rec);
+    assert.deepEqual(v.notes(), now);
+    assert.equal(rec.state, "closed", "still there to take back once the place is free");
+    assert.deepEqual(plain(v.notices.filter((n) => /^Undo left/.test(n))), ["Undo left Move to project as it is: Projects/Old already has a note named Write copy"]);
+});
+
+test("Add project link on a day line: ⌘Z moves the task's note back, with its parent, and puts its lines back; ⇧⌘Z again", async () => {
+    const { v, U, last } = setUp({ notes: moving(), open: day("2026-09-11"), at: 0 });
+    const was = v.notes();
+    await run(U, "AddProjectLink", () => v.addProjectLink(NEW));
+    const after = v.notes();
+    assert.equal(after[NOTE], undefined);
+    const rec = last();
+    assert.equal(rec.name, "Add project link");
+    assert.deepEqual(plain(rec.moves), [{ from: NOTE, to: MOVED }]);
+    // The day it ran from goes back through its own history on ⌘Z there; the rest by the record
+    await U.takeBack(rec);
+    for (const p of Object.keys(was)) assert.equal(v.notes()[p], p === rec.home ? after[p] : was[p], p);
+    await U.putBack(rec);
+    assert.deepEqual(v.notes(), after);
+});
+
+test("Move to project on a project: ⌘Z moves its whole folder back, its note's parent with it; ⇧⌘Z again", async () => {
+    const AREA = "---\ntags: [area]\n---\n";
+    const POSTER = "Projects/Personal/Block Party Poster/Block Party Poster.md";
+    const notes = {
+        "Projects/Personal/Personal.md": AREA, "Projects/Household/Household.md": AREA,
+        [POSTER]: `---\ntags: [project]\nparent: "[[Personal]]"\n---\n## To Do\n\n- [ ] Pick the typefaces\n`,
+        "Projects/Personal/Block Party Poster/Print it.md": `---\ntags: [task]\nparent: "[[Block Party Poster]]"\n---\n`,
+    };
+    const { v, U, last } = setUp({ notes, open: POSTER, at: 5 });
+    const was = v.notes();
+    await run(U, "MoveToProject", () => v.moveToProject("Projects/Household/Household.md"));
+    const after = v.notes();
+    const there = "Projects/Household/Block Party Poster/Block Party Poster.md";
+    assert.match(after[there], /parent: "\[\[Household/, "its note's parent, set as it moved");
+    const rec = last();
+    assert.deepEqual(plain(rec.moves), [{ from: "Projects/Personal/Block Party Poster", to: "Projects/Household/Block Party Poster" }]);
+    assert.equal(rec.home, there);
+    await U.takeBack(rec);
+    assert.deepEqual(v.notes(), was);
+    await U.putBack(rec);
+    assert.deepEqual(v.notes(), after);
+});
+
+test("Add note: ⌘Z puts the note it made in the trash, ⇧⌘Z makes it again", async () => {
+    const { v, U, last } = setUp({ notes: moving(), open: day("2026-09-17"), at: 0 });
+    await run(U, "AddTaskNote", () => v.addTaskNote());
+    const made = "Projects/Old/Send final copy.md", text = v.notes()[made];
+    assert.ok(text);
+    const rec = last();
+    assert.equal(rec.name, "Add note");
+    assert.deepEqual([...rec.made.keys()], [made]);
+    await U.takeBack(rec);
+    assert.equal(v.notes()[made], undefined);
+    assert.deepEqual(plain(v.trashed), [made]);
+    await U.putBack(rec);
+    assert.equal(v.notes()[made], text);
+});
+
+test("Convert to project: ⌘Z puts the project and its folder in the trash, ⇧⌘Z makes them again", async () => {
+    const DAY = day("2026-09-18"), MADE = "Projects/Holiday Window Display/Holiday Window Display.md";
+    const { v, U, last } = setUp({ notes: { "Projects/Freelance/Freelance.md": "---\ntags: [area]\n---\n", [DAY]: "- [ ] Sketch ideas for the Holiday Window Display\n" }, open: DAY, at: 0 });
+    v.select(27, 49);
+    await run(U, "ConvertToProject", () => v.plainday.ConvertToProject.invoke());
+    const text = v.notes()[MADE];
+    assert.ok(text);
+    const rec = last();
+    assert.equal(rec.name, "Convert to project");
+    assert.deepEqual([...rec.made.keys()], [MADE]);
+    assert.deepEqual([...rec.folders], ["Projects/Holiday Window Display"]);
+    assert.equal(rec.looks.get(MADE), "project", "its look, for ⇧⌘Z");
+    await U.takeBack(rec);
+    assert.equal(v.notes()[MADE], undefined);
+    assert.equal(v.app.vault.getFolderByPath("Projects/Holiday Window Display"), null, "its folder too");
+    await U.putBack(rec);
+    assert.equal(v.notes()[MADE], text);
+});
+
+test("New event log: ⌘Z takes the ⋯ off the day's line and puts the log in the trash, ⇧⌘Z puts both back", async () => {
+    const D = day("2026-09-17"), LOG = "Inbox/2026-09-17 Kestrel standup.md";
+    const was = "- [<] 9:00am\tKestrel standup ^e-q7m2xk\n\t- 9:20am\n- [ ] Send the invoice\n";
+    // Run from a note with no editor open on the day, so the line is written the way a closed day is
+    const { v, U, last } = setUp({ notes: { [D]: was, [MOVED]: taskNote() }, open: MOVED, at: 4 });
+    await run(U, "NewEventLog", () => v.plainday.EventLog.make({ date: "2026-09-17", title: "Kestrel standup" }));
+    const after = v.notes();
+    assert.match(after[D], /Kestrel standup \[\[2026-09-17 Kestrel standup\|⋯\]\]/);
+    assert.ok(after[LOG]);
+    const rec = last();
+    assert.equal(rec.name, "New event log");
+    await U.takeBack(rec);
+    assert.equal(v.notes()[D], was);
+    assert.equal(v.notes()[LOG], undefined);
+    await U.putBack(rec);
+    assert.deepEqual(v.notes(), after);
+});
+
+test("Add note, then the new note changed: ⌘Z leaves it, with a notice naming it, and ⇧⌘Z makes no second note", async () => {
+    const { v, U, last } = setUp({ notes: moving(), open: day("2026-09-17"), at: 0 });
+    await run(U, "AddTaskNote", () => v.addTaskNote());
+    const made = "Projects/Old/Send final copy.md";
+    await v.app.vault.process(v.app.vault.getFileByPath(made), (t) => `${t}- typed since\n`);
+    const kept = v.notes()[made];
+    const rec = last();
+    await U.takeBack(rec);
+    assert.equal(v.notes()[made], kept);
+    assert.deepEqual(plain(v.notices.filter((n) => /^Undo left/.test(n))), ["Undo left Send final copy as it is: changed after Add note"]);
+    await U.putBack(rec);
+    assert.equal(v.notes()[made], kept);
+    assert.equal(Object.keys(v.notes()).filter((p) => p.includes("Send final copy")).length, 1);
 });

@@ -17,7 +17,10 @@ export default class NewEventLog {
         // The daily note open now is saved first, so a line added to it on disk doesn't meet unsaved typing
         await /** @type {(WorkspaceLeaf & { view: SomeView }) | null} */ (app.workspace.activeLeaf)?.view?.save?.();
         const made = await plainday.EventLog.make({ date, title });
-        if (made) await plainday.EventLog.open(made.file);
+        if (!made) return;
+        // The log opens in this tab: ⌘Z back in the note you ran it from takes it back (OBS-391)
+        plainday.Undo?.leaving?.();
+        await plainday.EventLog.open(made.file);
     }
 
     // The day of the daily note open now, else today, as Add note takes it: YYYY-MM-DD
@@ -43,6 +46,8 @@ export default class NewEventLog {
      * @returns {Promise<string | null>}
      */
     ask(date) {
+        // Nothing is recorded for ⌘Z while the box waits for you (OBS-391)
+        const resume = plainday.Undo?.pause?.();
         return new Promise((resolve) => {
             /** @type {string | null} */
             let title = null;
@@ -68,6 +73,6 @@ export default class NewEventLog {
             new ButtonComponent(row).setButtonText("Make log").setCta().onClick(make);
             modal.scope.register([], "Enter", () => { make(); return false; });
             modal.open();
-        });
+        }).finally(() => resume?.());
     }
 }

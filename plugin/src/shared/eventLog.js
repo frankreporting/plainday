@@ -304,10 +304,12 @@ export default class EventLog {
         if (recorded === text) {
             // Nothing to write
         } else if (editor && was.length === now.length) {
-            now.forEach((l, i) => { if (l !== was[i]) editor.replaceRange(l, { line: i, ch: 0 }, { line: i, ch: was[i].length }); });
+            // The system's edits, so ⌘Z takes them back with the log (OBS-391)
+            now.forEach((l, i) => { if (l !== was[i]) editor.replaceRange(l, { line: i, ch: 0 }, { line: i, ch: was[i].length }, plainday.Schedule?.constructor.ORIGIN); });
             text = recorded;
         } else {
-            await app.vault.process(daily, (t) => (text = record(t).text));
+            // As Schedule writes a note, so Undo records it
+            await plainday.Schedule.rewrite(daily, (t) => (text = record(t).text));
             try { await plainday.RefoldDailyNotes?.onLeave?.(daily); } catch (e) { console.error("EventLog: couldn't snapshot the folds", e); }
         }
         return this.eventTimes(text, name);
@@ -342,6 +344,7 @@ export default class EventLog {
             notes.hold(path);
             try {
                 file = await app.vault.create(path, text);
+                plainday.Undo?.made?.(file);
             } catch (e) {
                 const other = app.metadataCache.getFirstLinkpathDest(name, "");
                 if (other) return { file: other, made: false };

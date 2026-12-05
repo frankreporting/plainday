@@ -972,12 +972,13 @@ What the words mean, typed on Sunday 9/27/26:
 
 ### ⌘Z after a command
 
-After *Schedule*, *Due date* or a tick, one ⌘Z in the note you ran it from, or in any other note it wrote, takes back what it wrote in every note, and ⇧⌘Z writes it all again. In the demo, *Schedule* with `9/18` on 9/17's *Send final copy to Rafe* moves the line to 9/18 and points *Write brochure copy*'s forward date there; one ⌘Z on 9/17 brings the line back, takes it off 9/18, and points the forward date at 9/17 again.
+After *Schedule*, *Due date*, a tick, or a command that makes or moves notes, one ⌘Z in the note you ran it from, or in any other note it wrote, takes back what it wrote in every note, and ⇧⌘Z writes it all again. In the demo, *Schedule* with `9/18` on 9/17's *Send final copy to Rafe* moves the line to 9/18 and points *Write brochure copy*'s forward date there; one ⌘Z on 9/17 brings the line back, takes it off 9/18, and points the forward date at 9/17 again.
 
-- **What counts:** *Schedule* and *Due date*, from the palette, a hotkey, the phone's toolbar or the *Task menu*; a tick *CheckOff* follows (a click, ⌘⏎, typing, Task Status's menu, the *Task menu*'s *Complete* and *Cancel*); and *Mark done*, *Cancel it* or *Reopen today* in a `[>]` box's question.
+- **What counts:** *Schedule*, *Due date*, *Add note*, *Add project link*, *Move to project*, *Convert to project* and *New event log*, from the palette, a hotkey, the phone's toolbar or the *Task menu*; a tick *CheckOff* follows (a click, ⌘⏎, typing, Task Status's menu, the *Task menu*'s *Complete* and *Cancel*); and *Mark done*, *Cancel it* or *Reopen today* in a `[>]` box's question.
 - **Typing after it comes off first,** as ⌘Z always takes back the last thing; the next ⌘Z takes back the command.
 - **Lines you changed since stay.** Only the command's own lines go back, so what you typed elsewhere in a note keeps. A note where you changed the command's lines is left as it is, and a notice names it: "Undo left Write brochure copy as it is: changed after Schedule". ⇧⌘Z leaves that note alone too.
-- **A note it made** (a new day, week or task note) goes to the trash, and a folder it made goes once it's empty; ⇧⌘Z makes them again, as the command left them. A note you've changed since stays.
+- **A note it made** (a new day, week or task note, a log, a project) goes to the trash, and a folder it made goes once it's empty; ⇧⌘Z makes them again, as the command left them, a project's folder with its look in Notebook Navigator. A note you've changed since stays.
+- **A note or folder it moved** moves back, with its `parent`; a project or area moved with *Move to project* moves back with its whole folder. After *Move to project*, press ⌘Z in the moved note, where it leaves you; after *New event log*, back in the note you ran it from. If another note has taken the old place since, nothing changes anywhere, and a notice says why: "Undo left Move to project as it is: Projects/Freelance/Kestrel Outfitters 2026 already has a note named Draft homepage wireframes".
 - **In any note it wrote:** with *Write brochure copy* open beside 9/17, ⌘Z there takes it all back too. After a ⌘Z in one note, ⌘Z in another writes it all again, as ⇧⌘Z does, so the notes never disagree.
 - **What it survives:** switching tabs, closing and reopening a note, and reloading Plainday. After Obsidian restarts, ⌘Z takes back only the note you're in.
 
@@ -1040,10 +1041,13 @@ Links a line to a note of its own, of one of two kinds: a **task note** for a ta
 - **Settling on a project is a change like *Add project link*'s,** a new note included: the whole task takes that project, it asks if a note would leave a project, and it stops at time on a sent or paid invoice, before any note is made. On *Leave it*, the notes already in that project stay, and the rest of the task goes there. A subtask that takes another project than its task note's or log's leaves it, as with *Add project link*: its line there goes to that project's `## To Do`, and the question says so.
 - It writes no ⭕ on a line outside a daily, weekly, monthly or yearly note. An existing note's `parent` is set from its folder; a new note's is its project or area, written when it's made, or empty in `Inbox`.
 - **On an event line** it links a log note instead, at the end of the line after the title, its ℹ️ or 🆓 and any ⭕, putting the daily note's day in front of the name, as the daily notes are named: `- [<] 10:00am⇥Homepage review with Imogen [[Kestrel Outfitters 2026|⭕]] [[2026-09-14 Homepage review with Imogen|⋯]]`. It makes the log right away, the way it makes a task note, without Templater: filed by the line's ⭕ or 🗃️, or else in `Inbox` with no menu, then the Log template if it has anything in it (see *Log notes*). You stay in the daily note, and the ⋯ opens the log. A log of that name already is settled the way a task's note is, above. The name is the selection or, with nothing selected, the title after the time, without its marks, wherever the cursor is on the line. A line that already links a log is left alone, and so is one with no title (a time with nothing after it).
+- **⌘Z** in the note you ran it from takes the ⋯ off every line it put one on, and puts a note it made in the trash: see *⌘Z after a command*.
 
 ### New event log
 
 Asks for an event's title (the box shows the day: *Today*, *Yesterday*, or a date such as *Sat 11/21/26*) and makes its log on the day of the daily note you're in, or else today, then opens it with the cursor in its body (see *Log notes*). The day's event line of that title gets the ⋯; with none, `- [<] Title [[log|⋯]]` is added after the day's events. A log of that name already there opens instead.
+
+- **⌘Z** back in the note you ran it from takes the ⋯ off the day's line and puts the log in the trash: see *⌘Z after a command*.
 
 ### Add project link (`⌥⌘P`)
 
@@ -1086,6 +1090,7 @@ After, 9/17:
 - **Anywhere else it changes nothing,** before the menu, and says what to do instead: in a project note, a task moves from one of its days, or by cutting and pasting its line into the other project's `## To Do` when nothing is attached to it; in a task note, a log or a plain note, run *Move to project* on the note.
 - **On a plain bullet or a time entry,** it acts on the task line it's under: a nested task, else the task or event at the top of the nest. An event line in the form days used before August 2025 (`11:00am [[2025-03-04 Team meeting|Team meeting]]`) is an event like any other: it gets its ⭕ after its title, and the log its title links moves.
 - On an event line the ⭕ goes after the title and its marks, before the log link, where the calendar sync keeps it through updates and moves.
+- **⌘Z** in the note you ran it from, or in another note it wrote, puts back every line and moves a note it moved back: see *⌘Z after a command*.
 
 ### Move to project (`⌥⌘M`)
 
@@ -1099,6 +1104,7 @@ Moves the note you're on into a project or area picked from the same menu as *Ad
 - **A project or area** moves as its folder. Moving one asks (*Move project?*, *Move area?*) when it's the only thing moving: its own time stays with it, but a project moved inside another project counts toward that project's totals, and takes its rate if it has none of its own (see *The time report*). Its notes keep their project, so their lines are left alone.
 - **It refuses, with a notice:** a name already taken where it would go; a project into itself or one of its sub-projects (the menu leaves those out, along with project notes that have no folder to hold anything); and a note named like its folder, in `Projects/`, whose properties Obsidian can't read, such as a value typed half-way (`rate: 100: hourly`). Whether its folder goes with it depends on those properties, so fix them, then run it again. Archived work is finished and usually invoiced, so bring it back by hand. Esc cancels.
 - Finished projects still go into `Archive` by hand: the menu only lists projects and areas under `Projects/` that aren't finished.
+- **⌘Z** in the moved note, or in another note it wrote, moves it back and puts back every line: see *⌘Z after a command*.
 
 ### Toggle time entry (`⌘T`)
 
@@ -1207,6 +1213,8 @@ Juniper Press, Reference/Entities   →   Reference/Entities/Juniper Press.md
 
 Turns the selected text into a project, made as *New project* makes one, and puts a link to it in place of the selection. The note isn't opened: you stay where you were. *Move to project* files it under an area or another project afterwards. A selection that can't name a project opens *New project*'s box with the text in it and the reason under it. A name changed there is linked under the words you selected, so the sentence reads as before: `[[Holiday Window Display 2026|Holiday Window Display]]`.
 
+- **⌘Z** puts your words back and the project, with its folder, in the trash: see *⌘Z after a command*.
+
 ### Sync calendars
 
 On the device that syncs calendars (*Settings → Plainday → Calendars → Sync calendars using this device*), downloads every calendar that's on and has a link there, and writes their events into daily notes, as far ahead as *Sync range* says. For now it runs when you run it; syncing on a schedule is coming. A calendar it couldn't sync, an event it couldn't read and lines it couldn't write also go in the error log, with a toast when they're new (see *The error log*). With no calendars, it says to add one, and nothing goes over the network. See *Calendar sync*.
@@ -1247,7 +1255,7 @@ These run on their own when Obsidian starts, one after the other once the vault'
 - ***TrailingLinks*** draws the links that end a task or event line small, at the right of the line, on every device, hides a task's ID until the cursor reaches the end of the line, and makes End and ⌘→ stop at the end of the text first (see *Links at the end of a line*). On a phone or tablet it also draws the ⋮ beside each task and event line that opens its *Task menu*. It only looks at the lines on screen, and while you type only at the line you're on and the lines nested under it. It uses Obsidian's own editor code, which Plainday passes in. Its layout is in Plainday's `styles.css`; only each line's measured width is set as you go.
 - ***InvoicePrint*** leaves an invoice's *Billed entries* out of *Export to PDF*: as Obsidian lays out the note to print, it marks that section, and Plainday's `styles.css` hides what it marked. Nothing runs as you type.
 - ***ListCursor*** keeps the cursor out of a list line's marker (its indent, its bullet or number, and its checkbox) in Live Preview, on every device. A plain cursor that would land there goes to the start of the text, whatever put it there, a write from outside Obsidian included. ← and → count a folded line as one line, so the cursor never lands on a line the fold hides. A selection and two or more cursors are left alone. It reads only the cursor's own line, so a line starting with `- ` in a code block counts as a list line, and `> - ` in a quote doesn't. Like *TrailingLinks*, it uses Obsidian's own editor code. *Settings → Plainday → Editor* turns it off and on, at once in every open note; off, none of it runs.
-- ***Undo*** makes one ⌘Z take back what *Schedule*, *Due date* or a tick wrote in every note (see *⌘Z after a command*). It marks each of their edits in the notes open in the editor, and its own write-backs there, and keeps what they wrote in every note until Obsidian quits. While you type it only checks whether an edit is one of theirs, or a tick. Like *TrailingLinks*, it uses Obsidian's own editor code.
+- ***Undo*** makes one ⌘Z take back what *Schedule*, *Due date*, a tick or a command that makes or moves notes wrote in every note (see *⌘Z after a command*). It marks each of their edits in the notes open in the editor, and its own write-backs there, and keeps what they wrote in every note until Obsidian quits. While you type it only checks whether an edit is one of theirs, or a tick. Like *TrailingLinks*, it uses Obsidian's own editor code.
 - ***CheckOff*** keeps a sent task's two lines in step: a tick on either one checks off both, and a click on a `[>]` box asks first (see *Checking off a task*). It acts only on your own edits in the editor, and on your clicks and Task Status's menu in reading view, on the device and in the pane where you make them, and while you type it only checks whether an edit changed a checkbox's mark. Like *TrailingLinks*, it uses Obsidian's own editor code.
 - ***TimeReportOnStartup*** refreshes the time reports and the error log on the desktop once the vault is indexed, with a toast when there are new Problems. It needs the *TaskIds* script too (for the task checks); if a script it needs is missing, it waits a few seconds for it and otherwise skips with a console warning. A report already running finishes with the scripts it started with.
 
