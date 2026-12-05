@@ -439,25 +439,31 @@ export default class Undo {
     async frontMatter(file, fn) {
         const rec = this.live();
         if (!rec) return app.fileManager.processFrontMatter(file, fn);
-        const view = this.sourceView(file.path), k = this.kept();
+        const view = this.sourceView(file.path);
         if (view) await view.save?.();
         const before = view ? view.editor.getValue() : await app.vault.read(file);
-        const hush = view ? { path: file.path, until: Date.now() + Undo.HUSH_MS } : null;
+        await this.hushing(file, view, () => app.fileManager.processFrontMatter(file, fn));
+        const after = await app.vault.read(file);
+        if (before === after) return;
+        Undo.note(rec, file.path, before, after);
+        if (view) Undo.note({ notes: rec.quiet }, file.path, before, after);
+    }
+
+    // `write` to `file` on disk, which Obsidian hands to its editor, when `view` is open, as an edit from outside
+    // (set): kept out of that note's history (extend) until the editor has it, or HUSH_MS
+    /** @param {TFile} file @param {MarkdownView | null} view @param {() => Promise<unknown>} write @returns {Promise<void>} */
+    async hushing(file, view, write) {
+        const k = this.kept(), hush = view ? { path: file.path, until: Date.now() + Undo.HUSH_MS } : null;
         if (hush) k.hush = hush;
         try {
-            await app.fileManager.processFrontMatter(file, fn);
+            await write();
         } finally {
-            // Until the editor has it, or HUSH_MS
             if (hush) {
                 const done = () => { if (k.hush === hush) k.hush = null; };
                 if (view.editor.getValue() === (await app.vault.read(file))) done();
                 else window.setTimeout(done, Undo.HUSH_MS);
             }
         }
-        const after = await app.vault.read(file);
-        if (before === after) return;
-        Undo.note(rec, file.path, before, after);
-        if (view) Undo.note({ notes: rec.quiet }, file.path, before, after);
     }
 
     // A folder the command made
@@ -712,17 +718,21 @@ export default class Undo {
         const [from, to] = side === "undone" ? [q.after, q.before] : [q.before, q.after];
         const view = this.sourceView(walker), file = app.vault.getFileByPath(walker);
         if (!file) return;
-        if (!view) {
-            await this.safely(async () => { await app.vault.process(file, (now) => Undo.reapply(now, from, to) ?? now); return true; });
-            return;
-        }
-        const now = view.editor.getValue(), next = Undo.reapply(now, from, to);
-        if (next === null) {
-            (side === "undone" ? rec.leftByUndo : rec.leftByRedo).add(walker);
-            new Notice(`${side === "undone" ? "Undo" : "Redo"} left ${Undo.nameOf(walker)} as it is: changed ${side === "undone" ? `after ${rec.name}` : "since the undo"}`);
-            return;
-        }
-        if (next !== now) this.writeEditor(view, now, next, null);
+        if (view) await view.save?.();
+        // On disk, as the command wrote it: right after a move, Obsidian reads the open note from disk again, and
+        // would take back a write made only in its editor
+        let ok = true;
+        const wrote = await this.safely(async () => {
+            await this.hushing(file, view, () => app.vault.process(file, (now) => {
+                const next = Undo.reapply(now, from, to);
+                if (next === null) ok = false;
+                return next ?? now;
+            }));
+            return true;
+        });
+        if (wrote && ok) return;
+        (side === "undone" ? rec.leftByUndo : rec.leftByRedo).add(walker);
+        new Notice(`${side === "undone" ? "Undo" : "Redo"} left ${Undo.nameOf(walker)} as it is: changed ${side === "undone" ? `after ${rec.name}` : "since the undo"}`);
     }
 
     // `write`'s answer, or false when it fails, logged: one note that can't be written never stops the others

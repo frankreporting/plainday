@@ -25,6 +25,14 @@ function setUp(notes = {}, { active = HOME } = {}) {
     let opening = null;
     const editorInfoField = StateField.define({ create: () => ({ file: opening }), update: (v) => v });
     const views = new Map();
+    // A write on disk handed to the note's editor, as Obsidian does: the span that changed, as an edit from outside (set)
+    const setIn = (view, before, after) => {
+        let a = 0;
+        while (before[a] === after[a]) a++;
+        let e = 0;
+        while (e < before.length - a && e < after.length - a && before[before.length - 1 - e] === after[after.length - 1 - e]) e++;
+        view.editor.cm.dispatch({ changes: { from: a, to: before.length - e, insert: after.slice(a, after.length - e) }, userEvent: "set" });
+    };
     const app = {
         workspace: {
             editorExtensions: [],
@@ -36,7 +44,14 @@ function setUp(notes = {}, { active = HOME } = {}) {
             getFileByPath: fileOf,
             getFolderByPath: () => null,
             getAbstractFileByPath: fileOf,
-            process: async (f, fn) => { const t = fn(vault.get(f.path)); vault.set(f.path, t); return t; },
+            // A write to a note open in an editor reaches it as an edit from outside (set), as Obsidian hands it over
+            process: async (f, fn) => {
+                const before = vault.get(f.path), t = fn(before);
+                vault.set(f.path, t);
+                const view = views.get(f.path);
+                if (view && t !== before) setIn(view, before, t);
+                return t;
+            },
             create: async (p, t) => { vault.set(p, t); return fileOf(p); },
             read: async (f) => vault.get(f.path),
         },
@@ -67,13 +82,7 @@ function setUp(notes = {}, { active = HOME } = {}) {
                 const after = lines.join("\n");
                 vault.set(f.path, after);
                 const view = views.get(f.path);
-                if (view && after !== before) {
-                    let a = 0;
-                    while (before[a] === after[a]) a++;
-                    let e = 0;
-                    while (e < before.length - a && before[before.length - 1 - e] === after[after.length - 1 - e]) e++;
-                    view.editor.cm.dispatch({ changes: { from: a, to: before.length - e, insert: after.slice(a, after.length - e) }, userEvent: "set" });
-                }
+                if (view && after !== before) setIn(view, before, after);
             },
         },
     };
