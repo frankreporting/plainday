@@ -173,13 +173,16 @@ export default class SyncArea {
 
         let wrote = false;
         const recached = this.waitForCache(file);
-        await app.fileManager.processFrontMatter(file, (/** @type {Front} */ f) => {
+        /** @type {(f: Front) => void} */
+        const write = (f) => {
             if (this.isInvoice(f)) return;
             const p = plan(f);
             if (!p) return;
             this.setParent(f, p);
             wrote = true;
-        });
+        };
+        // Through Undo, which records it for ⌘Z when a command moved the note (OBS-391)
+        await (plainday.Undo ? plainday.Undo.frontMatter(file, write) : app.fileManager.processFrontMatter(file, write));
         // Until Obsidian re-reads a note we just wrote, its cached tags read as empty, so a
         // moved project's own notes would skip past it; wait before the next lookup
         if (wrote) await recached;

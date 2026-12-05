@@ -1537,7 +1537,7 @@ test("planted bugs: the sequences catch each one", async () => {
         "a task's ID isn't followed": ["for (const l of got ?? []) todo.push({ file: l.file, at: l.line });", ""],
         "a note's ⋯ lines aren't found": ["if (this.linked(text, file.path).some((n) => helper.isSameNote(n, note))) out.push({ file, at });", ""],
         "a project-note line stays behind": ["if (await this.intoToDo(l, home)) {", "if (true) {"],
-        "the note doesn't move": ["await app.fileManager.renameFile(step.note, step.to);", ""],
+        "the note doesn't move": ["await (plainday.Undo ? plainday.Undo.rename(step.note, step.to) : app.fileManager.renameFile(step.note, step.to));", ""],
         "a day line isn't written": ["const homed = periodic && home && !l.sub ? this.withProject(freed, weighed.link) : freed;", "const homed = freed;"],
         "a note doesn't take its subtasks": ["await walk(this.subtasks(visible, hidden).map((at) => ({ file: n, at })), false);", ""],
         "a subtask that leaves stays in its parent": ["weighed.toDo.push(l);\n                const from", "const from"],

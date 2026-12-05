@@ -43,6 +43,8 @@ export default class NewEventLog {
      * @returns {Promise<string | null>}
      */
     ask(date) {
+        // Nothing is recorded for ⌘Z while the box waits for you (OBS-391)
+        const resume = plainday.Undo?.pause?.();
         return new Promise((resolve) => {
             /** @type {string | null} */
             let title = null;
@@ -68,6 +70,6 @@ export default class NewEventLog {
             new ButtonComponent(row).setButtonText("Make log").setCta().onClick(make);
             modal.scope.register([], "Enter", () => { make(); return false; });
             modal.open();
-        });
+        }).finally(() => resume?.());
     }
 }

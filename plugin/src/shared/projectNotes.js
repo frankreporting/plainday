@@ -180,6 +180,8 @@ export default class ProjectNotes {
             file = app.vault.getFileByPath(path);
             if (!file) throw e;
         }
+        // A note the command made, for ⌘Z (OBS-391), with its kind for its look when ⇧⌘Z makes it again
+        plainday.Undo?.made?.(file, kind === "client" ? null : kind);
         // That plugin's empty write can also land after Plainday's: either way, what's there gets what's missing
         await this.fillIn(file, text);
         notes.hold(file.path);
@@ -386,6 +388,7 @@ export default class ProjectNotes {
             if (app.vault.getFolderByPath(at)) continue;
             try {
                 await app.vault.createFolder(at);
+                plainday.Undo?.folderMade?.(at);
             } catch (e) {
                 if (!app.vault.getFolderByPath(at)) throw e;
             }
@@ -478,6 +481,8 @@ export default class ProjectNotes {
         const k = ProjectNotes.KINDS[kind];
         const folders = kind === "client" ? plainday.Settings.clientFolders() : [];
         let folder = folders[0] ?? "";
+        // Nothing is recorded for ⌘Z while the box waits for you (OBS-391)
+        const resume = plainday.Undo?.pause?.();
         return new Promise((resolve) => {
             /** @type {{ name: string, folder: string } | null} */
             let answer = null;
@@ -514,7 +519,7 @@ export default class ProjectNotes {
             new ButtonComponent(row).setButtonText(`Make ${k.word}`).setCta().onClick(accept);
             modal.scope.register([], "Enter", () => { accept(); return false; });
             modal.open();
-        });
+        }).finally(() => resume?.());
     }
 
     // Opens the new note once the metadata cache has read it, so its properties show (OBS-177), with the cursor

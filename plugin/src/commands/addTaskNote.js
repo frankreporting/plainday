@@ -1272,7 +1272,8 @@ export default class AddTaskNote {
         }
         const existing = this.namedNote(logName, source.path);
         if (!existing) {
-            editor.replaceRange(/** @type {string} */ (fresh), { line: at, ch: 0 }, { line: at, ch: lineText.length });
+            // The system's edit, so ⌘Z takes it back with the log (OBS-391)
+            editor.replaceRange(/** @type {string} */ (fresh), { line: at, ch: 0 }, { line: at, ch: lineText.length }, plainday.Schedule?.constructor.ORIGIN);
             this.keepCursor(editor, cursor, at, lineText);
             await this.makeLog(date, name);
             return;
