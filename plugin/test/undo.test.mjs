@@ -15,8 +15,26 @@ import { loadClass } from "../classShape.mjs";
 const ORIGIN = "obsidian-pm";
 const HOME = "Reference/Planner/days/2026-09-17.md", OTHER = "Projects/Kestrel/Draft wireframes.md";
 
+// Where a note's properties end, right after their closing `---` (-1 for a note with none)
+const propertiesEnd = (doc) => {
+    const m = /^---\n(?:[\s\S]*?\n)?---/.exec(doc);
+    return m ? m[0].length : -1;
+};
+// Obsidian's Properties editor (1.16, seen in the app): an edit with a user event that makes a note's properties
+// shorter, and leaves a cursor at or above where they ended, is dropped whole, its effects too. A cursor at the start
+// of the note's text, where Obsidian puts it when it opens a note, counts. A write from outside the editor (set)
+// reaches it, and ⌘Z and ⇧⌘Z skip filters (OBS-395).
+const propertiesFilter = EditorState.transactionFilter.of((tr) => {
+    const ev = tr.annotation(Transaction.userEvent);
+    if (!tr.docChanged || ev === undefined || ev === "set") return tr;
+    const was = propertiesEnd(tr.startState.doc.toString());
+    if (was === -1 || propertiesEnd(tr.newDoc.toString()) >= was) return tr;
+    return tr.newSelection.ranges.some((r) => r.from <= was) ? [] : tr;
+});
+
 // A stand-in vault, Plainday and Obsidian's editor around a real EditorState per open note
-function setUp(notes = {}, { active = HOME } = {}) {
+// With `lag`, Obsidian hands a write on disk to the note's editor a moment later, as it does after reading it again
+function setUp(notes = {}, { active = HOME, lag = false } = {}) {
     const vault = new Map(Object.entries({ [HOME]: "- [ ] Draft the wireframes ^w2h5nf\n- [ ] Call the printer\n", [OTHER]: "# Draft wireframes\n\n- [>] Draft the wireframes [[2026-09-17#^w2h5nf|9/17]] ^w2h5nf\n", ...notes }));
     const files = new Map();
     const fileOf = (p) => (vault.has(p) ? (files.get(p) ?? files.set(p, { path: p, basename: p.split("/").pop().replace(/\.md$/, "") }).get(p)) : null);
@@ -27,6 +45,10 @@ function setUp(notes = {}, { active = HOME } = {}) {
     const views = new Map();
     // A write on disk handed to the note's editor, as Obsidian does: the span that changed, as an edit from outside (set)
     const setIn = (view, before, after) => {
+        if (lag) return void setTimeout(() => setNow(view, before, after), 0);
+        setNow(view, before, after);
+    };
+    const setNow = (view, before, after) => {
         let a = 0;
         while (before[a] === after[a]) a++;
         let e = 0;
@@ -103,26 +125,31 @@ function setUp(notes = {}, { active = HOME } = {}) {
     // Each transaction a test's editors made, and what Undo said each one was (stepOf, as CheckOff asks)
     const seen = [];
     // A note open in editing view: its EditorState with Obsidian's history and Plainday's extensions, dispatching
-    // as an EditorView does and running the update listeners after each edit
-    const open = (path, { pane = false } = {}) => {
+    // as an EditorView does and running the update listeners after each edit. With `properties`, its Properties
+    // editor's filter, and its cursor at the start of its text, where Obsidian opens a note ("under"), in its
+    // properties ("in") or at the end of its text ("text") (OBS-395)
+    const open = (path, { pane = false, properties = null } = {}) => {
         opening = fileOf(path);
         // The note it shows, wherever it moves
         const file = opening;
         const spy = EditorView.updateListener.of((u) => { for (const tr of u.transactions) seen.push({ tr, step: U.stepOf(tr) }); });
-        let state = EditorState.create({ doc: vault.get(path), extensions: [history(), editorInfoField, slot, spy] });
+        const extensions = [history(), editorInfoField, slot, spy, properties ? propertiesFilter : []];
+        const doc = vault.get(path);
+        const at = { in: 0, under: propertiesEnd(doc) + 1, text: doc.length };
+        let state = EditorState.create({ doc, extensions, selection: properties ? { anchor: at[properties] } : undefined });
         const cm = {
             get state() { return state; },
             dispatch(spec) {
                 const tr = spec instanceof Transaction ? spec : state.update(spec);
                 state = tr.state;
-                vault.set(file.path, state.doc.toString());
+                if (tr.docChanged) vault.set(file.path, state.doc.toString());
                 for (const l of state.facet(EditorView.updateListener)) l({ transactions: [tr], view: cm, state });
             },
             // A tab switched away and back, or the note closed and opened: the history kept as JSON, as Obsidian
             // keeps it, which drops effects
             reload() {
                 opening = file;
-                state = EditorState.fromJSON(state.toJSON({ history: historyField }), { extensions: [history(), editorInfoField, slot, spy] }, { history: historyField });
+                state = EditorState.fromJSON(state.toJSON({ history: historyField }), { extensions }, { history: historyField });
             },
         };
         const editor = {
@@ -137,8 +164,12 @@ function setUp(notes = {}, { active = HOME } = {}) {
     };
     // Undo's queue and the chain's ⌘Zs, done
     const settle = async () => {
-        for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
-        await context.window.pmUndo?.queue;
+        for (let round = 0; round < 20; round++) {
+            for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+            const q = context.window.pmUndo?.queue;
+            await q;
+            if (context.window.pmUndo?.queue === q && !context.window.pmUndo?.busy) return;
+        }
     };
     // A write in another note as Schedule.rewrite makes one: through its editor when it's open, changing only the
     // span that differs, with the system's tag; else through the vault
@@ -157,7 +188,9 @@ function setUp(notes = {}, { active = HOME } = {}) {
     const close = (path) => views.delete(path);
     // Your own typing at the end of the note
     const type = (cm, text) => cm.dispatch({ changes: { from: cm.state.doc.length, insert: text }, userEvent: "input.type" });
-    return { U, app, vault, notices, trashed, seen, open, close, settle, write, type, fileOf, kept: () => context.window.pmUndo, edit: (cm, from, to, insert) => cm.dispatch({ changes: { from, to, insert }, userEvent: ORIGIN }) };
+    // The cursor moved, as a click does
+    const cursor = (cm, at) => cm.dispatch({ selection: { anchor: at }, userEvent: "select.pointer" });
+    return { U, app, vault, notices, trashed, seen, open, close, settle, write, type, cursor, fileOf, kept: () => context.window.pmUndo, edit: (cm, from, to, insert) => cm.dispatch({ changes: { from, to, insert }, userEvent: ORIGIN }) };
 }
 
 // A command that changes two lines of the note it ran from, in two writes, and a line in another note
@@ -686,7 +719,7 @@ test("a note the command moved, its tab switched away and back: ⌘Z there moves
     assert.deepEqual(s.notices, []);
 });
 
-test("a ⌘Z in the day the move wrote takes it all back too, the moved note's parent in its own history (OBS-393, OBS-391)", async () => {
+test("a ⌘Z in the day the move wrote takes it all back too, the moved note's parent with it (OBS-393, OBS-391)", async () => {
     const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
     await s.U.invoke();
     const note = s.open(OTHER), day = s.open(HOME);
@@ -799,6 +832,159 @@ test("⌘Z in the day, then in the moved note, then in the day: each takes the w
     }
     assert.deepEqual(s.notices, []);
 });
+
+// The moved note open beside the note you press in, a cursor in its properties, where Obsidian refuses Plainday's
+// edits to them (OBS-395): ⌘Z or ⇧⌘Z in each of `presses`, each leaving the note at `path` with `parent`, in its
+// editor and on disk, and the day as `want` says (`was` or `after`)
+const pressing = async (s, note, day, presses, was, after) => {
+    for (const [cm, press, path, parent, want] of presses) {
+        press(cm === "note" ? note : day);
+        await s.settle();
+        const label = `${press === undo ? "⌘Z" : "⇧⌘Z"} in the ${cm}`;
+        assert.equal(s.vault.get(path === OTHER ? MOVED : OTHER), undefined, label);
+        assert.match(s.vault.get(path) ?? "", new RegExp(`parent: "\\[\\[${parent}\\]\\]"`), `${label}: its parent on disk`);
+        assert.equal(note.state.doc.toString(), s.vault.get(path), `${label}: and in its editor`);
+        assert.equal(day.state.doc.toString(), want === "was" ? was : after, `${label}: the day`);
+    }
+};
+
+test("Move to project from a note with its cursor in its properties: ⌘Z and ⇧⌘Z in the day set its parent, and ⌘Z in it then takes it all back (OBS-395)", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const note = s.open(OTHER, { properties: "in" }), day = s.open(HOME);
+    const was = day.state.doc.toString();
+    await moveToProject(s);
+    const after = day.state.doc.toString();
+    await pressing(s, note, day, [
+        ["day", undo, OTHER, "Kestrel", "was"],
+        ["day", redo, MOVED, "Pinecrest", "after"],
+        ["note", undo, OTHER, "Kestrel", "was"],
+    ], was, after);
+    assert.equal(note.state.doc.toString(), NOTE("Kestrel"));
+    assert.deepEqual(s.notices, []);
+});
+
+// Add project link from the day, as Plainday writes it
+const addProjectLink = async (s, day) => {
+    await s.U.command("AddProjectLink", async () => {
+        const file = s.fileOf(OTHER);
+        await s.U.rename(file, MOVED);
+        await s.U.frontMatter(file, (f) => { f.parent = "[[Pinecrest]]"; });
+        s.edit(day, 0, day.state.doc.toString().indexOf(" ^w2h5nf"), "- [ ] Draft the wireframes [[Pinecrest|⭕]] [[Draft wireframes|⋯]]");
+    });
+};
+
+for (const lag of [false, true]) {
+    const late = lag ? ", Obsidian handing each write on disk to the note a moment later" : "";
+    // The task's note open in a pane of its own, its cursor at the start of its text, where Obsidian opens it; `trip`, its tab switched away and back
+    // (its history kept as JSON) after the presses given
+    const run = async (presses, trip) => {
+        const s = setUp({ [OTHER]: NOTE("Kestrel") }, { lag });
+        await s.U.invoke();
+        const day = s.open(HOME), note = s.open(OTHER, { properties: "under" });
+        const was = day.state.doc.toString();
+        await addProjectLink(s, day);
+        const after = day.state.doc.toString();
+        assert.notEqual(after, was);
+        await pressing(s, note, day, presses.slice(0, trip), was, after);
+        note.reload();
+        await pressing(s, note, day, presses.slice(trip), was, after);
+        assert.deepEqual(s.notices, []);
+    };
+
+    test(`Add project link from the day, the task's note open with its cursor where Obsidian opens it: ⌘Z and ⇧⌘Z in the day set its parent, and each ⌘Z in it flips the whole command${late} (OBS-395)`, () => run([
+        ["day", undo, OTHER, "Kestrel", "was"],
+        ["day", redo, MOVED, "Pinecrest", "after"],
+        ["note", undo, OTHER, "Kestrel", "was"],
+        ["note", undo, MOVED, "Pinecrest", "after"],
+    ], 4));
+
+    test(`the moved note's tab switched away and back after ⌘Z in the day: ⌘Z there writes it all again, the next takes it all back${late} (OBS-395)`, () => run([
+        ["day", undo, OTHER, "Kestrel", "was"],
+        ["note", undo, MOVED, "Pinecrest", "after"],
+        ["note", undo, OTHER, "Kestrel", "was"],
+    ], 1));
+
+    test(`the moved note's tab switched away and back between ⌘Z and ⇧⌘Z in the day: each ⌘Z in it then flips the whole command${late} (OBS-395)`, () => run([
+        ["day", undo, OTHER, "Kestrel", "was"],
+        ["day", redo, MOVED, "Pinecrest", "after"],
+        ["note", undo, OTHER, "Kestrel", "was"],
+        ["note", undo, MOVED, "Pinecrest", "after"],
+    ], 1));
+
+    test(`the moved note's tab switched away and back before ⌘Z in the day: ⌘Z in it then writes it all again, the next takes it all back${late} (OBS-395)`, () => run([
+        ["day", undo, OTHER, "Kestrel", "was"],
+        ["note", undo, MOVED, "Pinecrest", "after"],
+        ["note", undo, OTHER, "Kestrel", "was"],
+    ], 0));
+}
+
+// ------------------------------------------------------------------ any property in another open note (OBS-395)
+
+// A task note, with no deadline when `due` is null
+const TASK = (due) => `---\nid: 2026091208153390\n${due ? `due: ${due}\n` : ""}---\n# Draft wireframes\n\n- [ ] Draft the wireframes ^w2h5nf\n`;
+// Due date run from the day, as Plainday writes it: a 🚩 on the day's line, and the task note's first `due`, through
+// its editor when it's open. ⌘Z takes that line out, which makes the note's properties shorter.
+const dueDate = async (s, day) => {
+    await s.U.command("DueDate", async () => {
+        s.U.answered();
+        const at = day.state.doc.toString().indexOf(" ^w2h5nf");
+        s.edit(day, at, at, " [[2026-09-25|🚩 9/25]]");
+        await s.write(OTHER, (t) => t.replace("\n---\n#", "\ndue: 2026-09-25\n---\n#"));
+    });
+};
+// ⌘Z or ⇧⌘Z in each of `presses`, leaving the task note's `due` as each says, in its editor and on disk, and the day
+// as `want` says
+const pressingDue = async (s, task, day, presses, was, after) => {
+    for (const [cm, press, due, want] of presses) {
+        press(cm === "note" ? task : day);
+        await s.settle();
+        const label = `${press === undo ? "⌘Z" : "⇧⌘Z"} in the ${cm}`;
+        assert.equal(s.vault.get(OTHER), TASK(due), `${label}: the task note on disk`);
+        assert.equal(task.state.doc.toString(), TASK(due), `${label}: and in its editor`);
+        assert.equal(day.state.doc.toString(), want === "was" ? was : after, `${label}: the day`);
+    }
+};
+
+for (const lag of [false, true]) {
+    const late = lag ? ", Obsidian handing each write on disk to the note a moment later" : "";
+
+    test(`Due date on a task with no deadline, its note open with its cursor in its text, then at the start of its text: ⌘Z and ⇧⌘Z in the day take its due out and put it back, and each ⌘Z in it flips the whole command, down to the command's own write there${late} (OBS-395)`, async () => {
+        const s = setUp({ [OTHER]: TASK(null) }, { lag });
+        await s.U.invoke();
+        const day = s.open(HOME), task = s.open(OTHER, { properties: "text" });
+        const was = day.state.doc.toString();
+        await dueDate(s, day);
+        const after = day.state.doc.toString();
+        assert.equal(task.state.doc.toString(), TASK("2026-09-25"), "the command's write, in the note's own history");
+        s.cursor(task, task.state.doc.toString().indexOf("\n#") + 1);
+        await pressingDue(s, task, day, [
+            ["day", undo, null, "was"],
+            ["day", redo, "2026-09-25", "after"],
+            ["note", undo, null, "was"],
+            ["note", undo, "2026-09-25", "after"],
+            ["note", undo, null, "was"],
+        ], was, after);
+        assert.deepEqual(s.notices, []);
+    });
+
+    for (const where of ["under", "in"]) test(`Due date on a task with no deadline, its note opened after it with its cursor ${where === "in" ? "in its properties" : "where Obsidian opens it"}: ⌘Z and ⇧⌘Z in the day take its due out and put it back, and ⌘Z in it takes the whole command back${late} (OBS-395)`, async () => {
+        const s = setUp({ [OTHER]: TASK(null) }, { lag });
+        await s.U.invoke();
+        const day = s.open(HOME);
+        const was = day.state.doc.toString();
+        await dueDate(s, day);
+        const after = day.state.doc.toString();
+        assert.equal(s.vault.get(OTHER), TASK("2026-09-25"));
+        const task = s.open(OTHER, { properties: where });
+        await pressingDue(s, task, day, [
+            ["day", undo, null, "was"],
+            ["day", redo, "2026-09-25", "after"],
+            ["note", undo, null, "was"],
+        ], was, after);
+        assert.deepEqual(s.notices, []);
+    });
+}
 
 // ------------------------------------------------------------------ a note the command made and opened (OBS-392)
 
