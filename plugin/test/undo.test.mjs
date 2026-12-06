@@ -15,6 +15,24 @@ import { loadClass } from "../classShape.mjs";
 const ORIGIN = "obsidian-pm";
 const HOME = "Reference/Planner/days/2026-09-17.md", OTHER = "Projects/Kestrel/Draft wireframes.md";
 
+// Where a note's properties end, just past their closing line (-1 for a note with none)
+const propertiesEnd = (doc) => {
+    const m = /^---\n[\s\S]*?\n---(\n|$)/.exec(doc);
+    return m ? m[0].length : -1;
+};
+// Obsidian's Properties editor (unless Properties in document is set to Source): an edit tagged with a user event
+// that changes a note's properties while a cursor sits at or above their end is dropped whole, its effects too. A
+// write from outside the editor (set) still reaches it (OBS-395).
+const propertiesFilter = EditorState.transactionFilter.of((tr) => {
+    const ev = tr.annotation(Transaction.userEvent);
+    if (!tr.docChanged || ev === undefined || ev === "set") return tr;
+    const end = propertiesEnd(tr.startState.doc.toString());
+    if (end === -1) return tr;
+    let touches = false;
+    tr.changes.iterChangedRanges((from) => { if (from < end) touches = true; });
+    return touches && tr.startState.selection.ranges.some((r) => r.from <= end) ? [] : tr;
+});
+
 // A stand-in vault, Plainday and Obsidian's editor around a real EditorState per open note
 function setUp(notes = {}, { active = HOME } = {}) {
     const vault = new Map(Object.entries({ [HOME]: "- [ ] Draft the wireframes ^w2h5nf\n- [ ] Call the printer\n", [OTHER]: "# Draft wireframes\n\n- [>] Draft the wireframes [[2026-09-17#^w2h5nf|9/17]] ^w2h5nf\n", ...notes }));
@@ -103,13 +121,16 @@ function setUp(notes = {}, { active = HOME } = {}) {
     // Each transaction a test's editors made, and what Undo said each one was (stepOf, as CheckOff asks)
     const seen = [];
     // A note open in editing view: its EditorState with Obsidian's history and Plainday's extensions, dispatching
-    // as an EditorView does and running the update listeners after each edit
-    const open = (path, { pane = false } = {}) => {
+    // as an EditorView does and running the update listeners after each edit. With `properties`, as Obsidian opens a
+    // note with properties: its cursor just under them, and its Properties editor's filter (OBS-395)
+    const open = (path, { pane = false, properties = false } = {}) => {
         opening = fileOf(path);
         // The note it shows, wherever it moves
         const file = opening;
         const spy = EditorView.updateListener.of((u) => { for (const tr of u.transactions) seen.push({ tr, step: U.stepOf(tr) }); });
-        let state = EditorState.create({ doc: vault.get(path), extensions: [history(), editorInfoField, slot, spy] });
+        const extensions = [history(), editorInfoField, slot, spy, properties ? propertiesFilter : []];
+        const doc = vault.get(path), end = propertiesEnd(doc);
+        let state = EditorState.create({ doc, extensions, selection: properties && end !== -1 ? { anchor: end } : undefined });
         const cm = {
             get state() { return state; },
             dispatch(spec) {
@@ -122,7 +143,7 @@ function setUp(notes = {}, { active = HOME } = {}) {
             // keeps it, which drops effects
             reload() {
                 opening = file;
-                state = EditorState.fromJSON(state.toJSON({ history: historyField }), { extensions: [history(), editorInfoField, slot, spy] }, { history: historyField });
+                state = EditorState.fromJSON(state.toJSON({ history: historyField }), { extensions }, { history: historyField });
             },
         };
         const editor = {
@@ -686,7 +707,7 @@ test("a note the command moved, its tab switched away and back: ⌘Z there moves
     assert.deepEqual(s.notices, []);
 });
 
-test("a ⌘Z in the day the move wrote takes it all back too, the moved note's parent in its own history (OBS-393, OBS-391)", async () => {
+test("a ⌘Z in the day the move wrote takes it all back too, the moved note's parent with it (OBS-393, OBS-391)", async () => {
     const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
     await s.U.invoke();
     const note = s.open(OTHER), day = s.open(HOME);
@@ -797,6 +818,59 @@ test("⌘Z in the day, then in the moved note, then in the day: each takes the w
         assert.deepEqual({ note: note.state.doc.toString(), day: day.state.doc.toString() }, want);
         assert.equal(s.vault.get(path), want.note);
     }
+    assert.deepEqual(s.notices, []);
+});
+
+// The moved note open beside the note you press in, its cursor just under its properties, where Obsidian refuses
+// Plainday's edits to them (OBS-395): ⌘Z or ⇧⌘Z in `press` and the presses after it, each leaving the note at `path`
+// with `parent`, in its editor and on disk, and the day as `day` says (`was` or `after`)
+const pressing = async (s, note, day, presses, was, after) => {
+    for (const [cm, press, path, parent, want] of presses) {
+        press(cm === "note" ? note : day);
+        await s.settle();
+        const label = `${press === undo ? "⌘Z" : "⇧⌘Z"} in the ${cm}`;
+        assert.equal(s.vault.get(path === OTHER ? MOVED : OTHER), undefined, label);
+        assert.match(s.vault.get(path) ?? "", new RegExp(`parent: "\\[\\[${parent}\\]\\]"`), `${label}: its parent on disk`);
+        assert.equal(note.state.doc.toString(), s.vault.get(path), `${label}: and in its editor`);
+        assert.equal(day.state.doc.toString(), want === "was" ? was : after, `${label}: the day`);
+    }
+};
+
+test("Move to project from a note open with its cursor under its properties: ⌘Z and ⇧⌘Z in the day set its parent, and ⌘Z in it then takes it all back (OBS-395)", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
+    await s.U.invoke();
+    const note = s.open(OTHER, { properties: true }), day = s.open(HOME);
+    const was = day.state.doc.toString();
+    await moveToProject(s);
+    const after = day.state.doc.toString();
+    await pressing(s, note, day, [
+        ["day", undo, OTHER, "Kestrel", "was"],
+        ["day", redo, MOVED, "Pinecrest", "after"],
+        ["note", undo, OTHER, "Kestrel", "was"],
+    ], was, after);
+    assert.equal(note.state.doc.toString(), NOTE("Kestrel"));
+    assert.deepEqual(s.notices, []);
+});
+
+test("Add project link from the day, the task's note open in a pane of its own with its cursor under its properties: ⌘Z and ⇧⌘Z in the day set its parent, and ⌘Z in it then takes the whole command back (OBS-395)", async () => {
+    const s = setUp({ [OTHER]: NOTE("Kestrel") });
+    await s.U.invoke();
+    const day = s.open(HOME), note = s.open(OTHER, { properties: true });
+    const was = day.state.doc.toString();
+    await s.U.command("AddProjectLink", async () => {
+        const file = s.fileOf(OTHER);
+        await s.U.rename(file, MOVED);
+        await s.U.frontMatter(file, (f) => { f.parent = "[[Pinecrest]]"; });
+        s.edit(day, 0, day.state.doc.toString().indexOf(" ^w2h5nf"), "- [ ] Draft the wireframes [[Pinecrest|⭕]] [[Draft wireframes|⋯]]");
+    });
+    const after = day.state.doc.toString();
+    assert.notEqual(after, was);
+    await pressing(s, note, day, [
+        ["day", undo, OTHER, "Kestrel", "was"],
+        ["day", redo, MOVED, "Pinecrest", "after"],
+        ["note", undo, OTHER, "Kestrel", "was"],
+        ["note", undo, MOVED, "Pinecrest", "after"],
+    ], was, after);
     assert.deepEqual(s.notices, []);
 });
 

@@ -693,9 +693,10 @@ export default class Undo {
     // made goes to the trash, and then a folder made, once it's empty. A note changed since, there, is left as it
     // is, and named. A note open in editing view gets it as a step of a new flip; the note the command ran from gets
     // one with no changes when nothing in it changes, so a ⌘Z there reaches this flip first. `walker` gets back what
-    // was kept out of its history (quiet) out of its history too, when the steps it went through were the command's
-    // own (`quiet`), which don't hold it; a later flip's step there held it. When something moved can't go back
-    // (another note is where it was), nothing changes, and a notice says why.
+    // was kept out of its history (quiet) out of its history too, when the steps it went through didn't hold it
+    // (`quiet`, quietIn), and so does another note open in editing view whose only write that is (onlyQuiet), with a
+    // step with no changes. When something moved can't go back (another note is where it was), nothing changes, and
+    // a notice says why.
     /** @param {Rec} rec @param {string} [walker] @param {boolean} [quiet] @returns {Promise<void>} */
     async takeBack(rec, walker = rec.home, quiet = true) {
         const why = this.blocked(rec, "undone");
@@ -715,6 +716,7 @@ export default class Undo {
         for (const [path, w] of rec.notes) {
             if (path === walker) continue;
             if (skip.has(path)) { rec.leftByUndo.add(path); continue; }
+            if (this.onlyQuiet(rec, path)) { if (await this.hushed(rec, path, "undone")) this.mark(rec, f, path); continue; }
             if (!(await this.safely(() => this.reapplyIn(path, w.after, w.before, rec, f)))) keep(path);
         }
         if (walker !== rec.home && !rec.notes.has(rec.home)) this.mark(rec, f);
@@ -786,6 +788,7 @@ export default class Undo {
         for (const [path, w] of rec.notes) {
             if (path === walker) continue;
             if (skip.has(path)) { rec.leftByRedo.add(path); continue; }
+            if (this.onlyQuiet(rec, path)) { if (await this.hushed(rec, path, "closed")) this.mark(rec, f, path); continue; }
             if (!(await this.safely(() => this.reapplyIn(path, w.before, w.after, rec, f)))) keep(path);
         }
         if (walker !== rec.home && !rec.notes.has(rec.home)) this.mark(rec, f);
@@ -843,18 +846,20 @@ export default class Undo {
         return Undo.moved(walker, at, to);
     }
 
-    // `walker`'s writes kept out of its history (quiet), taken to `side` out of its history too: its ⌘Z or ⇧⌘Z went
-    // through its own steps, which don't hold them
-    /** @param {Rec} rec @param {string} walker @param {Side} side @returns {Promise<void>} */
-    async hushed(rec, walker, side) {
-        const q = rec.quiet.get(walker);
-        if (!q) return;
+    // Note `path`'s writes kept out of its history (quiet), taken to `side` out of its history too: the note the ⌘Z or
+    // ⇧⌘Z went through, whose own steps don't hold them, or another note whose only write they are (onlyQuiet). False
+    // when the note was changed there since, and is left as it is, with a notice.
+    /** @param {Rec} rec @param {string} path @param {Side} side @returns {Promise<boolean>} */
+    async hushed(rec, path, side) {
+        const q = rec.quiet.get(path);
+        if (!q) return true;
         const [from, to] = side === "undone" ? [q.after, q.before] : [q.before, q.after];
-        const view = this.sourceView(walker), file = app.vault.getFileByPath(walker);
-        if (!file) return;
+        const view = this.sourceView(path), file = app.vault.getFileByPath(path);
+        if (!file) return true;
         if (view) await view.save?.();
         // On disk, as the command wrote it: right after a move, Obsidian reads the open note from disk again, and
-        // would take back a write made only in its editor
+        // would take back a write made only in its editor; and it refuses an edit to a note's properties in its
+        // editor while the cursor sits under them, as it does when the note has just been opened (OBS-395)
         let ok = true;
         const wrote = await this.safely(async () => {
             await this.hushing(file, view, () => app.vault.process(file, (now) => {
@@ -864,9 +869,20 @@ export default class Undo {
             }));
             return true;
         });
-        if (wrote && ok) return;
-        (side === "undone" ? rec.leftByUndo : rec.leftByRedo).add(walker);
-        new Notice(`${side === "undone" ? "Undo" : "Redo"} left ${Undo.nameOf(walker)} as it is: changed ${side === "undone" ? `after ${rec.name}` : "since the undo"}`);
+        if (wrote && ok) return true;
+        (side === "undone" ? rec.leftByUndo : rec.leftByRedo).add(path);
+        new Notice(`${side === "undone" ? "Undo" : "Redo"} left ${Undo.nameOf(path)} as it is: changed ${side === "undone" ? `after ${rec.name}` : "since the undo"}`);
+        return false;
+    }
+
+    // Note `path` is open in editing view, and what `rec` wrote there is only what it kept out of its history: a note
+    // the command moved, whose `parent` the folder watcher set (OBS-391). A ⌘Z or ⇧⌘Z in another note writes it on disk
+    // (hushed), with a step of the flip with no changes in its editor (mark), so a ⌘Z there reaches the flip, and puts
+    // it back the same way (quietly; OBS-395).
+    /** @param {Rec} rec @param {string} path @returns {boolean} */
+    onlyQuiet(rec, path) {
+        const q = rec.quiet.get(path), w = rec.notes.get(path);
+        return !!q && !!w && q.before === w.before && q.after === w.after && !!this.sourceView(path);
     }
 
     // `write`'s answer, or false when it fails, logged: one note that can't be written never stops the others
@@ -1097,11 +1113,11 @@ export default class Undo {
                 void this.queue(() => this.handBack(rec, view));
                 return;
             }
-            return this.reach(rec, target, s.path, !s.flip);
+            return this.reach(rec, target, s.path, this.quietIn(rec, s));
         }
         if (i === order[0]) {
             if (this.stopped(rec, side, view, [i], "undo")) return;
-            this.reach(rec, side, s.path, !s.flip);
+            this.reach(rec, side, s.path, this.quietIn(rec, s));
         }
         const after = order.find((j) => j > i && !rec.steps.get(j).done);
         if (after !== undefined) this.chain(view, "redo", rec, after);
@@ -1131,10 +1147,18 @@ export default class Undo {
         return true;
     }
 
+    // Whether the steps a ⌘Z or ⇧⌘Z went through in a note, ending at `s`, left out what the record kept out of that
+    // note's history (quiet): the command's own (flip 0), or a later flip's step with no changes in a note whose only
+    // write that is, which the flip wrote on disk (onlyQuiet; OBS-395)
+    /** @param {Rec} rec @param {Step} s @returns {boolean} */
+    quietIn(rec, s) {
+        return !s.flip || (Undo.blank(s) && this.onlyQuiet(rec, s.path));
+    }
+
     // A ⌘Z or ⇧⌘Z in note `walker` went through a flip's steps there, which leaves that note `side`: every other note
     // follows (takeBack, putBack). While the command still writes, a ⌘Z is owed until it's done, and a ⇧⌘Z cancels
     // it. When the record is there already, only that note has caught up, and the next flip writes it again. `quiet`:
-    // the steps it went through were the command's own (flip 0), so what was kept out of its history follows too.
+    // the steps it went through didn't hold what was kept out of its history (quietIn), so that follows too.
     /** @param {Rec} rec @param {Side} side @param {string} walker @param {boolean} [quiet] */
     reach(rec, side, walker, quiet = true) {
         if (rec.state === "waiting" || rec.state === "recording") {
