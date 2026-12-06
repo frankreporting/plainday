@@ -1,6 +1,7 @@
-// Draws the manual's picture of a task line's links (OBS-382): a demo line as Live Preview shows it on top,
-// its markdown underneath, and between them a label for each part, with an arrow up to where it shows and
-// one down to where it's written. Run it again when the look changes:
+// Draws the manual's picture of a task line's links (OBS-382): the links that end a demo line as Live Preview
+// shows them on top, their markdown underneath, and between them a faint label for each part, with an arrow up
+// to where it shows and one down to where it's written. The task's text is left out, so the picture is about
+// the links. Run it again when the look changes:
 //
 //   node "Config/Scripts/tests/demo/drawLinkOrder.mjs" [out.png]      (default Config/Images/link-order.png)
 //
@@ -24,13 +25,13 @@ const LINE = "- [>] Draft homepage wireframes [[Kestrel Outfitters 2026|⭕]] [[
 const DAY = path.join(root, "Reference/Planner/days/2026-09-14.md");
 if (!fs.readFileSync(DAY, "utf8").split("\n").includes(LINE)) throw new Error(`The demo's line on 9/14 isn't ${LINE}: draw the line it has`);
 
-// Each part: its label, its color, and how it's written; `kind` is TrailingLinks's class for it
+// Each part: its label and how it's written; `kind` is TrailingLinks's class for it
 const PARTS = [
-    { key: "project", label: "project", color: "#7c4dff", kind: "project", target: "Kestrel Outfitters 2026", alias: "⭕", name: "Kestrel Outfitters 2026" },
-    { key: "due", label: "due date", color: "#d9480f", kind: "due", target: "2026-09-18", alias: "🚩 9/18" },
-    { key: "forward", label: "forward date", color: "#1971c2", kind: "forward", target: "2026-09-15#^w2h5nf", alias: "9/15" },
-    { key: "note", label: "task note", color: "#2b8a3e", kind: "note", target: "Draft homepage wireframes", alias: "⋯" },
-    { key: "id", label: "task ID", color: "#868e96", id: "w2h5nf" },
+    { key: "project", label: "project", kind: "project", target: "Kestrel Outfitters 2026", alias: "⭕", name: "Kestrel Outfitters 2026" },
+    { key: "due", label: "due date", kind: "due", target: "2026-09-18", alias: "🚩 9/18" },
+    { key: "forward", label: "forward date", kind: "forward", target: "2026-09-15#^w2h5nf", alias: "9/15" },
+    { key: "note", label: "task note", kind: "note", target: "Draft homepage wireframes", alias: "⋯" },
+    { key: "id", label: "task ID", id: "w2h5nf" },
 ];
 const written = `- [>] Draft homepage wireframes ${PARTS.map((p) => (p.id ? `^${p.id}` : `[[${p.target}|${p.alias}]]`)).join(" ")}`;
 if (written !== LINE) throw new Error("PARTS doesn't spell the demo line");
@@ -57,8 +58,8 @@ async function playwright() {
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
-// The line in Live Preview, marked up as Obsidian and TrailingLinks draw it: the box, the text with its last
-// word glued to the room the links take, then the run of links (a shown ID last, as at the line's end)
+// The links in Live Preview, marked up as TrailingLinks draws them at a line's end: the run of links, a shown ID
+// last, as with the cursor at the line's end
 const shown = PARTS.map((p) => {
     if (p.id) return `<span class="pm-trail pm-trail-id" data-part="${p.key}">${p.id}</span>`;
     const text = p.name
@@ -69,18 +70,17 @@ const shown = PARTS.map((p) => {
 // (no whitespace between the boxes: CodeMirror's content keeps it, as empty rows)
 const livePreview = [
     `<div class="markdown-source-view mod-cm6 is-live-preview"><div class="cm-editor \u037c1"><div class="cm-scroller"><div class="cm-sizer"><div class="cm-contentContainer"><div class="cm-content cm-lineWrapping">`,
-    `<div class="HyperMD-list-line HyperMD-list-line-1 HyperMD-task-line cm-line pm-trail-line" data-task=">" style="text-indent: -23px; padding-inline-start: 27px;">`,
-    `<label class="task-list-label" contenteditable="false"><input class="task-list-item-checkbox" type="checkbox" data-task=">" checked></label>`,
-    `<span class="cm-list-1">Draft homepage </span><span class="cm-list-1 pm-trail-glue">wireframes </span><span class="pm-trail-run">${shown}</span>`,
+    `<div class="HyperMD-list-line HyperMD-list-line-1 cm-line pm-trail-line"><span class="pm-trail-run">${shown}</span>`,
     `</div></div></div></div></div></div></div>`,
 ].join("");
 
-// The markdown, as Source mode shows it: brackets and the bar faint, link text in the link color
-const source = `<span class="md-text">- [&gt;] Draft homepage wireframes</span> ${PARTS.map((p) => (p.id
+// The markdown, as Source mode shows it: brackets and the bar faint, link text in the link color, after a faint
+// "…" for the task's text
+const source = `<span class="md-faint">…</span> ${PARTS.map((p) => (p.id
     ? `<span data-part="${p.key}"><span class="md-faint">^</span>${p.id}</span>`
     : `<span data-part="${p.key}"><span class="md-faint">[[</span><span class="md-link">${esc(p.target)}</span><span class="md-faint">|</span><span class="md-link">${esc(p.alias)}</span><span class="md-faint">]]</span></span>`)).join(" ")}`;
 
-const labels = PARTS.map((p) => `<div class="label" data-label="${p.key}" style="--c: ${p.color}">${p.label}</div>`).join("");
+const labels = PARTS.map((p) => `<div class="label" data-label="${p.key}">${p.label}</div>`).join("");
 
 // CodeMirror's base rules for the boxes drawn here, which it puts in the page at run time, ahead of Obsidian's:
 // without them the content is 0 px wide
@@ -97,15 +97,16 @@ const page = (css) => `<!doctype html><html><head><meta charset="utf-8">
 <style>${fs.readFileSync(path.join(root, "styles.css"), "utf8")}</style>
 <style>
   html, body { margin: 0; padding: 0; height: auto; overflow: visible; contain: none; position: static; background: transparent; }
-  .figure { display: inline-block; position: relative; padding: 22px 28px 24px; background: #ffffff; border: 1px solid #dcdcdc; border-radius: 12px; }
-  .caption { font-family: var(--font-interface); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8a8a8a; margin-bottom: 6px; }
+  .figure { display: inline-block; position: relative; padding: 16px 24px 18px; background: #ffffff; border: 1px solid #dcdcdc; border-radius: 12px; --mark: #d2d2d2; }
+  .caption { font-family: var(--font-interface); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b4b4b4; margin-bottom: 2px; }
+  .caption.under { margin: 4px 0 0; }
   .markdown-source-view { font-family: var(--font-text); font-size: 16px; line-height: 1.5; color: var(--text-normal); }
   .markdown-source-view .cm-line { padding-inline-end: 0; }
   .lp { width: var(--w, 100%); }
   /* The page's margins, which a note's pane has and a picture doesn't */
   .lp :is(.cm-scroller, .cm-sizer, .cm-contentContainer) { padding: 0 !important; margin: 0 !important; min-height: 0 !important; }
-  .labels { position: relative; height: 124px; }
-  .label { position: absolute; top: 52px; transform: translateX(-50%); white-space: nowrap; font-family: var(--font-interface); font-size: 13.5px; font-weight: 600; color: var(--c); background: #fff; border: 1.5px solid var(--c); border-radius: 999px; padding: 3px 11px; }
+  .labels { position: relative; height: 60px; }
+  .label { position: absolute; top: 20px; transform: translateX(-50%); white-space: nowrap; font-family: var(--font-interface); font-size: 12px; color: #b5b5b5; padding: 0 4px; }
   .src { white-space: nowrap; font-family: var(--font-text); font-size: 15px; line-height: 1.5; color: #222; }
   .md-faint { color: #a0a0a0; }
   .md-link { color: var(--text-accent); }
@@ -116,8 +117,8 @@ const page = (css) => `<!doctype html><html><head><meta charset="utf-8">
     <div class="caption">As it shows</div>
     <div class="lp">${livePreview}</div>
     <div class="labels">${labels}</div>
-    <div class="caption">As it's written</div>
     <div class="src">${source}</div>
+    <div class="caption under">As it's written</div>
     <svg class="arrows"></svg>
   </div>
 </body></html>`;
@@ -132,11 +133,7 @@ try {
         await document.fonts.ready;
         const figure = document.querySelector(".figure");
         const line = document.querySelector(".pm-trail-line"), run = line.querySelector(".pm-trail-run");
-        // What TrailingLinks measures: its last word's width, and the run's
-        const glue = line.querySelector(".pm-trail-glue");
-        glue.style.paddingInlineEnd = "0";
-        line.style.setProperty("--pm-word-w", `${Math.ceil(glue.getBoundingClientRect().width)}px`);
-        glue.style.paddingInlineEnd = "";
+        // What TrailingLinks measures: the run's width (no text, so no last word)
         run.style.cssText = "float: none; width: auto; display: inline-flex;";
         const runW = Math.ceil(run.getBoundingClientRect().width) + 8;
         line.style.setProperty("--pm-run-w", `${runW}px`);
@@ -167,19 +164,19 @@ try {
         // A bracket along an element (under it on the line, over it in the markdown), and an arrow from the
         // label to the bracket's middle
         const draw = (color, from, to, bracketY, l, r, dir) => {
-            add("path", { d: `M${l} ${bracketY - 5 * dir} V${bracketY} H${r} V${bracketY - 5 * dir}`, fill: "none", stroke: color, "stroke-width": 1.6, "stroke-linejoin": "round" });
-            const a = Math.atan2(to.y - from.y, to.x - from.x), s = 7;
-            add("line", { x1: from.x, y1: from.y, x2: to.x - s * Math.cos(a), y2: to.y - s * Math.sin(a), stroke: color, "stroke-width": 1.6 });
+            add("path", { d: `M${l} ${bracketY - 4 * dir} V${bracketY} H${r} V${bracketY - 4 * dir}`, fill: "none", stroke: color, "stroke-width": 1, "stroke-linejoin": "round" });
+            const a = Math.atan2(to.y - from.y, to.x - from.x), s = 5;
+            add("line", { x1: from.x, y1: from.y, x2: to.x - s * Math.cos(a), y2: to.y - s * Math.sin(a), stroke: color, "stroke-width": 1 });
             const p = (d) => `${to.x - s * Math.cos(a + d)},${to.y - s * Math.sin(a + d)}`;
-            add("polygon", { points: `${to.x},${to.y} ${p(0.45)} ${p(-0.45)}`, fill: color });
+            add("polygon", { points: `${to.x},${to.y} ${p(0.5)} ${p(-0.5)}`, fill: color });
         };
         for (const label of labels) {
-            const key = label.dataset.label, color = getComputedStyle(label).getPropertyValue("--c").trim();
+            const key = label.dataset.label, color = getComputedStyle(figure).getPropertyValue("--mark").trim();
             const l = rect(label);
             const up = rect(document.querySelector(`.lp [data-part="${key}"]`));
             const down = rect(document.querySelector(`.src [data-part="${key}"]`));
-            draw(color, { x: l.x, y: l.t }, { x: up.x, y: up.b + 5 }, up.b + 5, up.l, up.r, 1);
-            draw(color, { x: l.x, y: l.b }, { x: down.x, y: down.t - 4 }, down.t - 4, down.l, down.r, -1);
+            draw(color, { x: l.x, y: l.t + 1 }, { x: up.x, y: up.b + 4 }, up.b + 4, up.l, up.r, 1);
+            draw(color, { x: l.x, y: l.b - 1 }, { x: down.x, y: down.t - 2 }, down.t - 2, down.l, down.r, -1);
         }
     });
     fs.mkdirSync(path.dirname(out), { recursive: true });
