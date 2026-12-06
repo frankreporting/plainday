@@ -25,7 +25,7 @@ const D17 = [
     "\t- [ ] Pick a hero image for each category",
     "\t- [ ] Write the category blurbs",
     "\t\t- Imogen sent the tone guide",
-    "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]",
+    "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]",
     "\t- [ ] Find the insurance card",
     "",
 ].join("\n");
@@ -88,9 +88,9 @@ async function spread() {
 test("test plan step 1: the task's lines, as the commands write them (9/21's is started, [/], since 9/19 has time on it, and 9/19's [>] line names 9/21, OBS-354)", async () => {
     const { v, id, at } = await spread();
     assert.equal(lines(v, LOG)[at.log], `- [>] Confirm the delivery address with [[Rafe Oakes]] [[2026-09-25|🚩 9/25]] [[2026-09-21#^${id}|9/21]] ^${id}`);
-    assert.equal(lines(v, day("2026-09-19"))[at.d19], `- [>] Confirm the delivery address with [[Rafe Oakes]] [[2026-09-25|🚩 9/25]] [[2026-09-21#^${id}|9/21]] [[Pinecrest Library Brochure|⭕]] [[2026-09-18 Printer call#^${id}|↗]] ^${id}`);
+    assert.equal(lines(v, day("2026-09-19"))[at.d19], `- [>] Confirm the delivery address with [[Rafe Oakes]] [[Pinecrest Library Brochure|⭕]] [[2026-09-25|🚩 9/25]] [[2026-09-21#^${id}|9/21]] [[2026-09-18 Printer call#^${id}|↗]] ^${id}`);
     assert.equal(lines(v, day("2026-09-19"))[at.d19 + 1], "\t- 10:00am - 10:30am");
-    assert.equal(lines(v, day("2026-09-21"))[at.d21], `- [/] Confirm the delivery address with [[Rafe Oakes]] [[2026-09-25|🚩 9/25]] [[Pinecrest Library Brochure|⭕]] [[2026-09-18 Printer call#^${id}|↗]] ^${id}`);
+    assert.equal(lines(v, day("2026-09-21"))[at.d21], `- [/] Confirm the delivery address with [[Rafe Oakes]] [[Pinecrest Library Brochure|⭕]] [[2026-09-25|🚩 9/25]] [[2026-09-18 Printer call#^${id}|↗]] ^${id}`);
     assert.deepEqual(v.check(), []);
 });
 
@@ -155,7 +155,7 @@ test("with no open or done line left, the sent line's forward date says where it
 });
 
 test("lines with no ID list their own links: a task with its note, its nested task, an event, and a line with nothing (test plan 7)", async () => {
-    const v = standIn({ notes: { ...NOTES, [day("2026-09-18")]: "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]\n" } });
+    const v = standIn({ notes: { ...NOTES, [day("2026-09-18")]: "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]\n" } });
     const renew = ["⋯ Renew car registration (note)", "🗃️ Household (area)", "🚩 Wed 9/30 (due)"];
     assert.deepEqual(await menu(v, day("2026-09-17"), 7), renew, "9/18's line shares the ⋯ but no ID, so it isn't listed");
     assert.deepEqual(await menu(v, day("2026-09-17"), 8), renew, "the nested task has nothing of its own: its task's");

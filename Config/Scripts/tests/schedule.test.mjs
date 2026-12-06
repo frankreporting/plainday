@@ -317,7 +317,7 @@ test("Schedule: an untouched task moves into next month's note, which is made fo
 
 test("Schedule: a worked-on task is forwarded to a week, its time entries staying where they were logged (OBS-96)", async () => {
     const r = await scheduleIn({ notes: { [DAY]: DAY_TEXT, [WEEK]: WEEK_TEXT }, open: DAY, at: 6, pick: (dp) => dp.result("2026-09-23", "week") });
-    assert.equal(r.editor, DAY_TEXT.replace("- [/] Draft the brochure [[Brochure|⭕]] [[Draft the brochure|⋯]]", "- [>] Draft the brochure [[2026w39#^k3x9m2|Wk of 9/20]] [[Brochure|⭕]] [[Draft the brochure|⋯]] ^k3x9m2"));
+    assert.equal(r.editor, DAY_TEXT.replace("- [/] Draft the brochure [[Brochure|⭕]] [[Draft the brochure|⋯]]", "- [>] Draft the brochure [[Brochure|⭕]] [[2026w39#^k3x9m2|Wk of 9/20]] [[Draft the brochure|⋯]] ^k3x9m2"));
     assert.equal(r.notes[WEEK], WEEK_TEXT.replace("\t- 2:00pm - 3:00pm\n", "\t- 2:00pm - 3:00pm\n- [/] Draft the brochure [[Brochure|⭕]] [[Draft the brochure|⋯]] ^k3x9m2\n"));
     assert.deepEqual(r.notices, []);
 });
@@ -364,7 +364,7 @@ test("Schedule: from a project note, the line stays as [>] with a forward date a
     const own = PROJECT_TEXT.replace("Plan the spring sale", "Plan the spring sale [[2026-10-01|🚩 10/1]] ^Ab3-x9");
     const day = await scheduleIn({ notes: { [PROJECT]: own }, open: PROJECT, at: 3, pick: (dp) => dp.result("2026-09-18", "day") });
     assert.equal(day.editor.split("\n")[3], "- [>] Plan the spring sale [[2026-10-01|🚩 10/1]] [[2026-09-18#^Ab3-x9|9/18]] ^Ab3-x9", "its own block ID is the task's");
-    assert.equal(day.notes[`${PLANNER}/days/2026-09-18.md`].trim() + "\n", "- [ ] Plan the spring sale [[2026-10-01|🚩 10/1]] [[Kestrel#^Ab3-x9|⭕]] ^Ab3-x9\n");
+    assert.equal(day.notes[`${PLANNER}/days/2026-09-18.md`].trim() + "\n", "- [ ] Plan the spring sale [[Kestrel#^Ab3-x9|⭕]] [[2026-10-01|🚩 10/1]] ^Ab3-x9\n");
 
     const dated = PROJECT_TEXT.replace("- [ ] Plan the spring sale", "- [ ] [[2026-09-17|9/17]] Plan the spring sale");
     const open = await scheduleIn({ notes: { [PROJECT]: dated }, open: PROJECT, at: 3, pick: (dp) => dp.result("2026-09-18", "day") });
@@ -419,15 +419,15 @@ test("leaveBehind: from a day, with time logged under it, the line stays [>] wit
     assert.deepEqual([crlf.lines, crlf.outgoing], [["- [>] T ^abc123\r", "\t- 9:00am - 9:30am\r", ""], ["- [/] T ^abc123", "\t- [ ] open"]]);
 });
 
-test("leaveBehind with `forward` (OBS-354): the [>] line that stays on its day gets it, after its 🚩 and before its ⭕ and ⋯; the line that goes carries no forward date", () => {
+test("leaveBehind with `forward` (OBS-354): the [>] line that stays on its day gets it, after its ⭕ and 🚩 and before its ⋯ (OBS-382); the line that goes carries no forward date", () => {
     const fwd = "[[2026-09-19#^abc123|9/19]]";
-    const b = plainOf(Schedule.leaveBehind(["- [/] T [[2026-09-18|🚩 9/18]] [[K|⭕]] [[T|⋯]] ^abc123\r", "\t- 9:00am - 9:30am\r", ""], 0, { daily: true, forward: fwd }));
-    assert.deepEqual(b.kept, [`- [>] T [[2026-09-18|🚩 9/18]] ${fwd} [[K|⭕]] [[T|⋯]] ^abc123\r`, "\t- 9:00am - 9:30am\r"]);
-    assert.deepEqual(b.outgoing, ["- [/] T [[2026-09-18|🚩 9/18]] [[K|⭕]] [[T|⋯]] ^abc123"]);
+    const b = plainOf(Schedule.leaveBehind(["- [/] T [[K|⭕]] [[2026-09-18|🚩 9/18]] [[T|⋯]] ^abc123\r", "\t- 9:00am - 9:30am\r", ""], 0, { daily: true, forward: fwd }));
+    assert.deepEqual(b.kept, [`- [>] T [[K|⭕]] [[2026-09-18|🚩 9/18]] ${fwd} [[T|⋯]] ^abc123\r`, "\t- 9:00am - 9:30am\r"]);
+    assert.deepEqual(b.outgoing, ["- [/] T [[K|⭕]] [[2026-09-18|🚩 9/18]] [[T|⋯]] ^abc123"]);
     // A [>] line clicked back to [ ] by hand still has its date: the line that stays takes the new one, the copy none
-    const clicked = plainOf(Schedule.leaveBehind(["- [ ] T [[2026-09-17#^abc123|9/17]] [[K|⭕]] ^abc123", "\t- 9:00am - 9:30am"], 0, { daily: true, forward: fwd }));
-    assert.deepEqual([clicked.kept[0], clicked.outgoing], [`- [>] T ${fwd} [[K|⭕]] ^abc123`, ["- [/] T [[K|⭕]] ^abc123"]]);
-    assert.deepEqual(plainOf(Schedule.leaveBehind(["- [ ] T [[2026-09-17#^abc123|9/17]] [[K|⭕]] ^abc123"], 0, { daily: true, forward: fwd })).outgoing, ["- [ ] T [[K|⭕]] ^abc123"], "moving whole too");
+    const clicked = plainOf(Schedule.leaveBehind(["- [ ] T [[K|⭕]] [[2026-09-17#^abc123|9/17]] ^abc123", "\t- 9:00am - 9:30am"], 0, { daily: true, forward: fwd }));
+    assert.deepEqual([clicked.kept[0], clicked.outgoing], [`- [>] T [[K|⭕]] ${fwd} ^abc123`, ["- [/] T [[K|⭕]] ^abc123"]]);
+    assert.deepEqual(plainOf(Schedule.leaveBehind(["- [ ] T [[K|⭕]] [[2026-09-17#^abc123|9/17]] ^abc123"], 0, { daily: true, forward: fwd })).outgoing, ["- [ ] T [[K|⭕]] ^abc123"], "moving whole too");
 });
 
 test("reopenIn: the moving line takes the place of the day's [>], done or canceled line, keeping what it gained; its box is [/] with time logged, else [ ]; sub-bullets follow (OBS-181, OBS-193)", () => {

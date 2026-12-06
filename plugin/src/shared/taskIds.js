@@ -109,8 +109,8 @@ export default class TaskIds {
         if (!own) throw new Error("TaskIds: no reader of periodic note names, and Plainday's isn't loaded");
         return own;
     }
-    // The items a forward date goes before: a line's ⭕, 🗃️ and note links
-    static HOME_OR_NOTE = /\|\s*(?:⭕|🗃|⋯|↗)/u;
+    // The items a forward date goes before: a line's note links, ⋯ and ↗ (OBS-382: after its ⭕ or 🗃️ and 🚩)
+    static NOTE_ITEM = /\|\s*(?:⋯|↗)/u;
     static CHECKBOX = /^\s*[-*+]\s+\[(.)\]/;
     // The breadcrumb a line sent from a note had before OBS-181, in front of its text: a link to a
     // day, week, month or year, by name or path (its name read by oldForward). An event the calendar sync
@@ -199,8 +199,9 @@ export default class TaskIds {
         return null;
     }
 
-    // `line` with `link` as its forward date (null: none), in the spec's order: in place of one it has, after
-    // any 🚩, before the ⭕, 🗃️ and note link that end the line, the ID last
+    // `line` with `link` as its forward date (null: none), in the order Plainday shows the links in (OBS-382): in
+    // place of one it has, else after the ⭕ or 🗃️ and the 🚩, before the note links (⋯ and ↗) that end the
+    // line, the ID last
     /**
      * @param {string} line
      * @param {string | null} link
@@ -212,7 +213,7 @@ export default class TaskIds {
         const { text, items } = TaskIds.splitRun(line, read);
         const kept = items.filter((i) => !TaskIds.FORWARD.test(i));
         if (link) {
-            const at = kept.findIndex((i) => TaskIds.HOME_OR_NOTE.test(i));
+            const at = kept.findIndex((i) => TaskIds.NOTE_ITEM.test(i));
             kept.splice(at === -1 ? kept.length : at, 0, link);
         }
         return [text, ...kept].join(" ") + (id ? ` ^${id}` : "");

@@ -85,7 +85,7 @@ scenario("two deep from a day: through its parent's own new note, the ⋯ on the
     d17 = lines(v, day("2026-09-17"));
     const task = idOf(d17[0]);
     assert.deepEqual(d17.filter(Boolean), [
-        `- [>] Homepage build: category pages [[2026-09-18#^${task}|9/18]] [[Kestrel Outfitters 2026|⭕]] ^${task}`,
+        `- [>] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[2026-09-18#^${task}|9/18]] ^${task}`,
         "\t- [>] Write the category blurbs [[Write the category blurbs|⋯]]",
         "\t\t- Imogen sent the tone guide",
         `\t\t${sent}`,
@@ -104,7 +104,7 @@ scenario("two deep from a day: through its parent's own new note, the ⋯ on the
     assert.equal(v.asked.at(-1)?.title, "Move task?");
     const moved = BLURBS.replace("Kestrel Outfitters 2026/Write", "Kestrel Outfitters 2026/Kestrel Fall Catalog/Write");
     assert.ok(v.notes()[moved] && !v.notes()[BLURBS], "the note moved into Kestrel Fall Catalog");
-    assert.ok(lines(v, day("2026-09-17"))[0].endsWith(`[[Kestrel Fall Catalog|⭕]] ^${task}`));
+    assert.ok(lines(v, day("2026-09-17"))[0].endsWith(`[[Kestrel Fall Catalog|⭕]] [[2026-09-18#^${task}|9/18]] ^${task}`), "the ⭕ in its place, ahead of the forward date");
     assert.ok(lines(v, day("2026-09-18"))[0].endsWith(`[[Kestrel Fall Catalog|⭕]] ^${task}`));
     assert.equal(v.notes()[day("2026-09-22")].trim(), `- [ ] Draft the outerwear blurb [[Kestrel Fall Catalog|⭕]] [[Write the category blurbs#^${id}|↗]] ^${id}`);
     assert.ok(![...lines(v, day("2026-09-17")).slice(1), ...lines(v, day("2026-09-18")).slice(1)].some((l) => l.includes("⭕")), "no nested line has a ⭕");

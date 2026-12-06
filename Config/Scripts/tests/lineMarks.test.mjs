@@ -58,7 +58,7 @@ test("the search for a task's lines reads only the system; the task checks read 
 test("keepLinks: a reopened line keeps its ⋯ when the moving line has none, before the ↗ it takes from the moving line", () => {
     const v = standIn({ notes: {} });
     const keep = (line, old) => v.plainday.Schedule.constructor.keepLinks(line, old);
-    assert.equal(keep("- [ ] Pick fonts [[Kestrel|⭕]] [[Brand guide|↗]] ^abc123", "- [>] Pick fonts [[2026-09-19#^abc123|9/19]] [[Kestrel|⭕]] [[Pick fonts|⋯]] ^abc123"),
+    assert.equal(keep("- [ ] Pick fonts [[Kestrel|⭕]] [[Brand guide|↗]] ^abc123", "- [>] Pick fonts [[Kestrel|⭕]] [[2026-09-19#^abc123|9/19]] [[Pick fonts|⋯]] ^abc123"),
         "- [ ] Pick fonts [[Kestrel|⭕]] [[Pick fonts|⋯]] [[Brand guide|↗]] ^abc123");
     assert.equal(keep("- [ ] Pick fonts [[Kestrel|⭕]] ^abc123", "- [x] Pick fonts [[Kestrel|⭕]] [[Brand guide|↗]] ^abc123"),
         "- [ ] Pick fonts [[Kestrel|⭕]] ^abc123", "the ↗ is the moving line's: one only the old line had goes");
@@ -228,7 +228,7 @@ test("linkBackPass: a line whose time the report would count differently afterwa
     // note, so it counts toward Kestrel, and the dry run says so. A line with one mark reads as before.
     const v = standIn({ notes: {
         [KES]: PROJECT, [PIN]: PROJECT, [OWN]: "---\ntags: [task]\n---\n",
-        [MEET]: "---\ntags: [log]\n---\n- [>] Pick fonts [[2026-09-17#^pf0nt5|9/17]] [[Kestrel|⭕]] ^pf0nt5\n",
+        [MEET]: "---\ntags: [log]\n---\n- [>] Pick fonts [[Kestrel|⭕]] [[2026-09-17#^pf0nt5|9/17]] ^pf0nt5\n",
         [day("2026-09-17")]: "- [x] Book it [[Kestrel|⭕]] [[2026-09-15 Pinecrest kickoff|🗒️]]\n\t- 8:00am - 8:30am\n- [x] Pick fonts [[Kestrel|⭕]] [[Pick fonts|🗒️]] [[2026-09-15 Pinecrest kickoff|🗒️]] ^pf0nt5\n\t- 9:00am - 9:30am\n",
     } });
     const { changes } = await v.plainday.TaskIds.linkBackPass();
@@ -278,12 +278,12 @@ test("oldMarksLeft counts every daily note, one with no times included, as the c
 test("a change reads only a line's ⋯ for its own note; its ↗ joins nothing, and a line whose links moved is still found", () => {
     const v = standIn({ notes: {} });
     const at = (lines, raw, n = 0) => v.plainday.TaskChange.locate(lines, { raw, at: n });
-    assert.equal(at(["- [ ] A [[Src|↗]] [[P/Own|⋯]]"], "- [ ] A [[Src|↗]] [[Own|⋯]]"), 0);
+    assert.equal(at(["- [ ] A [[P/Own|⋯]] [[Src|↗]]"], "- [ ] A [[Own|⋯]] [[Src|↗]]"), 0);
     assert.equal(at(["- [ ] B", "- [ ] A [[Own|⋯]]"], "- [ ] A [[Own|⋯]]"), 1, "a line that shifted");
     assert.equal(at(["- [ ] A [[X|⭕]]", "- [ ] A [[Y|⭕]]"], "- [ ] A [[Y|⭕]]"), 1, "the line as it was read, before one that differs only in a link");
     assert.equal(at(["- [ ] B"], "- [ ] A"), -1);
     const own = (text) => [...v.plainday.TimeReport.lineLinks(v.plainday.TimeReport.classify(text).body).notes].map((l) => l.target);
-    assert.deepEqual(own("- [ ] A [[B|⭕]] [[Src|↗]] [[Own|⋯]]"), ["Own"]);
+    assert.deepEqual(own("- [ ] A [[B|⭕]] [[Own|⋯]] [[Src|↗]]"), ["Own"]);
     assert.deepEqual(own("- [ ] A [[B|⭕]] [[Src|↗]]"), []);
 });
 
@@ -300,13 +300,13 @@ test("Schedule with Obsidian's New link format set to a path: a forward date to 
     const sent = v.notes()[day("2026-09-15")].split("\n")[0];
     const id = sent.match(/\^(\w+)$/)?.[1];
     assert.ok(id, sent);
-    assert.equal(sent, `- [>] Pick fonts [[${PLANNER}/days/2026-09-17#^${id}|9/17]] [[Kestrel|⭕]] ^${id}`);
+    assert.equal(sent, `- [>] Pick fonts [[Kestrel|⭕]] [[${PLANNER}/days/2026-09-17#^${id}|9/17]] ^${id}`);
     assert.deepEqual(v.problems(), []);
     // On again from 9/17, where it wasn't worked on: it moves to 9/18, and 9/15's forward date, read by its path, follows it
     v.open(day("2026-09-17"), v.lineOf(day("2026-09-17"), "Pick fonts"));
     await v.schedule("2026-09-18");
     assert.equal(v.notes()[day("2026-09-17")], "- [x] Reply to Rafe [[Kestrel|⭕]]\n");
-    assert.equal(v.notes()[day("2026-09-15")].split("\n")[0], `- [>] Pick fonts [[${PLANNER}/days/2026-09-18#^${id}|9/18]] [[Kestrel|⭕]] ^${id}`);
+    assert.equal(v.notes()[day("2026-09-15")].split("\n")[0], `- [>] Pick fonts [[Kestrel|⭕]] [[${PLANNER}/days/2026-09-18#^${id}|9/18]] ^${id}`);
     assert.equal(v.notes()[day("2026-09-18")], `- [/] Pick fonts [[Kestrel|⭕]] ^${id}\n`);
     assert.deepEqual(v.problems(), []);
 });

@@ -61,10 +61,10 @@ test("forward dates are read by their names: the vault's own, by name or path, n
     }
     assert.equal(fwd("[[2026-09-17#^p7d2qe|9/17]]", otherNames), null, "the demo's spelling, in a vault that names days otherwise");
     assert.equal(fwd("[[2026-09-17#^p7d2qe|9/17]]", plainName)?.label, "9/17");
-    // The run around it is read the same: a 🚩 goes ahead of it and the ⭕ is still found
-    const line = "- [>] Send final copy [[17-09-2026#^p7d2qe|9/17]] [[Pinecrest|⭕]] ^p7d2qe";
-    assert.deepEqual(plain(TaskIds.splitRun(line, otherNames)), { text: "- [>] Send final copy", items: ["[[17-09-2026#^p7d2qe|9/17]]", "[[Pinecrest|⭕]]"] });
-    assert.equal(TaskIds.withForward(line, "[[18-09-2026#^p7d2qe|9/18]]", otherNames), "- [>] Send final copy [[18-09-2026#^p7d2qe|9/18]] [[Pinecrest|⭕]] ^p7d2qe", "replaced, never doubled");
+    // The run around it is read the same: the ⭕ is still found, and a new forward date takes its place
+    const line = "- [>] Send final copy [[Pinecrest|⭕]] [[17-09-2026#^p7d2qe|9/17]] ^p7d2qe";
+    assert.deepEqual(plain(TaskIds.splitRun(line, otherNames)), { text: "- [>] Send final copy", items: ["[[Pinecrest|⭕]]", "[[17-09-2026#^p7d2qe|9/17]]"] });
+    assert.equal(TaskIds.withForward(line, "[[18-09-2026#^p7d2qe|9/18]]", otherNames), "- [>] Send final copy [[Pinecrest|⭕]] [[18-09-2026#^p7d2qe|9/18]] ^p7d2qe", "replaced, never doubled");
     assert.deepEqual(plain(AddTaskNote.runItem("x [[17-09-2026#^p7d2qe|9/17]]", otherNames)?.[0]), " [[17-09-2026#^p7d2qe|9/17]]");
     assert.equal(AddTaskNote.runItem("x [[Write brochure copy#^r3v1sn|9/16]]", otherNames), null, "a date label on a block link to any other note");
 });
@@ -97,7 +97,7 @@ test("Due date: the 🚩 goes ahead of a forward date in the vault's names, and 
     const placed = (line, link) => { const c = due.placement(line, link, otherNames); return line.slice(0, c.from) + c.text + line.slice(c.to); };
     const L = "[[25-09-2026|🚩 9/25]]";
     assert.equal(placed("- [>] Send final copy [[17-09-2026#^p7d2qe|9/17]] ^p7d2qe", L), `- [>] Send final copy ${L} [[17-09-2026#^p7d2qe|9/17]] ^p7d2qe`);
-    assert.equal(placed("- [ ] Draft wireframes [[18-09-2026|🚩 9/18]] [[Kestrel|⭕]] ^h2k8dm", L), `- [ ] Draft wireframes ${L} [[Kestrel|⭕]] ^h2k8dm`);
+    assert.equal(placed("- [ ] Draft wireframes [[Kestrel|⭕]] [[18-09-2026|🚩 9/18]] ^h2k8dm", L), `- [ ] Draft wireframes [[Kestrel|⭕]] ${L} ^h2k8dm`);
     assert.equal(placed("- [ ] Renew registration [[2026-09-30|🚩 9/30]] ^r4n2wq", L), `- [ ] Renew registration ${L} ^r4n2wq`, "a 🚩 from before the format changed");
     assert.equal(placed("- [ ] Recap [[Launch plan|🚩 launch]]", L), `- [ ] Recap [[Launch plan|🚩 launch]] ${L} `, "a 🚩 with words is no deadline");
     assert.equal(placed("- [ ] Recap [[Write brochure copy#^r3v1sn|9/16]] ^r3v1sn", L), `- [ ] Recap [[Write brochure copy#^r3v1sn|9/16]] ${L} ^r3v1sn`, "a date label on a block link to another note is text");
@@ -112,15 +112,15 @@ test("Due date in a vault whose daily notes are named DD-MM-YYYY: the day's note
         nn: DD,
         notes: {
             "Projects/Kestrel/Kestrel.md": "---\ntags: [project]\n---\n",
-            [day("14-09-2026")]: "- [>] Draft wireframes [[18-09-2026|🚩 9/18]] [[Kestrel|⭕]] ^h2k8dm\n",
-            [day("15-09-2026")]: "- [ ] Draft wireframes [[18-09-2026|🚩 9/18]] [[Kestrel|⭕]] ^h2k8dm\n",
+            [day("14-09-2026")]: "- [>] Draft wireframes [[Kestrel|⭕]] [[18-09-2026|🚩 9/18]] ^h2k8dm\n",
+            [day("15-09-2026")]: "- [ ] Draft wireframes [[Kestrel|⭕]] [[18-09-2026|🚩 9/18]] ^h2k8dm\n",
             "Projects/Kestrel/Send final copy.md": "---\ntags: [task]\n---\n- [>] Send final copy [[17-09-2026#^p7d2qe|9/17]] ^p7d2qe\n",
         },
     });
     const run = async (path, text, date) => { v.open(path, v.lineOf(path, text)); await v.dueDate(date); };
     await run(day("15-09-2026"), "Draft wireframes", "2026-09-21");
-    assert.equal(v.notes()[day("15-09-2026")], "- [ ] Draft wireframes [[21-09-2026|🚩 9/21]] [[Kestrel|⭕]] ^h2k8dm\n", "one 🚩, replaced");
-    assert.equal(v.notes()[day("14-09-2026")], "- [>] Draft wireframes [[21-09-2026|🚩 9/21]] [[Kestrel|⭕]] ^h2k8dm\n", "the task's other line too");
+    assert.equal(v.notes()[day("15-09-2026")], "- [ ] Draft wireframes [[Kestrel|⭕]] [[21-09-2026|🚩 9/21]] ^h2k8dm\n", "one 🚩, replaced");
+    assert.equal(v.notes()[day("14-09-2026")], "- [>] Draft wireframes [[Kestrel|⭕]] [[21-09-2026|🚩 9/21]] ^h2k8dm\n", "the task's other line too");
     await run("Projects/Kestrel/Send final copy.md", "Send final copy", "2026-09-25");
     assert.equal(v.notes()["Projects/Kestrel/Send final copy.md"].split("\n")[3], "- [>] Send final copy [[25-09-2026|🚩 9/25]] [[17-09-2026#^p7d2qe|9/17]] ^p7d2qe", "ahead of the forward date");
 });
@@ -147,7 +147,7 @@ test("a moved event is an event whatever its day's link: Due date and Add note r
 });
 
 test("a task's text drops its forward date by its name; the timer's dropdown, with no reader, by its shape", () => {
-    const line = "- [>] Category page templates [[W39-2026#^c7t2pq|Wk of 9/20]] [[Kestrel Outfitters 2026|⭕]] ^c7t2pq";
+    const line = "- [>] Category page templates [[Kestrel Outfitters 2026|⭕]] [[W39-2026#^c7t2pq|Wk of 9/20]] ^c7t2pq";
     const tr = new (loadClass("timeReport.js", vm.createContext({ plainday: { PeriodicNotes: periodicNames(otherNames) } })))();
     assert.equal(tr.taskText(tr.classify(line).body), "Category page templates");
     assert.equal(new TimeReport().taskText(new TimeReport().classify(line).body), "Category page templates Wk of 9/20", "a block link to no periodic note is text");
@@ -159,7 +159,7 @@ test("a task's text drops its forward date by its name; the timer's dropdown, wi
 
 test("a 🚩 in the vault's names is a deadline the report compares with its task note's `due`", () => {
     const tr = new (loadClass("timeReport.js", vm.createContext({ plainday: { PeriodicNotes: periodicNames(otherNames) } })))();
-    const links = tr.lineLinks("[ ] Draft wireframes [[18-09-2026|🚩 9/18]] [[W39-2026#^h2k8dm|Wk of 9/20]] [[Kestrel|⭕]]");
+    const links = tr.lineLinks("[ ] Draft wireframes [[Kestrel|⭕]] [[18-09-2026|🚩 9/18]] [[W39-2026#^h2k8dm|Wk of 9/20]]");
     assert.deepEqual(plain(links.due), [{ target: "18-09-2026", alias: "🚩 9/18" }]);
     assert.deepEqual(plain(links.marks), [{ target: "Kestrel", alias: "⭕" }], "the forward date between them is part of the run");
     assert.equal(tr.isDateLink("18-09-2026"), true);
@@ -187,7 +187,7 @@ test("labelDay: the month and day a label shows, in the date format set now (OBS
 test("a day link whose label shows another day still reads by its name, and is listed to be fixed", () => {
     const tr = new (loadClass("timeReport.js", vm.createContext({ plainday: { PeriodicNotes: periodicNames(otherNames) } })))();
     const notes = [
-        { path: day("15-09-2026"), kind: "day", date: "2026-09-15", text: "- [ ] Draft wireframes [[18-09-2026|🚩 9/19]] [[Kestrel|⭕]] ^h2k8dm\n- [ ] Book the venue [[30-09-2026|🚩 9/30]]" },
+        { path: day("15-09-2026"), kind: "day", date: "2026-09-15", text: "- [ ] Draft wireframes [[Kestrel|⭕]] [[18-09-2026|🚩 9/19]] ^h2k8dm\n- [ ] Book the venue [[30-09-2026|🚩 9/30]]" },
         { path: "Projects/Pinecrest/Write brochure copy.md", kind: "other", text: "- [>] Send final copy [[17-09-2026#^p7d2qe|9/16]] ^p7d2qe\n- [>] [[14-09-2026|9/13]] Old line [[Pinecrest|⭕]]\n- [>] [[W39-2026#^c7t2pq|Wk of 9/27]] Week" },
     ];
     const found = plain(tr.dayLabelProblems(notes, TaskIds)).map((l) => `${l.path.split("/").pop()}:${l.line} ${l.link} ${l.shows} ${l.date}`);

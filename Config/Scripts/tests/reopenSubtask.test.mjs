@@ -124,7 +124,7 @@ scenario("OBS-364's QA steps on the demo, in order", async ({ lag }) => {
     go(D17, HERO);
     await v.click();
     assert.equal(line(D17, HERO), under(" "));
-    const kept = `- [>] ${HERO} [[2026-09-17#^${id}|9/17]] [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`;
+    const kept = `- [>] ${HERO} [[Kestrel Outfitters 2026|⭕]] [[2026-09-17#^${id}|9/17]] [[Homepage build - category pages#^${id}|↗]] ^${id}`;
     assert.equal(line(D22, HERO), kept);
     go(D22, HERO);
     const open = await v.click({ answer: "Mark done" });
@@ -199,7 +199,7 @@ scenario("Reopen today, from another of its [>] lines while it's finished under 
     assert.equal(v.notes()[day("2026-09-20")].trim(), sentLine(id));
     assert.equal(lines(v, D17)[1], `\t- [>] ${HERO} [[2026-09-20#^${id}|9/20]] ^${id}`);
     assert.ok(v.notes()[HOMEPAGE].includes(`- [>] ${HERO} [[2026-09-20#^${id}|9/20]] ^${id}`));
-    assert.equal(lines(v, D19)[0], `- [>] ${HERO} [[2026-09-17#^${id}|9/17]] [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`, "9/19 keeps naming the day it went to from there");
+    assert.equal(lines(v, D19)[0], `- [>] ${HERO} [[Kestrel Outfitters 2026|⭕]] [[2026-09-17#^${id}|9/17]] [[Homepage build - category pages#^${id}|↗]] ^${id}`, "9/19 keeps naming the day it went to from there");
     assert.deepEqual(plain(v.notices), ["Reopened on 9/20"]);
     assert.deepEqual(v.check(), []);
     assert.deepEqual(nestedMarks(v), []);

@@ -59,15 +59,17 @@ test("forwardLink and forwardOf: the forward date names the note and the task's 
     assert.equal(TaskIds.forwardOf("- [>] Book it [[2026-10-08#^k3x9m2|➡ 10/8]] ^k3x9m2")?.label, "10/8", "a phone may drop the U+FE0F");
 });
 
-test("withForward: after the 🚩, before the ⭕, 🗃️ and ⋯, the ID last; replaced, never doubled", () => {
+test("withForward: after the ⭕ or 🗃️ and the 🚩, before the ⋯ and ↗, the ID last (OBS-382); replaced, never doubled", () => {
     assert.equal(TaskIds.withForward("- [>] Book it ^k3x9m2", F), `- [>] Book it ${F} ^k3x9m2`);
+    assert.equal(TaskIds.withForward("- [>] Book it [[K|⭕]] [[2026-10-01|🚩 10/1]] [[Book it|⋯]] [[Plan#^k3x9m2|↗]] ^k3x9m2", F),
+        `- [>] Book it [[K|⭕]] [[2026-10-01|🚩 10/1]] ${F} [[Book it|⋯]] [[Plan#^k3x9m2|↗]] ^k3x9m2`, "the order Plainday shows them in");
     assert.equal(TaskIds.withForward("- [>] Book it [[2026-10-01|🚩 10/1]] [[K|⭕]] [[Book it|⋯]] ^k3x9m2", F),
-        `- [>] Book it [[2026-10-01|🚩 10/1]] ${F} [[K|⭕]] [[Book it|⋯]] ^k3x9m2`);
-    assert.equal(TaskIds.withForward(`- [>] Book it [[K|⭕]] ${F} ^k3x9m2`, "[[2026-10-12#^k3x9m2|10/12]]"),
-        "- [>] Book it [[2026-10-12#^k3x9m2|10/12]] [[K|⭕]] ^k3x9m2", "moved into place");
+        `- [>] Book it [[2026-10-01|🚩 10/1]] [[K|⭕]] ${F} [[Book it|⋯]] ^k3x9m2`, "a line in the old order: before the ⋯, the other links left where they are");
+    assert.equal(TaskIds.withForward(`- [>] Book it ${F} [[K|⭕]] ^k3x9m2`, "[[2026-10-12#^k3x9m2|10/12]]"),
+        "- [>] Book it [[K|⭕]] [[2026-10-12#^k3x9m2|10/12]] ^k3x9m2", "moved into place");
     assert.equal(TaskIds.withForward(`- [ ] Book it ${F} ^k3x9m2`, null), "- [ ] Book it ^k3x9m2", "null takes it off");
-    assert.equal(TaskIds.withForward("- [>] Book it [[Household|🗃️]]", F), `- [>] Book it ${F} [[Household|🗃️]]`, "no ID: none added");
-    assert.equal(TaskIds.withForward("- [>] Book it [[2026-10-06#^k3x9m2|➡️ 10/6]] [[K|⭕]] ^k3x9m2", F), `- [>] Book it ${F} [[K|⭕]] ^k3x9m2`, "one with a ➡️ is replaced too");
+    assert.equal(TaskIds.withForward("- [>] Book it [[Household|🗃️]]", F), `- [>] Book it [[Household|🗃️]] ${F}`, "no ID: none added");
+    assert.equal(TaskIds.withForward("- [>] Book it [[K|⭕]] [[2026-10-06#^k3x9m2|➡️ 10/6]] ^k3x9m2", F), `- [>] Book it [[K|⭕]] ${F} ^k3x9m2`, "one with a ➡️ is replaced too");
 });
 
 test("oldForward: the breadcrumb in front of a line sent before OBS-181, never an event's", () => {
@@ -108,10 +110,10 @@ test("setForwardIn: top-level lines only, and with `reopen` a done or canceled l
 test("setForwardIn with `names`: in a daily note, only the task's [>] lines whose forward date names that note, at the left edge or nested as a day's [>] line; never a finished, open or undated line, or another task's (OBS-354)", () => {
     const G = "[[2026-10-09#^k3x9m2|10/9]]";
     const names = (linkpath) => linkpath === "2026-10-08";
-    const text = [`- [>] Book it ${F} [[Kestrel|⭕]] ^k3x9m2`, "\t- 9:00am - 9:30am", "- [ ] Errands ^q1w2e3", `\t- [>] Book it ${F} ^k3x9m2`, "- [>] Names another day [[2026-10-07#^k3x9m2|10/7]] ^k3x9m2", `- [x] Done ${F} ^k3x9m2`, `- [/] Reopened ${F} ^k3x9m2`, "- [>] Written before ^k3x9m2", `- [>] Another task ${F} ^zzzzzz`].join("\r\n");
+    const text = [`- [>] Book it [[Kestrel|⭕]] ${F} ^k3x9m2`, "\t- 9:00am - 9:30am", "- [ ] Errands ^q1w2e3", `\t- [>] Book it ${F} ^k3x9m2`, "- [>] Names another day [[2026-10-07#^k3x9m2|10/7]] ^k3x9m2", `- [x] Done ${F} ^k3x9m2`, `- [/] Reopened ${F} ^k3x9m2`, "- [>] Written before ^k3x9m2", `- [>] Another task ${F} ^zzzzzz`].join("\r\n");
     const out = TaskIds.setForwardIn(text, "k3x9m2", G, { names });
     const want = text.split("\r\n");
-    want[0] = `- [>] Book it ${G} [[Kestrel|⭕]] ^k3x9m2`;
+    want[0] = `- [>] Book it [[Kestrel|⭕]] ${G} ^k3x9m2`;
     want[3] = `\t- [>] Book it ${G} ^k3x9m2`;
     assert.deepEqual([out.text, out.changed], [want.join("\r\n"), true]);
     assert.equal(TaskIds.setForwardIn(text, "k3x9m2", G, { names: () => false }).changed, false);

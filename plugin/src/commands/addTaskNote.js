@@ -50,6 +50,9 @@ export default class AddTaskNote {
     static NOTE_LINK = /\[\[[^\]]*\|\s*(?:⋯|↗\uFE0F?)\s*\]\]/u;
     static OWN_NOTE_LINK = /\[\[[^\]]*\|\s*⋯\s*\]\]/u;
     static FROM_LINK = /\[\[[^\]]*\|\s*↗\uFE0F?\s*\]\]/u;
+    // An item of the run that comes after the ⭕ or 🗃️ (withHome): a 🚩, a forward date written with a ➡️, a ⋯
+    // or a ↗. A forward date to a periodic note's line is told by its shape (TRAIL_ITEM's group 1).
+    static AFTER_HOME = /\|\s*(?:🚩|➡|⋯|↗)/u;
     // One item of the run that ends a line: a ⋯, ↗, 🚩, ⭕ or 🗃️ link
     // shaped as the time report reads them (TimeReport.TRAIL_LINK), or the ℹ️ or 🆓 mark (OBS-90). And a
     // sent line's forward date (OBS-181): a link to a periodic note's line with a date for its label,
@@ -631,10 +634,11 @@ export default class AddTaskNote {
     }
 
     // `lineText` with `link` ([[Project|⭕]] or [[Area|🗃️]], as homeLink writes it) as its project link
-    // and `drop` (links as written) taken off: `link` goes before the first note link (⋯ or ↗) in the
-    // run of links that ends the line (⋯, ↗, 🚩, ⭕, 🗃️, and the ℹ️ and 🆓 marks among them), or at its
-    // end when that run has none, so the note links stay last (OBS-90, OBS-208). A block ID stays at the very end. With no
-    // `link`, only `drop` comes off. Trailing spaces go; an event's tab after its time stays.
+    // and `drop` (links as written) taken off: `link` goes before the first 🚩, forward date or note link (⋯ or ↗)
+    // in the run of links that ends the line (⋯, ↗, 🚩, ⭕, 🗃️, a forward date, and the ℹ️ and 🆓 marks among
+    // them), or at its end when that run has none: the order Plainday shows them in (OBS-90, OBS-208, OBS-382).
+    // An event's ℹ️ and 🆓 stay ahead of it. A block ID stays at the very end. With no `link`, only `drop` comes
+    // off. Trailing spaces go; an event's tab after its time stays.
     /**
      * @param {string} lineText
      * @param {string | null} link
@@ -658,7 +662,7 @@ export default class AddTaskNote {
         let at = bare.length, /** @type {number | null} */ before = null;
         for (let /** @type {RegExpMatchArray | null} */ item; (item = AddTaskNote.runItem(bare.slice(0, at)));) {
             at = item.index;
-            if (AddTaskNote.NOTE_LINK.test(item[0])) before = at;
+            if (item[1] !== undefined || AddTaskNote.AFTER_HOME.test(item[0])) before = at;
         }
         if (before === null) return `${bare} ${link}${block}`;
         return `${bare.slice(0, before).replace(/ +$/, "")} ${link} ${bare.slice(before).trim()}${block}`;
@@ -1192,9 +1196,9 @@ export default class AddTaskNote {
         return note?.match(/^\[\[([^\]|#^]*)/)?.[1].trim() || null;
     }
 
-    // `lineText` with `link`, a ↗ to the note it was sent from, in its run (OBS-208): after its ⋯, else
-    // after its ⭕ or 🗃️, else at the end, before a block ID. A ↗ it had already gives way: a line was
-    // sent from one note.
+    // `lineText` with `link`, a ↗ to the note it was sent from, in its run (OBS-208): after its ⋯, else at
+    // the end, after its ⭕ or 🗃️, 🚩 and forward date (OBS-382), before a block ID. A ↗ it had already gives
+    // way: a line was sent from one note.
     /**
      * @param {string} lineText
      * @param {string} link
@@ -1210,8 +1214,7 @@ export default class AddTaskNote {
         for (let /** @type {RegExpMatchArray | null} */ item; (item = AddTaskNote.runItem(bare.slice(0, at)));) { items.unshift(item[0].trim()); at = item.index; }
         const run = items.filter((x) => !AddTaskNote.FROM_LINK.test(x));
         const after = (/** @type {(x: string) => boolean} */ test) => run.reduce((last, x, i) => (test(x) ? i : last), -1);
-        let i = after((x) => AddTaskNote.OWN_NOTE_LINK.test(x));
-        if (i < 0) i = after((x) => /\|\s*(?:⭕|🗃)\uFE0F?\s*\]\]$/u.test(x));
+        const i = after((x) => AddTaskNote.OWN_NOTE_LINK.test(x));
         run.splice(i < 0 ? run.length : i + 1, 0, link);
         // The text keeps the gap it had before its links (a tab, say)
         const text = bare.slice(0, at), gap = text.match(/\s*$/)[0] || " ";

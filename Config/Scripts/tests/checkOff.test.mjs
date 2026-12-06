@@ -229,7 +229,7 @@ const DAY_WORDS = "Marking it canceled or done here will also unschedule it from
 
 scenario("a click on an earlier day's [>] line asks with that task's day, and Mark done finishes it on the day clicked: the later day loses its line (OBS-353)", async ({ lag }) => {
     const s = "- [>] Book the studio [[2026-09-18#^b5st0d|9/18]] ^b5st0d";
-    const worked = "- [>] Book the studio [[2026-09-18#^b5st0d|9/18]] [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d";
+    const worked = "- [>] Book the studio [[Pinecrest Library Brochure|⭕]] [[2026-09-18#^b5st0d|9/18]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d";
     const open18 = "- [/] Book the studio [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^b5st0d|↗]] ^b5st0d\n\t- [ ] Ask for the corner room\n";
     const v = standIn({ notes: notes({ [COPY]: copyNote(`${SOURCE}\n${s}`), [day("2026-09-15")]: `${worked}\n\t- 9:00am - 9:30am\n`, [day("2026-09-18")]: open18 }), open: day("2026-09-15"), at: 0, lag });
     const asked = await v.click({ answer: "Mark done" });
@@ -294,7 +294,7 @@ scenario("a line that changed while the question was up gets nothing written", a
 
 // ------------------------------------------------------------------ a finished task
 
-const WIRE = "Draft homepage wireframes [[2026-09-18|🚩 9/18]] [[Kestrel|⭕]] [[Draft homepage wireframes|⋯]] ^w2h5nf";
+const WIRE = "Draft homepage wireframes [[Kestrel|⭕]] [[2026-09-18|🚩 9/18]] [[Draft homepage wireframes|⋯]] ^w2h5nf";
 const WIRE_NOTES = () => notes({ [day("2026-09-14")]: `- [>] ${WIRE}\n\t- 11:00am - 12:30pm\n`, [day("2026-09-15")]: `- [x] ${WIRE}\n\t- 9:15am - 11:15am\n`, "Projects/Freelance/Kestrel/Kestrel.md": "---\ntags: [project]\n---\n", "Projects/Freelance/Kestrel/Draft homepage wireframes.md": "---\ntags: [task]\n---\n" });
 
 scenario("a click on an earlier day's [>] line of a finished task asks Do nothing or Reopen today, and Do nothing changes nothing", async ({ lag }) => {
@@ -309,7 +309,7 @@ scenario("Reopen today on a finished task brings it to today's note, open, as Sc
     const v = standIn({ notes: WIRE_NOTES(), open: day("2026-09-14"), at: 0, lag });
     await v.click({ answer: "Reopen today" });
     assert.equal(v.notes()[day("2026-09-14")], `- [>] ${WIRE}\n\t- 11:00am - 12:30pm\n`, "the clicked line stays [>]");
-    assert.equal(v.notes()[day("2026-09-15")], `- [>] ${WIRE.replace(" [[Kestrel|⭕]]", " [[2026-09-16#^w2h5nf|9/16]] [[Kestrel|⭕]]")}\n\t- 9:15am - 11:15am\n`);
+    assert.equal(v.notes()[day("2026-09-15")], `- [>] ${WIRE.replace(" [[Draft homepage wireframes|⋯]]", " [[2026-09-16#^w2h5nf|9/16]] [[Draft homepage wireframes|⋯]]")}\n\t- 9:15am - 11:15am\n`);
     assert.equal(v.notes()[TODAY], `- [ ] Water the plants\n- [/] ${WIRE}\n`);
     assert.deepEqual(plain(v.notices), ["Reopened on 9/16"], "the line moved, so Schedule's notice says where");
     assert.deepEqual(v.check(), []);

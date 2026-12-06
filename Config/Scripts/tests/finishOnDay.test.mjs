@@ -42,7 +42,7 @@ scenario("OBS-353's QA steps on the demo, in order", async ({ lag }) => {
     const D17 = day("2026-09-17");
 
     // 1. A task worked on 9/17 and open on 9/19: the question, Do nothing, then Mark done
-    const typefaces = "- [>] Block party poster: pick the typefaces [[2026-09-19#^t4pf9x|9/19]] [[Block Party Poster|⭕]] ^t4pf9x";
+    const typefaces = "- [>] Block party poster: pick the typefaces [[Block Party Poster|⭕]] [[2026-09-19#^t4pf9x|9/19]] ^t4pf9x";
     assert.equal(line(D17, "pick the typefaces"), typefaces, "the sample line");
     go(D17, "pick the typefaces");
     const before = v.notes();
@@ -59,7 +59,7 @@ scenario("OBS-353's QA steps on the demo, in order", async ({ lag }) => {
     assert.deepEqual(mine(["t4pf9x"]), []);
 
     // 2. Time on later days: the warning, then Cancel it
-    const order = (box, fwd) => `- [${box}] Order the poster prints ${fwd ? `[[${fwd}#^or4prt|${fwd.slice(6).replace("-", "/").replace(/^0/, "")}]] ` : ""}[[Block Party Poster|⭕]] ^or4prt`;
+    const order = (box, fwd) => `- [${box}] Order the poster prints [[Block Party Poster|⭕]] ${fwd ? `[[${fwd}#^or4prt|${fwd.slice(6).replace("-", "/").replace(/^0/, "")}]] ` : ""}^or4prt`;
     // Written as a script would, once the editor has saved
     v.tick();
     await v.app.vault.process(v.file(D17), (t) => `${t}${order(">", "2026-09-18")}\n\t- 6:00am - 6:30am\n`);
@@ -124,7 +124,7 @@ scenario("OBS-353's QA steps on the demo, in order", async ({ lag }) => {
 
 const WEEK = `${PLANNER}/weeks/2026w38.md`;
 const KITE = "Projects/Personal/Kite Festival/Kite Festival.md";
-const kite = (box, rest = "") => `- [${box}] Glue the kite spars ${rest}[[Kite Festival|⭕]] ^k1t3sp`;
+const kite = (box, rest = "") => `- [${box}] Glue the kite spars [[Kite Festival|⭕]] ${rest}^k1t3sp`;
 
 scenario("the warning names the latest later day with time, not the day clicked", async ({ lag }) => {
     // Worked on 9/14 and 9/15, open on 9/18 with nothing under it
@@ -211,7 +211,7 @@ scenario("a subtask worked on its later day: Cancel it on its line under its tas
     const asked = await v.click({ answer: "Cancel it" });
     assert.equal(asked.words, `Time is logged on it as late as Sat 9/19. ${WORDS}`);
     assert.deepEqual(lines(v, day("2026-09-17")).slice(0, 4), [`${D17.split("\n")[0]} [[Homepage build - category pages|⋯]]`, `\t- [-] Pick a hero image for each category ^${id}`, "\t\t- [ ] Ask Imogen for the photo folder", "\t- [ ] Write the category blurbs"]);
-    assert.deepEqual(lines(v, day("2026-09-19")).filter(Boolean), [`- [>] Pick a hero image for each category [[2026-09-17#^${id}|9/17]] [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`, "\t- 10:00am - 10:30am"]);
+    assert.deepEqual(lines(v, day("2026-09-19")).filter(Boolean), [`- [>] Pick a hero image for each category [[Kestrel Outfitters 2026|⭕]] [[2026-09-17#^${id}|9/17]] [[Homepage build - category pages#^${id}|↗]] ^${id}`, "\t- 10:00am - 10:30am"]);
     assert.ok(v.notes()[HOMEPAGE].includes(`- [-] Pick a hero image for each category [[2026-09-17#^${id}|9/17]] ^${id}`));
     assert.deepEqual(v.check(), []);
     assert.deepEqual(nestedMarks(v), []);
@@ -228,7 +228,7 @@ scenario("a subtask finished under its task keeps its task on its day, and sched
     v.open(day("2026-09-17"), 0);
     await v.schedule("2026-09-18");
     const task = idOf(lines(v, day("2026-09-17"))[0]);
-    assert.deepEqual(lines(v, day("2026-09-17")), [`- [>] Homepage build: category pages [[2026-09-18#^${task}|9/18]] [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|⋯]] ^${task}`, `\t- [x] Pick a hero image for each category ^${id}`, ""]);
+    assert.deepEqual(lines(v, day("2026-09-17")), [`- [>] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[2026-09-18#^${task}|9/18]] [[Homepage build - category pages|⋯]] ^${task}`, `\t- [x] Pick a hero image for each category ^${id}`, ""]);
     assert.ok(v.notes()[day("2026-09-18")].includes("\t- [ ] Write the category blurbs"), "its open step went with it");
     assert.deepEqual(v.check(), []);
     // The subtask scheduled again from its finished line

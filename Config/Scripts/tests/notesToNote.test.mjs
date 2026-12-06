@@ -20,7 +20,7 @@ const NOTES = {
     [PIN]: "---\ntags: [project]\n---\n",
     [KES]: "---\ntags: [project]\n---\n",
     [COPY]: "---\ntags: [task]\nparent: \"[[Pinecrest Library Brochure]]\"\n---\nCopy for the six panels.\n\n- [x] First draft\n- [>] Send final copy to Rafe [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n\n## Notes\n\n- Keep every panel short.\n",
-    [day("2026-09-17")]: `- [>] ${TASK.replace(" [[Block", " [[2026-09-19#^t4pf9x|9/19]] [[Block")} ^t4pf9x\n\t- 8:00pm - 9:00pm\n- [ ] Send final copy to Rafe [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^p7d2qe|↗]] ^p7d2qe\n\t- 11:00am - 11:15am\n\t- Rafe wants a PDF and the Word file\n`,
+    [day("2026-09-17")]: `- [>] ${TASK} [[2026-09-19#^t4pf9x|9/19]] ^t4pf9x\n\t- 8:00pm - 9:00pm\n- [ ] Send final copy to Rafe [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^p7d2qe|↗]] ^p7d2qe\n\t- 11:00am - 11:15am\n\t- Rafe wants a PDF and the Word file\n`,
     [day("2026-09-19")]: `- [/] ${TASK} ^t4pf9x\n\t- 4:00pm - 4:45pm\n\t- Down to two serifs for the headline\n\t- Ask the committee which reads better from across the street\n\t- [ ] Try a serif for the headline\n`,
 };
 const scenario = (name, fn) => {
@@ -32,9 +32,9 @@ scenario("a worked-on task with notes and no note: one is made in its project, e
     const v = standIn({ notes: NOTES, open: day("2026-09-19"), at: 0, lag });
     await v.schedule("2026-09-21");
     assert.deepEqual(v.notices, [], "no notice: the line stays, and its ⋯ shows where the notes went");
-    assert.equal(v.notes()[day("2026-09-19")], `- [>] ${TASK.replace(" [[Block", " [[2026-09-21#^t4pf9x|9/21]] [[Block")} ${OWN} ^t4pf9x\n\t- 4:00pm - 4:45pm\n`);
+    assert.equal(v.notes()[day("2026-09-19")], `- [>] ${TASK} [[2026-09-21#^t4pf9x|9/21]] ${OWN} ^t4pf9x\n\t- 4:00pm - 4:45pm\n`);
     assert.equal(v.notes()[day("2026-09-21")].trim(), `- [/] ${TASK} ${OWN} ^t4pf9x\n\t- [ ] Try a serif for the headline`);
-    assert.equal(v.notes()[day("2026-09-17")].split("\n")[0], `- [>] ${TASK.replace(" [[Block", " [[2026-09-19#^t4pf9x|9/19]] [[Block")} ${OWN} ^t4pf9x`, "the earlier day's line links the note too");
+    assert.equal(v.notes()[day("2026-09-17")].split("\n")[0], `- [>] ${TASK} [[2026-09-19#^t4pf9x|9/19]] ${OWN} ^t4pf9x`, "the earlier day's line links the note too");
     assert.match(v.notes()[POSTER], /parent: "\[\[Block Party Poster\]\]"/);
     assert.ok(v.notes()[POSTER].endsWith("---\n## Notes\n\n- Down to two serifs for the headline\n- Ask the committee which reads better from across the street\n"), v.notes()[POSTER]);
     assert.deepEqual(v.check(), []);
@@ -48,7 +48,7 @@ scenario("a worked-on task with notes and no note: one is made in its project, e
     assert.deepEqual(v.notices, []);
     assert.equal(Object.keys(v.notes()).length, count + 1, "only the new day's note");
     assert.ok(v.notes()[POSTER].endsWith("- Ask the committee which reads better from across the street\n- The committee picked the second one\n\t- by a show of hands\n"), v.notes()[POSTER]);
-    assert.equal(v.notes()[day("2026-09-21")].trim(), `- [>] ${TASK.replace(" [[Block", " [[2026-09-22#^t4pf9x|9/22]] [[Block")} ${OWN} ^t4pf9x\n\t- 9:00am - 9:30am`);
+    assert.equal(v.notes()[day("2026-09-21")].trim(), `- [>] ${TASK} [[2026-09-22#^t4pf9x|9/22]] ${OWN} ^t4pf9x\n\t- 9:00am - 9:30am`);
     assert.equal(v.notes()[day("2026-09-22")].trim(), `- [/] ${TASK} ${OWN} ^t4pf9x\n\t- [ ] Try a serif for the headline`);
     assert.deepEqual(v.check(), []);
 });
@@ -58,7 +58,7 @@ scenario("a line sent from a note: Schedule on its [>] line there puts its notes
     const count = Object.keys(v.notes()).length;
     await v.schedule("2026-09-18");
     assert.equal(Object.keys(v.notes()).length, count + 1, "only the new day's note");
-    assert.deepEqual(v.notes()[day("2026-09-17")].split("\n").slice(2, 4), ["- [>] Send final copy to Rafe [[2026-09-18#^p7d2qe|9/18]] [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^p7d2qe|↗]] ^p7d2qe", "\t- 11:00am - 11:15am"]);
+    assert.deepEqual(v.notes()[day("2026-09-17")].split("\n").slice(2, 4), ["- [>] Send final copy to Rafe [[Pinecrest Library Brochure|⭕]] [[2026-09-18#^p7d2qe|9/18]] [[Write brochure copy#^p7d2qe|↗]] ^p7d2qe", "\t- 11:00am - 11:15am"]);
     assert.equal(v.notes()[day("2026-09-17")].includes("Rafe wants a PDF"), false);
     assert.ok(v.notes()[COPY].includes("- [>] Send final copy to Rafe [[2026-09-18#^p7d2qe|9/18]] ^p7d2qe\n\t- Rafe wants a PDF and the Word file\n\n## Notes\n"), v.notes()[COPY]);
     assert.equal(v.notes()[day("2026-09-18")].trim(), "- [/] Send final copy to Rafe [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^p7d2qe|↗]] ^p7d2qe");
@@ -88,7 +88,7 @@ scenario("Reopen today on a finished task: the day it was done keeps its [>] lin
         [day("2026-09-15")]: `- [x] ${WIRE}\n\t- 9:15am - 11:15am\n\t- Imogen wants the PDFs by noon\n`,
     }, open: day("2026-09-14"), at: 0, lag });
     await v.click({ answer: "Reopen today" });
-    assert.equal(v.notes()[day("2026-09-15")], `- [>] ${WIRE.replace(" [[Kestrel|⭕]]", " [[2026-09-16#^w2h5nf|9/16]] [[Kestrel|⭕]]")}\n\t- 9:15am - 11:15am\n`);
+    assert.equal(v.notes()[day("2026-09-15")], `- [>] ${WIRE.replace(" [[Draft homepage wireframes|⋯]]", " [[2026-09-16#^w2h5nf|9/16]] [[Draft homepage wireframes|⋯]]")}\n\t- 9:15am - 11:15am\n`);
     assert.ok(v.notes()[WIRES].endsWith("## Notes\n\n- Two-column hero on desktop.\n- Imogen wants the PDFs by noon\n\n## Links\n\n- none yet\n"), v.notes()[WIRES]);
     assert.equal(v.notes()[day("2026-09-16")].trim(), `- [/] ${WIRE}`);
     assert.deepEqual(JSON.parse(JSON.stringify(v.notices)), ["Reopened on 9/16"]);
@@ -98,10 +98,10 @@ scenario("Reopen today on a finished task: the day it was done keeps its [>] lin
 scenario("Schedule on an earlier day's [>] line, the task's open line in a note that isn't open: its note is made from there, and the notes go into it", async ({ lag }) => {
     const v = standIn({ notes: NOTES, open: day("2026-09-17"), at: 0, lag });
     assert.equal(await v.schedule("2026-09-21"), "Scheduled for Sat 9/19. Move it to");
-    assert.equal(v.notes()[day("2026-09-19")], `- [>] ${TASK.replace(" [[Block", " [[2026-09-21#^t4pf9x|9/21]] [[Block")} ${OWN} ^t4pf9x\n\t- 4:00pm - 4:45pm\n`);
+    assert.equal(v.notes()[day("2026-09-19")], `- [>] ${TASK} [[2026-09-21#^t4pf9x|9/21]] ${OWN} ^t4pf9x\n\t- 4:00pm - 4:45pm\n`);
     assert.ok(v.notes()[POSTER].endsWith("---\n## Notes\n\n- Down to two serifs for the headline\n- Ask the committee which reads better from across the street\n"), v.notes()[POSTER]);
     assert.equal(v.notes()[day("2026-09-21")].trim(), `- [/] ${TASK} ${OWN} ^t4pf9x\n\t- [ ] Try a serif for the headline`);
-    assert.equal(v.notes()[day("2026-09-17")].split("\n")[0], `- [>] ${TASK.replace(" [[Block", " [[2026-09-19#^t4pf9x|9/19]] [[Block")} ${OWN} ^t4pf9x`, "its own date stays (OBS-354)");
+    assert.equal(v.notes()[day("2026-09-17")].split("\n")[0], `- [>] ${TASK} [[2026-09-19#^t4pf9x|9/19]] ${OWN} ^t4pf9x`, "its own date stays (OBS-354)");
     assert.deepEqual(v.check(), []);
 });
 
@@ -114,7 +114,7 @@ scenario("what stays on the day: time, a note with time under it, and finished n
     const before = hours();
     await v.schedule("2026-09-21");
     const id = v.notes()[D].match(/\^([a-z0-9]{6})$/m)[1];
-    assert.equal(v.notes()[D], [`- [>] Sort the shoot photos [[2026-09-21#^${id}|9/21]] [[Kestrel|⭕]] [[Sort the shoot photos|⋯]] ^${id}`, "\t- 2:00pm - 3:00pm", "\t- Call with the retoucher", "\t\t- 3:10pm - 3:30pm", "\t- [x] Rename the files", "\t\t- the shoot date goes first", ""].join("\n"));
+    assert.equal(v.notes()[D], [`- [>] Sort the shoot photos [[Kestrel|⭕]] [[2026-09-21#^${id}|9/21]] [[Sort the shoot photos|⋯]] ^${id}`, "\t- 2:00pm - 3:00pm", "\t- Call with the retoucher", "\t\t- 3:10pm - 3:30pm", "\t- [x] Rename the files", "\t\t- the shoot date goes first", ""].join("\n"));
     assert.ok(v.notes()[SORT].endsWith("---\n## Notes\n\n- Picked forty for Imogen\n\t- the rest go in the archive folder\n"), v.notes()[SORT]);
     assert.equal(hours(), before, "every time entry is where it was");
     assert.deepEqual(v.check(), []);
@@ -125,7 +125,7 @@ scenario("a task whose note Schedule doesn't write in: it's forwarded, its notes
     let v = standIn({ notes: { ...NOTES, [REF]: "# Shoot prep\n", [D]: "- [ ] Shoot prep [[Kestrel|⭕]] [[Shoot prep|⋯]]\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n" }, open: D, at: 0, lag });
     await v.schedule("2026-09-21");
     const id = v.notes()[D].match(/\^([a-z0-9]{6})$/m)[1];
-    assert.equal(v.notes()[D], `- [>] Shoot prep [[2026-09-21#^${id}|9/21]] [[Kestrel|⭕]] [[Shoot prep|⋯]] ^${id}\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n`);
+    assert.equal(v.notes()[D], `- [>] Shoot prep [[Kestrel|⭕]] [[2026-09-21#^${id}|9/21]] [[Shoot prep|⋯]] ^${id}\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n`);
     assert.equal(v.notes()[REF], "# Shoot prep\n");
     assert.equal(v.notes()[day("2026-09-21")].trim(), `- [/] Shoot prep [[Kestrel|⭕]] [[Shoot prep|⋯]] ^${id}`);
     assert.deepEqual(JSON.parse(JSON.stringify(v.notices)), ["This task's note Shoot prep is outside the Projects and Inbox folders, where Schedule doesn't add notes, so its notes stayed on Fri 9/18"]);
@@ -194,12 +194,12 @@ scenario("review round 1: a source clicked back to [ ] gets the notes under it a
     assert.match(v.notices.at(-1), /^This task's note Shoot prep is outside the Projects and Inbox folders, where Schedule doesn't add notes, so its notes stayed on Fri 9\/18$/);
 
     // The same from an earlier day's [>] line, the open line in a note that isn't open
-    v = standIn({ notes: { ...NOTES, [REF]: "# Shoot prep\n", [day("2026-09-15")]: "- [>] Shoot prep [[2026-09-18#^abc123|9/18]] [[Kestrel|⭕]] ^abc123\n", [D]: "- [ ] Shoot prep [[Kestrel|⭕]] ^abc123\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n" }, open: day("2026-09-15"), at: 0, lag });
+    v = standIn({ notes: { ...NOTES, [REF]: "# Shoot prep\n", [day("2026-09-15")]: "- [>] Shoot prep [[Kestrel|⭕]] [[2026-09-18#^abc123|9/18]] ^abc123\n", [D]: "- [ ] Shoot prep [[Kestrel|⭕]] ^abc123\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n" }, open: day("2026-09-15"), at: 0, lag });
     await v.schedule("2026-09-21");
     assert.equal(v.notes()[REF], "# Shoot prep\n");
     assert.ok(v.notes()[D].endsWith("\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n"), v.notes()[D]);
     assert.equal(v.notes()[day("2026-09-21")].trim(), "- [/] Shoot prep [[Kestrel|⭕]] [[Shoot prep|⋯]] ^abc123");
-    assert.equal(v.notes()[D], "- [>] Shoot prep [[2026-09-21#^abc123|9/21]] [[Kestrel|⭕]] [[Shoot prep|⋯]] ^abc123\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n", "one open line, not two (review round 2)");
+    assert.equal(v.notes()[D], "- [>] Shoot prep [[Kestrel|⭕]] [[2026-09-21#^abc123|9/21]] [[Shoot prep|⋯]] ^abc123\n\t- 4:00pm - 4:30pm\n\t- bring the grey backdrop\n", "one open line, not two (review round 2)");
     assert.match(v.notices.at(-1), /so its notes stayed on Fri 9\/18$/);
     assert.deepEqual(v.check(), []);
 
