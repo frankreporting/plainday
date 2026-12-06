@@ -971,6 +971,72 @@ export default class TaskIds {
         return { changes, left: again.changes, old };
     }
 
+    // ---------------------------------------------------------------- the one-time sweep into the shown order (OBS-383)
+
+    // Each kind of item in the run that ends a line, in the order Plainday shows them (OBS-382): the ℹ️ and 🆓
+    // marks, the ⭕ or 🗃️, the 🚩, the forward date (or one written with a ➡️), the ⋯, then the ↗
+    static SHOWN_ORDER = [/^(?:ℹ|🆓)/u, /\|\s*(?:⭕|🗃)/u, /\|\s*🚩/u, TaskIds.FORWARD, /\|\s*⋯\s*\]\]$/u, /\|\s*↗/u];
+
+    // `line` with the run that ends it in that order, two items of one kind as they were, the text before the
+    // run and the ID as they are; `line` itself when the run is in that order already, or holds an item of no
+    // kind there
+    /**
+     * @param {string} line
+     * @param {NameReader} [read]
+     * @returns {string}
+     */
+    static inShownOrder(line, read) {
+        const { text, items } = TaskIds.splitRun(line, read);
+        const ranks = items.map((i) => TaskIds.SHOWN_ORDER.findIndex((kind) => kind.test(i)));
+        if (ranks.includes(-1) || ranks.every((r, k) => k === 0 || ranks[k - 1] <= r)) return line;
+        const sorted = items.map((item, k) => ({ item, k, rank: ranks[k] })).sort((a, b) => a.rank - b.rank || a.k - b.k);
+        const id = TaskIds.idOf(line);
+        return [text, ...sorted.map((s) => s.item)].join(" ") + (id ? ` ^${id}` : "");
+    }
+
+    // Puts the run that ends each checklist line in the order Plainday shows it, once (Brian, 2026-12-03), in
+    // every note the system reads: the system's and Archive's. Lines written before OBS-382 have the 🚩 and the
+    // forward date ahead of the ⭕ or 🗃️. Only the run's links move; a line already in order is left as it is.
+    // Returns { changes: [{ path, line (from 1), before, after }] }. With `write`, it writes them, each note
+    // through its editor when it's open, a line changed since it was read left for the next run, and runs
+    // again, which must find nothing: { changes, left }.
+    /**
+     * @param {{ write?: boolean }} [options]
+     * @returns {Promise<{ changes: { path: string, line: number, before: string, after: string }[], left?: { path: string, line: number, before: string, after: string }[] }>}
+     */
+    async orderPass({ write = false } = {}) {
+        /** @type {{ path: string, line: number, before: string, after: string }[]} */
+        const changes = [];
+        for (const file of this.ownNotes()) {
+            if (!this.inSystem(file) && !this.inArchive(file.path)) continue;
+            (await this.readNow(file)).split("\n").forEach((raw, i) => {
+                const before = raw.replace(/\r$/, "");
+                if (!TaskIds.CHECKBOX.test(before)) return;
+                const after = TaskIds.inShownOrder(before);
+                if (after !== before) changes.push({ path: file.path, line: i + 1, before, after });
+            });
+        }
+        if (!write) return { changes };
+        /** @type {Map<string, typeof changes>} */
+        const byFile = new Map();
+        for (const c of changes) byFile.set(c.path, [...(byFile.get(c.path) ?? []), c]);
+        for (const [path, list] of byFile) {
+            const file = app.vault.getFileByPath(path);
+            if (!file) continue;
+            await plainday.Schedule.rewrite(file, (text) => {
+                const ls = text.split("\n");
+                for (const c of list) {
+                    const cr = ls[c.line - 1]?.endsWith("\r") ? "\r" : "";
+                    if (ls[c.line - 1]?.replace(/\r$/, "") === c.before) ls[c.line - 1] = c.after + cr;
+                }
+                return ls.join("\n");
+            });
+            // A daily note's fold snapshot holds its lines' text (TaskChange.rewrite)
+            if (plainday.Schedule.isDailyNote(file)) await plainday.RefoldDailyNotes?.onLeave?.(file);
+        }
+        return { changes, left: (await this.orderPass()).changes };
+    }
+
     // "day", "week", "month" or "year" for a periodic note (Schedule's own test), else "other": a note a
     // task is sent from
     /** @param {TFile} file @returns {"day" | "week" | "month" | "year" | "other"} */

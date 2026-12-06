@@ -253,6 +253,41 @@ test("demo vault: every task line writes the links that end it in the order Plai
     assert.ok(shown >= 10, "the demo has lines to show it");
 });
 
+test("demo vault: the sweep into the shown order changes only the lines out of it, and the report and the task checks read the same after it (OBS-383)", () => {
+    const TaskIds = vm.runInContext(classScript("taskIds.js") + "\n;TaskIds", vm.createContext({ plainday: { PeriodicNotes: periodicNames() } }));
+    // Two lines typed back as main wrote them before OBS-382: the 🚩 and forward date ahead of the ⭕ or 🗃️
+    const OLD = new Map([
+        [`${DAYS}/2026-09-14.md`, ["- [>] Draft homepage wireframes [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[2026-09-15#^w2h5nf|9/15]] [[Draft homepage wireframes|⋯]] ^w2h5nf",
+            "- [>] Draft homepage wireframes [[2026-09-18|🚩 9/18]] [[2026-09-15#^w2h5nf|9/15]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|⋯]] ^w2h5nf"]],
+        [`${DAYS}/2026-09-17.md`, ["- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]",
+            "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]"]],
+    ]);
+    const old = new Map([...vault.notes].map(([p, n]) => {
+        const [now, was] = OLD.get(p) ?? [];
+        if (now) assert.ok(n.text.includes(now), `${p} has the line`);
+        return [p, { ...n, text: now ? n.text.replace(now, was) : n.text }];
+    }));
+    // The pass's own rule on every checklist line (orderPass, which linkOrder.test.mjs runs on a stand-in vault)
+    const swept = new Map([...old].map(([p, n]) => [p, { ...n, text: n.text.split("\n").map((l) => (TaskIds.CHECKBOX.test(l) ? TaskIds.inShownOrder(l) : l)).join("\n") }]));
+    const changed = [...old].flatMap(([p, n]) => {
+        const after = swept.get(p).text.split("\n");
+        return n.text.split("\n").map((l, i) => [p, l, after[i]]).filter(([, a, b]) => a !== b);
+    });
+    assert.deepEqual(changed, [...OLD].map(([p, [now, was]]) => [p, was, now]), "only the two lines, each as main writes it now");
+    const kind = (p) => (p.startsWith(`${DAYS}/`) ? "day" : /\/(weeks|months|years)\//.test(p) ? "period" : "other");
+    const reading = (notes) => {
+        const model = tr.build(dailyNotes({ ...vault, notes }), plan.index);
+        const checks = TaskIds.check(demoNotes.map((p) => ({ path: p, kind: kind(p), text: notes.get(p).text })), {
+            projectOf: (note, i, lines) => tr.lineProject(note, i, lines, plan.index),
+            resolve: (linkpath, from) => plan.index.linkDest(linkpath.split("#")[0], from),
+        });
+        return plain({ entries: model.entries.map((e) => [e.date, e.line, e.start, e.end, e.minutes, e.project, e.free]), problems: model.problems, checks });
+    };
+    const before = reading(old);
+    assert.ok(before.entries.length > 20, "the demo has time to count");
+    assert.deepEqual(reading(swept), before);
+});
+
 test("the conversion's check: an entry counted on one side only, or with other minutes or 🆓, is caught (OBS-90 review)", () => {
     // With the reader of periodic note names, for a day line's forward date (OBS-354)
     const tasks = new (vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", vm.createContext({ plainday: { PeriodicNotes: periodicNames() } })))();
