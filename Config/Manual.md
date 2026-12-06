@@ -27,21 +27,21 @@ Every configuration file lives in one `Config` folder; the other top-level folde
 Archive/                         finished projects, moved here whole
 Config/                          the system: templates, scripts, bases, this manual
   Bases/                         Bases views (and the Invoices base, in a vault with no invoice folder)
-  Error Log.md                   every Problem in one place (see The error log)
   Scripts/                       Templater, Calendar, tests
   Templates/
+  Error Log.md                   every Problem in one place (see The error log)
 Inbox/                           new notes that haven't been filed
 Projects/
-  Projects.base                  the projects, active and inactive, opened as a file
-  Freelance/                     an area: folder + folder note tagged #area
-    Freelance.md
-    Kestrel Outfitters 2026/     a project: folder + folder note tagged #project
+  🗃️ Freelance/                  an area: folder + folder note tagged #area
+    ⭕ Kestrel Outfitters 2026/  a project: folder + folder note tagged #project
+      ›logs/                     the project's log notes
+      ⭕ Kestrel Fall Catalog/   a sub-project: a project folder inside a project
       Kestrel Outfitters 2026.md
       Kestrel Outfitters 2026 timesheet.md   every entry, with its invoice (the time report writes it)
       Draft homepage wireframes.md   a task note (#task)
-      ›logs/                     the project's log notes
-      Kestrel Fall Catalog/      a sub-project: a project folder inside a project
-  Household/                     an area with only task notes
+    Freelance.md
+  🗃️ Household/                  an area with only task notes
+  Projects.base                  the projects, active and inactive, opened as a file
 Reference/
   Entities/                      organizations, the clients among them tagged client: a client folder (see Clients)
   Invoices/                      every invoice, with Invoices.base as the folder's note: the invoice folder (see Settings)

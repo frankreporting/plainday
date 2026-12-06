@@ -33,6 +33,10 @@ id: 1
 
 The opening, before any section.
 
+## About
+
+Where it comes from.
+
 ## Short one
 
 Its text.
@@ -68,24 +72,25 @@ ${long(SPLIT_LINES / 2)}
 Same words as a heading above.
 `;
 
-test("a page per section, a long section a group of pages, the opening its own first page", () => {
+test("a page per section, a long section a group of pages listing them, the opening and About the first page", () => {
     const { pages, sidebar } = splitManual(sample);
     assert.deepEqual(pages.map((p) => p.path), [FIRST_PAGE, "/short-one", "/long-one", "/long-one/first-part", "/long-one/second-part", "/settings"]);
     assert.deepEqual(sidebar.map((s) => s.text), ["Introduction", "Short one", "Long one", "Settings"]);
     assert.deepEqual(sidebar[2].items.map((s) => s.link), ["/long-one/first-part", "/long-one/second-part"]);
     const page = (p) => pages.find((x) => x.path === p).markdown;
-    // The frontmatter and the H1 go; the opening gets a title of its own
-    assert.equal(page(FIRST_PAGE), "# Introduction\n\nThe opening, before any section.\n");
+    // The frontmatter and the H1 go; the opening gets a title of its own, and About joins it
+    assert.equal(page(FIRST_PAGE), "# Introduction\n\nThe opening, before any section.\n\n## About\n\nWhere it comes from.\n");
     // Each page's heading is its title, the headings under it raised to match, code left alone
     assert.match(page("/short-one"), /^# Short one\n\nIts text\.\n\n## A part\n/);
     assert.match(page("/short-one"), /```\n## Not a heading\n```/);
-    assert.equal(page("/long-one"), "# Long one\n\nThe group's own text.\n");
+    assert.equal(page("/long-one"), "# Long one\n\nThe group's own text.\n\n- [First part](/long-one/first-part)\n- [Second part](/long-one/second-part)\n");
     assert.match(page("/long-one/first-part"), /^# First part\n[\s\S]*\n## Deeper\n/);
 });
 
 test("each heading's GitHub id leads to its page, and to its heading on the page", () => {
     const { anchors } = splitManual(sample);
     assert.equal(anchors.get("a-manual"), FIRST_PAGE);
+    assert.equal(anchors.get("about"), `${FIRST_PAGE}#about`);
     assert.equal(anchors.get("short-one"), "/short-one");
     assert.equal(anchors.get("a-part"), "/short-one#a-part");
     assert.equal(anchors.get("deeper"), "/long-one/first-part#deeper");

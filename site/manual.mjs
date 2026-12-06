@@ -3,7 +3,9 @@
 // - A page per `##` section, in the manual's order, its heading the page's title. A section over
 //   SPLIT_LINES lines becomes a group: its text before the first `###` is the group's page, and
 //   each `###` a page under it.
-// - The text before the first `##` is the first page, Introduction; the frontmatter and the H1 go.
+// - The text before the first `##` is the first page, Introduction, with an *About* section that
+//   follows it; the frontmatter and the H1 go.
+// - A group's page ends with a list of the pages under it.
 // - Obsidian's own syntax becomes what VitePress draws: `==x==` a <mark>, a `> [!info] Title`
 //   callout a custom block, an image in Config/Images/ a file the site serves.
 // - Heading ids follow GitHub's, so a link to the manual on GitHub (`Manual.md#calendar-sync`)
@@ -23,6 +25,8 @@ export const MANUAL_PATH = process.env.PLAINDAY_MANUAL
 
 export const SPLIT_LINES = 200;
 export const FIRST_PAGE = "/introduction";
+// A first section that belongs on the Introduction page rather than a page of its own
+const INTRO_SECTION = "About";
 
 // GitHub's heading ids (github-slugger): lower case, anything but letters, marks, digits, `_`,
 // spaces and hyphens dropped, then each space a hyphen. Emoji and punctuation go: `Schedule
@@ -208,8 +212,9 @@ export function splitManual(text) {
         return page;
     };
 
-    // The text before the first section, less the H1
+    // The text before the first section, less the H1, and the About section after it
     const introFrom = h1 && h1.line < (sections[0]?.line ?? all.length) ? h1.line + 1 : start;
+    if (sections[0]?.text === INTRO_SECTION) sections.shift();
     const intro = addPage("Introduction", introFrom, sections[0]?.line ?? all.length, 0, FIRST_PAGE, null);
     sidebar.push({ text: escapeHtml(intro.title), link: intro.path });
 
@@ -227,6 +232,8 @@ export function splitManual(text) {
             const page = addPage(sub.text, sub.line, end(sub, [1, 2, 3]), 2, `${group.path}/${pageSlug(sub.text)}`, sub);
             return { text: escapeHtml(page.title), link: page.path };
         });
+        // The group's page lists its pages, as the menu does
+        group.markdown += `\n${items.map((item) => `- [${item.text.replace(/[[\]]/g, "\\$&")}](${item.link})`).join("\n")}\n`;
         sidebar.push({ text: escapeHtml(group.title), link: group.path, collapsed: true, items });
     }
 
