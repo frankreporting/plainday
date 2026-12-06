@@ -1,7 +1,7 @@
 // Draws the manual's picture of a task line's links (OBS-382): the links that end a demo line as Live Preview
-// shows them on top, their markdown underneath, and between them a faint label for each part, with an arrow up
-// to where it shows and one down to where it's written. The task's text is left out, so the picture is about
-// the links. Run it again when the look changes:
+// shows them on top, their markdown underneath, both centered, and between them a faint label for each part,
+// with a line up to the bracket under where it shows and one down to the bracket over where it's written. The
+// task's text is left out, so the picture is about the links. Run it again when the look changes:
 //
 //   node "Config/Scripts/tests/demo/drawLinkOrder.mjs" [out.png]      (default Config/Images/link-order.png)
 //
@@ -74,9 +74,8 @@ const livePreview = [
     `</div></div></div></div></div></div></div>`,
 ].join("");
 
-// The markdown, as Source mode shows it: brackets and the bar faint, link text in the link color, after a faint
-// "…" for the task's text
-const source = `<span class="md-faint">…</span> ${PARTS.map((p) => (p.id
+// The markdown, as Source mode shows it: brackets and the bar faint, link text in the link color
+const source = `${PARTS.map((p) => (p.id
     ? `<span data-part="${p.key}"><span class="md-faint">^</span>${p.id}</span>`
     : `<span data-part="${p.key}"><span class="md-faint">[[</span><span class="md-link">${esc(p.target)}</span><span class="md-faint">|</span><span class="md-link">${esc(p.alias)}</span><span class="md-faint">]]</span></span>`)).join(" ")}`;
 
@@ -98,8 +97,6 @@ const page = (css) => `<!doctype html><html><head><meta charset="utf-8">
 <style>
   html, body { margin: 0; padding: 0; height: auto; overflow: visible; contain: none; position: static; background: transparent; }
   .figure { display: inline-block; position: relative; padding: 16px 24px 18px; background: #ffffff; border: 1px solid #dcdcdc; border-radius: 12px; --mark: #d2d2d2; }
-  .caption { font-family: var(--font-interface); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b4b4b4; margin-bottom: 2px; }
-  .caption.under { margin: 4px 0 0; }
   .markdown-source-view { font-family: var(--font-text); font-size: 16px; line-height: 1.5; color: var(--text-normal); }
   .markdown-source-view .cm-line { padding-inline-end: 0; }
   .lp { width: var(--w, 100%); }
@@ -114,11 +111,9 @@ const page = (css) => `<!doctype html><html><head><meta charset="utf-8">
 </style></head>
 <body class="theme-light plainday-task-markers mod-macos">
   <div class="figure">
-    <div class="caption">As it shows</div>
     <div class="lp">${livePreview}</div>
     <div class="labels">${labels}</div>
     <div class="src">${source}</div>
-    <div class="caption under">As it's written</div>
     <svg class="arrows"></svg>
   </div>
 </body></html>`;
@@ -142,11 +137,14 @@ try {
             const box = figure.getBoundingClientRect(), r = el.getBoundingClientRect();
             return { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top, x: (r.left + r.right) / 2 - box.left };
         };
-        // The Live Preview pane as wide as puts its links over the middle of the markdown's, the way a pane
-        // narrower than the markdown line shows them, so the arrows fan out evenly
-        const parts = [...document.querySelectorAll(".src [data-part]")].map(rect);
-        const middle = (parts[0].l + parts.at(-1).r) / 2;
-        figure.style.setProperty("--w", `${Math.round(middle - rect(document.querySelector(".lp")).l + runW / 2)}px`);
+        // The Live Preview pane as wide as puts its links over the middle of the markdown's, so both are centered
+        // in the picture: the run hangs from the pane's right edge, so the pane's width moves it
+        const middle = (sel) => { const ps = [...document.querySelectorAll(sel)].map(rect); return (ps[0].l + ps.at(-1).r) / 2; };
+        let w = middle(".src [data-part]") - rect(document.querySelector(".lp")).l + runW / 2;
+        for (let i = 0; i < 3; i++) {
+            figure.style.setProperty("--w", `${w}px`);
+            w += middle(".src [data-part]") - middle(".lp [data-part]");
+        }
         // Each label over its markdown, unless that crowds the one before it or runs past the right edge
         const labels = [...document.querySelectorAll(".label")];
         const xs = labels.map((label) => rect(document.querySelector(`.src [data-part="${label.dataset.label}"]`)).x);
@@ -161,14 +159,11 @@ try {
         const svg = document.querySelector("svg.arrows");
         const ns = "http://www.w3.org/2000/svg";
         const add = (tag, attrs) => { const el = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v)); svg.append(el); return el; };
-        // A bracket along an element (under it on the line, over it in the markdown), and an arrow from the
-        // label to the bracket's middle
+        // A bracket along an element (under it on the line, over it in the markdown), and a line from the label
+        // to the bracket's middle, which ends it
         const draw = (color, from, to, bracketY, l, r, dir) => {
             add("path", { d: `M${l} ${bracketY - 4 * dir} V${bracketY} H${r} V${bracketY - 4 * dir}`, fill: "none", stroke: color, "stroke-width": 1, "stroke-linejoin": "round" });
-            const a = Math.atan2(to.y - from.y, to.x - from.x), s = 5;
-            add("line", { x1: from.x, y1: from.y, x2: to.x - s * Math.cos(a), y2: to.y - s * Math.sin(a), stroke: color, "stroke-width": 1 });
-            const p = (d) => `${to.x - s * Math.cos(a + d)},${to.y - s * Math.sin(a + d)}`;
-            add("polygon", { points: `${to.x},${to.y} ${p(0.5)} ${p(-0.5)}`, fill: color });
+            add("line", { x1: from.x, y1: from.y, x2: to.x, y2: to.y, stroke: color, "stroke-width": 1 });
         };
         for (const label of labels) {
             const key = label.dataset.label, color = getComputedStyle(figure).getPropertyValue("--mark").trim();
