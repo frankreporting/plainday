@@ -1000,16 +1000,24 @@ export default class Undo {
     // first step of a new record, for a tick CheckOff follows. Never an edit tagged "set": that's one from outside
     // this editor (Sync, the vault, the same note in a second pane, whose copy of a step would be a step in another
     // editor's history, which this one's ⌘Z can't reach). Each its own history event. Obsidian runs this two or three
-    // times for one edit, so an edit that has a step already gets nothing more. Undo and redo, Undo's own writes,
-    // which carry their step, and an edit kept out of the history, get none.
+    // times for one edit, so an edit that has a step already gets nothing more. Undo's own writes, which carry their
+    // step, and an edit kept out of the history, get none. A ⌘Z or ⇧⌘Z that found its step by its changes alone
+    // (stepOf: Obsidian kept the note's history as JSON, which drops a step) gets that step back, so CodeMirror keeps
+    // it for the press the other way: a step with no changes would otherwise leave ⇧⌘Z nothing to redo (OBS-394).
     /** @param {Transaction} tr @returns {TransactionSpec | null} */
     extend(tr) {
         const k = this.kept(), step = k.step;
-        if (!step || !tr.docChanged) return null;
+        if (!step) return null;
+        const ev = tr.annotation(Transaction.userEvent);
+        if (Undo.undoing(ev)) {
+            if (tr.effects.some((e) => e.is(step))) return null;
+            const got = this.stepOf(tr), s = got?.rec.steps.get(got.i);
+            return got && s ? { effects: step.of({ id: got.rec.id, i: got.i, f: s.flip }) } : null;
+        }
+        if (!tr.docChanged) return null;
         // Made again with its step: kept an event of its own
         if (tr.effects.some((e) => e.is(step))) return tr.annotation(isolateHistory) === "full" ? null : { annotations: isolateHistory.of("full") };
-        const ev = tr.annotation(Transaction.userEvent);
-        if (Undo.undoing(ev) || ev === Undo.OWN || tr.annotation(Transaction.addToHistory) === false) return null;
+        if (ev === Undo.OWN || tr.annotation(Transaction.addToHistory) === false) return null;
         const file = tr.startState.field(editorInfoField, false)?.file;
         if (!file) return null;
         // A command's write to this note from outside its editor (frontMatter): kept out of its history
