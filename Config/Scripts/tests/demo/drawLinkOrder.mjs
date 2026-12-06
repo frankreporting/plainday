@@ -102,8 +102,8 @@ const page = (css) => `<!doctype html><html><head><meta charset="utf-8">
   .lp { width: var(--w, 100%); }
   /* The page's margins, which a note's pane has and a picture doesn't */
   .lp :is(.cm-scroller, .cm-sizer, .cm-contentContainer) { padding: 0 !important; margin: 0 !important; min-height: 0 !important; }
-  .labels { position: relative; height: 60px; }
-  .label { position: absolute; top: 20px; transform: translateX(-50%); white-space: nowrap; font-family: var(--font-interface); font-size: 12px; color: #b5b5b5; padding: 0 4px; }
+  .labels { position: relative; height: 76px; }
+  .label { position: absolute; top: 20px; transform: translateX(-50%); white-space: nowrap; font-family: var(--font-interface); font-size: 12px; line-height: 1; color: #b5b5b5; padding: 0 4px; }
   .src { white-space: nowrap; font-family: var(--font-text); font-size: 15px; line-height: 1.5; color: #222; }
   .md-faint { color: #a0a0a0; }
   .md-link { color: var(--text-accent); }
@@ -154,8 +154,12 @@ try {
         for (let i = labels.length - 1; i >= 0; i--) {
             xs[i] = Math.min(xs[i], i === labels.length - 1 ? right - ws[i] / 2 : xs[i + 1] - (ws[i + 1] + ws[i]) / 2 - 14);
         }
-        const row = rect(document.querySelector(".labels")).l;
-        labels.forEach((label, i) => { label.style.left = `${xs[i] - row}px`; });
+        const row = rect(document.querySelector(".labels"));
+        labels.forEach((label, i) => { label.style.left = `${xs[i] - row.l}px`; });
+        // Each label halfway between the brackets under the line and those over the markdown
+        const ups = [...document.querySelectorAll(".lp [data-part]")].map(rect), downs = [...document.querySelectorAll(".src [data-part]")].map(rect);
+        const mid = (Math.max(...ups.map((u) => u.b + 4)) + Math.min(...downs.map((d) => d.t - 2))) / 2;
+        for (const label of labels) label.style.top = `${mid - label.getBoundingClientRect().height / 2 - row.t}px`;
         const svg = document.querySelector("svg.arrows");
         const ns = "http://www.w3.org/2000/svg";
         const add = (tag, attrs) => { const el = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v)); svg.append(el); return el; };
@@ -170,8 +174,9 @@ try {
             const l = rect(label);
             const up = rect(document.querySelector(`.lp [data-part="${key}"]`));
             const down = rect(document.querySelector(`.src [data-part="${key}"]`));
-            draw(color, { x: l.x, y: l.t + 1 }, { x: up.x, y: up.b + 4 }, up.b + 4, up.l, up.r, 1);
-            draw(color, { x: l.x, y: l.b - 1 }, { x: down.x, y: down.t - 2 }, down.t - 2, down.l, down.r, -1);
+            // The same room above the label as below it
+            draw(color, { x: l.x, y: l.t - 6 }, { x: up.x, y: up.b + 4 }, up.b + 4, up.l, up.r, 1);
+            draw(color, { x: l.x, y: l.b + 6 }, { x: down.x, y: down.t - 2 }, down.t - 2, down.l, down.r, -1);
         }
     });
     fs.mkdirSync(path.dirname(out), { recursive: true });
