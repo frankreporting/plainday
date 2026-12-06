@@ -77,6 +77,7 @@ test("a page per section, a long section a group of pages listing them, the open
     assert.deepEqual(pages.map((p) => p.path), [FIRST_PAGE, "/short-one", "/long-one", "/long-one/first-part", "/long-one/second-part", "/settings"]);
     assert.deepEqual(sidebar.map((s) => s.text), ["Introduction", "Short one", "Long one", "Settings"]);
     assert.deepEqual(sidebar[2].items.map((s) => s.link), ["/long-one/first-part", "/long-one/second-part"]);
+    assert.equal(sidebar[2].collapsed, false, "a group starts open, its pages showing");
     const page = (p) => pages.find((x) => x.path === p).markdown;
     // The frontmatter and the H1 go; the opening gets a title of its own, and About joins it
     assert.equal(page(FIRST_PAGE), "# Introduction\n\nThe opening, before any section.\n\n## About\n\nWhere it comes from.\n");
