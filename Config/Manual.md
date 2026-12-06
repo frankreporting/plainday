@@ -431,7 +431,7 @@ Kestrel Outfitters 2026   - [x] Draft homepage wireframes [[2026-09-15#^w2h5nf|9
 	- In Live Preview, *TrailingLinks* hides the ID until the cursor reaches the end of the line; a second End or the arrow keys show it.
 - **Order:** the text, the ⭕ or 🗃️, the 🚩 due date, the forward date, the ⋯ to the task's own note, the ↗ to the note it was sent from, then the task's ID, which ends the line: the order they show in. On an event line it's the title, ℹ️, 🆓, any ⭕, then the log's ⋯, as the calendar sync writes it. Links in another order are still read.
 
-![The links that end a task line in the demo, as Live Preview shows them above their markdown, with the project, due date, forward date, task note and task ID labeled in both, in the same order](Images/link-order.png)
+![The links that end a task line in the demo, as Live Preview shows them above their markdown, with the project, due date, forward date, task note and task ID labeled in both, in the same order; the ID is hidden on screen](Images/link-order.png)
 
 **How they look.** In Live Preview, the *TrailingLinks* startup script draws these links small, at the right of the line's last row, the way Things shows a deadline. Only the display changes; the line stays as it's written.
 

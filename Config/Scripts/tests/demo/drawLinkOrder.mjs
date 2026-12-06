@@ -58,10 +58,10 @@ async function playwright() {
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
-// The links in Live Preview, marked up as TrailingLinks draws them at a line's end: the run of links, a shown ID
-// last, as with the cursor at the line's end
+// The links in Live Preview, marked up as TrailingLinks draws them at a line's end: the run of links, then the ID,
+// which is hidden until the cursor reaches the line's end, so its place is left empty for its label to point at
 const shown = PARTS.map((p) => {
-    if (p.id) return `<span class="pm-trail pm-trail-id" data-part="${p.key}">${p.id}</span>`;
+    if (p.id) return `<span class="pm-trail pm-trail-id" data-part="${p.key}" style="visibility: hidden">${p.id}</span>`;
     const text = p.name
         ? `<span class="cm-underline pm-project-name" data-pm-name="${esc(p.name)}">${esc(p.alias)}</span>`
         : `<span class="cm-underline">${esc(p.alias)}</span>`;
