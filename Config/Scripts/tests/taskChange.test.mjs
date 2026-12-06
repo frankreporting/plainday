@@ -1084,17 +1084,17 @@ scenario("a fresh note is found again by any name a fresh note gets, but a note 
 
 scenario("AddTaskNote says when it puts another line of the task in the line's project, a new note or not", async ({ lag }) => {
     for (const extra of [{}, { "Projects/New/Draft.md": taskNote() }]) {
-        const v = standIn({ notes: { ...base, ...extra, [day("2026-09-14")]: "- [>] Draft [[2026-09-15#^abc123|9/15]] [[Old|⭕]] ^abc123\n", [day("2026-09-15")]: "- [ ] Draft [[New|⭕]] ^abc123\n" }, open: day("2026-09-15"), at: 0, lag });
+        const v = standIn({ notes: { ...base, ...extra, [day("2026-09-14")]: "- [>] Draft [[Old|⭕]] [[2026-09-15#^abc123|9/15]] ^abc123\n", [day("2026-09-15")]: "- [ ] Draft [[New|⭕]] ^abc123\n" }, open: day("2026-09-15"), at: 0, lag });
         await v.addTaskNote();
-        assert.equal(lineOf(v, day("2026-09-14"), "Draft"), "- [>] Draft [[2026-09-15#^abc123|9/15]] [[New|⭕]] [[Draft|⋯]] ^abc123");
+        assert.equal(lineOf(v, day("2026-09-14"), "Draft"), "- [>] Draft [[New|⭕]] [[2026-09-15#^abc123|9/15]] [[Draft|⋯]] ^abc123");
         assert.ok(v.notices.includes("A line now links ⭕ New"), v.notices.join(" | "));
     }
 });
 
 scenario("the notice for several lines lists their days in order", async ({ lag }) => {
     const v = standIn({ notes: { ...base, "Projects/Other/Other.md": PROJECT, "Inbox/Wrap up.md": "---\ntags: [task]\n---\n",
-        [day("2026-09-10")]: "- [>] Wrap up [[2026-09-11#^abc123|9/11]] [[Old|⭕]] ^abc123\n",
-        [day("2026-09-11")]: "- [>] Wrap up [[2026-09-12#^abc123|9/12]] [[Other|⭕]] ^abc123\n",
+        [day("2026-09-10")]: "- [>] Wrap up [[Old|⭕]] [[2026-09-11#^abc123|9/11]] ^abc123\n",
+        [day("2026-09-11")]: "- [>] Wrap up [[Other|⭕]] [[2026-09-12#^abc123|9/12]] ^abc123\n",
         [day("2026-09-12")]: "- [ ] Wrap up [[Wrap up|⋯]] ^abc123\n" }, open: day("2026-09-12"), at: 0, lag });
     await v.addTaskNote();
     assert.match(v.notices.at(-2) ?? "", /^2 lines \(9\/10, 9\/11\) link a project, but their notes wait in the Inbox/, v.notices.join(" | "));
@@ -1132,12 +1132,12 @@ scenario("AddTaskNote on a meeting line takes the live log over one of the same 
 });
 
 scenario("a task whose other line links its note in Archive gets a fresh note on a line in a live project, and the notices say what the report now lists", async ({ lag }) => {
-    const notes = { ...base, "Archive/Gone/Gone.md": PROJECT, "Archive/Gone/Write copy.md": taskNote(), [day("2026-09-11")]: "- [>] Write copy [[2026-09-15#^abc123|9/15]] [[Gone|⭕]] [[Write copy|⋯]] ^abc123\n\t- 9:00am - 10:00am\n", [day("2026-09-15")]: "- [ ] Write copy [[New|⭕]] ^abc123\n" };
+    const notes = { ...base, "Archive/Gone/Gone.md": PROJECT, "Archive/Gone/Write copy.md": taskNote(), [day("2026-09-11")]: "- [>] Write copy [[Gone|⭕]] [[2026-09-15#^abc123|9/15]] [[Write copy|⋯]] ^abc123\n\t- 9:00am - 10:00am\n", [day("2026-09-15")]: "- [ ] Write copy [[New|⭕]] ^abc123\n" };
     const v = standIn({ notes, open: day("2026-09-15"), at: 0, lag });
     await v.addTaskNote();
     assert.equal(lineOf(v, day("2026-09-15"), "Write copy"), "- [ ] Write copy [[New|⭕]] [[Write copy (New)|⋯]] ^abc123");
     // The whole task takes New; the archived day keeps its note, so its time stops counting, said afterwards
-    assert.equal(lineOf(v, day("2026-09-11"), "Write copy"), "- [>] Write copy [[2026-09-15#^abc123|9/15]] [[New|⭕]] [[Write copy|⋯]] ^abc123");
+    assert.equal(lineOf(v, day("2026-09-11"), "Write copy"), "- [>] Write copy [[New|⭕]] [[2026-09-15#^abc123|9/15]] [[Write copy|⋯]] ^abc123");
     assert.deepEqual(v.notices, [
         "A line now links ⭕ New",
         "9/11's line now disagrees with its note Write copy, which is filed in Gone, so its time counts nowhere until you fix it. The report lists it under Problems",
@@ -1147,7 +1147,7 @@ scenario("a task whose other line links its note in Archive gets a fresh note on
 });
 
 scenario("a selection naming the note the task's other line links says nothing about two notes", async ({ lag }) => {
-    const notes = { ...base, "Projects/Old/Spec.md": taskNote(), [day("2026-09-14")]: "- [>] Draft the spec [[2026-09-15#^abc123|9/15]] [[Old|⭕]] [[Spec|⋯]] ^abc123\n", [day("2026-09-15")]: "- [ ] Draft the spec [[Old|⭕]] ^abc123\n" };
+    const notes = { ...base, "Projects/Old/Spec.md": taskNote(), [day("2026-09-14")]: "- [>] Draft the spec [[Old|⭕]] [[2026-09-15#^abc123|9/15]] [[Spec|⋯]] ^abc123\n", [day("2026-09-15")]: "- [ ] Draft the spec [[Old|⭕]] ^abc123\n" };
     const v = standIn({ notes, open: day("2026-09-15"), at: 0, lag });
     const at = notes[day("2026-09-15")].indexOf("spec");
     v.select(at, at + 4);
@@ -1159,13 +1159,13 @@ scenario("a selection naming the note the task's other line links says nothing a
 
 scenario("the warning names only lines the change wrote: a line that already disagreed, left as it was, isn't named", async ({ lag }) => {
     // With no project to settle on: 9/11 already disagrees with its note, and AddTaskNote on 9/15 leaves it alone
-    let v = standIn({ notes: { ...base, "Projects/New/Spec.md": taskNote(), [day("2026-09-11")]: "- [>] Draft [[2026-09-15#^abc123|9/15]] [[Old|⭕]] [[Spec|⋯]] ^abc123\n\t- 9:00am - 10:00am\n", [day("2026-09-15")]: "- [ ] Draft ^abc123\n" }, open: day("2026-09-15"), at: 0, lag });
+    let v = standIn({ notes: { ...base, "Projects/New/Spec.md": taskNote(), [day("2026-09-11")]: "- [>] Draft [[Old|⭕]] [[2026-09-15#^abc123|9/15]] [[Spec|⋯]] ^abc123\n\t- 9:00am - 10:00am\n", [day("2026-09-15")]: "- [ ] Draft ^abc123\n" }, open: day("2026-09-15"), at: 0, lag });
     v.select(6, 11);
     await v.addTaskNote();
-    assert.equal(lineOf(v, day("2026-09-11"), "Draft"), "- [>] Draft [[2026-09-15#^abc123|9/15]] [[Old|⭕]] [[Spec|⋯]] ^abc123");
+    assert.equal(lineOf(v, day("2026-09-11"), "Draft"), "- [>] Draft [[Old|⭕]] [[2026-09-15#^abc123|9/15]] [[Spec|⋯]] ^abc123");
     assert.ok(!v.notices.some((n) => /9\/11/.test(n)), v.notices.join(" | "));
     // With one: 9/13 already names New, so AddProjectLink New from 9/14 doesn't write it
-    v = standIn({ notes: { ...base, "Archive/Gone/Gone.md": PROJECT, "Archive/Gone/Old copy.md": taskNote(), [day("2026-09-13")]: "- [>] Copy [[2026-09-14#^abc123|9/14]] [[New|⭕]] [[Old copy|⋯]] ^abc123\n", [day("2026-09-14")]: "- [ ] Copy [[Old|⭕]] ^abc123\n\t- 9:00am - 10:00am\n" }, open: day("2026-09-14"), at: 0, lag });
+    v = standIn({ notes: { ...base, "Archive/Gone/Gone.md": PROJECT, "Archive/Gone/Old copy.md": taskNote(), [day("2026-09-13")]: "- [>] Copy [[New|⭕]] [[2026-09-14#^abc123|9/14]] [[Old copy|⋯]] ^abc123\n", [day("2026-09-14")]: "- [ ] Copy [[Old|⭕]] ^abc123\n\t- 9:00am - 10:00am\n" }, open: day("2026-09-14"), at: 0, lag });
     await v.addProjectLink(NEW);
     assert.equal(lineOf(v, day("2026-09-14"), "Copy"), "- [ ] Copy [[New|⭕]] ^abc123");
     assert.ok(!v.notices.some((n) => /9\/13|disagree/.test(n)), v.notices.join(" | "));

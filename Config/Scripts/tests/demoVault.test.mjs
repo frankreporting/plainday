@@ -212,10 +212,10 @@ test("demo vault: every convention the manual describes shows up at least once",
     // A sub-task has no time of its own (OBS-181 rule 5): every entry sits right under its task or event
     assert.ok(!entries.some((e) => e.context.length > 1 && /^\[.\]/.test(e.context[1].body)), "no time under a sub-task");
     // One task note threads entries on two days through its ⋯ link, which ends the line's links, after the ⭕ for the note's
-    // project (OBS-90), its task's ID last (OBS-188)
+    // project (OBS-90) and any 🚩 or forward date between them (OBS-382), its task's ID last (OBS-188)
     const threaded = new Map();
     for (const e of entries) {
-        const chain = e.context[0].body.match(/\|⭕\]\] \[\[([^\]|]+)\|⋯\]\](?: \^[A-Za-z0-9-]+)?$/);
+        const chain = e.context[0].body.match(/\|⭕\]\](?: \[\[[^\]|]+\|[^\]]+\]\])* \[\[([^\]|]+)\|⋯\]\](?: \^[A-Za-z0-9-]+)?$/);
         if (chain) threaded.set(chain[1], new Set([...(threaded.get(chain[1]) ?? []), e.date]));
     }
     assert.ok([...threaded.values()].some((d) => d.size >= 2), "task with entries across two days through its task note");
@@ -227,7 +227,7 @@ test("demo vault: every convention the manual describes shows up at least once",
     assert.ok(demoNotes.some((p) => !p.startsWith(DAYS) && /^- \[>\] .* \[\[\d{4}-\d{2}-\d{2}#\^[a-z0-9]{6}\|[^\]]+\]\] \^[a-z0-9]{6}$/m.test(vault.notes.get(p).text)));
 });
 
-test("demo vault: every line that links a note also links its project or area, before the note link (OBS-90)", () => {
+test("demo vault: every line that links a note also links its project or area, first among its links, the note link last (OBS-90, OBS-382)", () => {
     // With the reader of periodic note names, for a day line's forward date (OBS-354)
     const tasks = new (vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", vm.createContext({ plainday: { PeriodicNotes: periodicNames() } })))();
     const { changes, skipped, moved } = convert(vault, tr, tr, tasks);
@@ -235,7 +235,22 @@ test("demo vault: every line that links a note also links its project or area, b
     assert.deepEqual([skipped, moved].map((l) => l.length), [0, 0]);
     const noted = dailyNotes(vault).flatMap((n) => n.text.split("\n")).filter((l) => /^\s*- \[.\] .*\|(?:⋯|↗)\]\](?: \^(?:e-)?[a-z0-9]{6})?$/.test(l));
     assert.ok(noted.length >= 10, "the demo has lines to show it");
-    for (const l of noted) assert.match(l, /\|(?:⭕|🗃️)\]\] \[\[[^\]]+\|(?:⋯|↗)\]\](?: \^(?:e-)?[a-z0-9]{6})?$/, l);
+    // The ⭕ or 🗃️, then any 🚩 and forward date, then the ⋯ and ↗: the order Plainday shows them in
+    for (const l of noted) assert.match(l, /\|(?:⭕|🗃️)\]\](?: \[\[[^\]]+\|🚩 [^\]]+\]\])?(?: \[\[[^\]|]+#\^[a-z0-9]{6}\|[^\]]+\]\])? \[\[[^\]]+\|(?:⋯|↗)\]\](?: \[\[[^\]]+\|↗\]\])?(?: \^(?:e-)?[a-z0-9]{6})?$/u, l);
+});
+
+test("demo vault: every task line writes the links that end it in the order Plainday shows them: ⭕ or 🗃️, 🚩, forward date, ⋯, ↗ (OBS-382)", () => {
+    const TaskIds = vm.runInContext(classScript("taskIds.js") + "\n;TaskIds", vm.createContext({ plainday: { PeriodicNotes: periodicNames() } }));
+    const rank = (i) => (/\|\s*(?:⭕|🗃)/u.test(i) ? 1 : /\|\s*🚩/u.test(i) ? 2 : TaskIds.FORWARD.test(i) ? 3 : /\|\s*⋯/u.test(i) ? 4 : /\|\s*↗/u.test(i) ? 5 : 0);
+    const lines = [...vault.notes.values()].flatMap((n) => n.text.split("\n")).filter((l) => TaskIds.CHECKBOX.test(l));
+    let shown = 0;
+    for (const l of lines) {
+        // Copied out of the class's realm, so deepEqual compares the numbers alone
+        const ranks = [...TaskIds.splitRun(l).items].map(rank).filter(Boolean);
+        if (ranks.length > 1) shown++;
+        assert.deepEqual(ranks, [...ranks].sort((a, b) => a - b), l);
+    }
+    assert.ok(shown >= 10, "the demo has lines to show it");
 });
 
 test("the conversion's check: an entry counted on one side only, or with other minutes or 🆓, is caught (OBS-90 review)", () => {

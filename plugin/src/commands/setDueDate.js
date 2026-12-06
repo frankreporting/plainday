@@ -18,13 +18,15 @@ import { app, plainday } from "../host.js";
  * @typedef {{ missed?: ChangeLine[], failed?: TFile[], kept?: TFile[], unread?: TFile[], odd?: TFile[] }} Untold
  */
 export default class DueDate {
-    // Note links end a line (⋯ task note or log, ↗ the note it was sent from, ⭕ project, 🗃️ area), so End reaches the note; the
-    // due date goes in front of them (OBS-36), and in front of a sent line's forward date (OBS-107): a
-    // link to a periodic note's line with a date for its label, `[[2026-10-08#^k3x9m2|10/8]]` (its name in
+    // Note links end a line (⭕ project, 🗃️ area, ⋯ task note or log, ↗ the note it was sent from), so End reaches the note; the
+    // due date goes after the ⭕ or 🗃️ and in front of the rest (OBS-36, OBS-382), in front of a sent line's forward date too
+    // (OBS-107): a link to a periodic note's line with a date for its label, `[[2026-10-08#^k3x9m2|10/8]]` (its name in
     // group 1, read with the reader of periodic note names, OBS-297), or one written with a ➡️ before its
     // date. A task's ID stays last (OBS-181). A phone may add or drop the U+FE0F on an emoji.
     static NOTE_LINK = /\[\[[^\]]*\|\s*(?:⋯|↗|⭕|🗃|➡)\uFE0F?[^\]]*\]\]|\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]/gu;
     static BLOCK_ID = /\s\^[A-Za-z0-9-]+\s*$/;
+    // A project or area link, which comes first among the links that end a line, ahead of the 🚩 (OBS-382)
+    static HOME_LINK = /\|\s*(?:⭕|🗃)/u;
     // A due date, with any whitespace before it: a link with a 🚩 and a month and day for its label, as Due
     // date writes one, told by its label alone (OBS-297), so a 🚩 written with the day's old name, before the
     // daily notes' format changed, is still the one Due date replaces. A link to a day with no 🚩 isn't one,
@@ -32,9 +34,10 @@ export default class DueDate {
     static DUE_LINK = /(\s*)\[\[[^[\]|]+\|\s*🚩\uFE0F?\s*\d{1,2}[./-]\d{1,2}\.?[^\]]*\]\]/gu;
 
     // Where the due link goes on `lineText`, and the text to insert there: over the 🚩 the line has, the
-    // first one if there are more, which go (OBS-65); else right before the line's trailing note links
-    // and forward date (with one space either side), else at the end, ahead of an ID. `read` reads a
-    // forward date's name (Plainday's reader when it's not given).
+    // first one if there are more, which go (OBS-65); else right after the ⭕ or 🗃️ in the links that end
+    // the line, or with none, right before those links (with one space either side), else at the end,
+    // ahead of an ID (OBS-382: the order Plainday shows them in). `read` reads a forward date's name
+    // (Plainday's reader when it's not given).
     /**
      * @param {string} lineText
      * @param {string} dueLink
@@ -50,17 +53,20 @@ export default class DueDate {
         }
         const id = lineText.match(DueDate.BLOCK_ID);
         const trimmed = lineText.slice(0, id ? id.index : lineText.length).trimEnd();
-        let at = trimmed.length;
+        let at = trimmed.length, home = false;
         for (;;) {
             const head = trimmed.slice(0, at).trimEnd();
             const last = [...head.matchAll(DueDate.NOTE_LINK)].pop();
             if (!last || last.index + last[0].length !== head.length) break;
             // A date-labelled block link ends the run only when it links a periodic note's line
             if (last[1] !== undefined && !(read ??= DueDate.reader())(last[1])) break;
+            // The 🚩 goes after the ⭕ or 🗃️
+            if (DueDate.HOME_LINK.test(last[0])) { home = true; break; }
             at = last.index;
         }
         if (at === trimmed.length) {
             if (id) return { from: trimmed.length, to: id.index, text: ` ${dueLink}` };
+            if (home) return { from: trimmed.length, to: lineText.length, text: ` ${dueLink}` };
             return { from: lineText.length, to: lineText.length, text: `${lineText.endsWith(" ") || !lineText.length ? "" : " "}${dueLink} ` };
         }
         const before = trimmed.slice(0, at).trimEnd();

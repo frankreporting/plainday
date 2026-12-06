@@ -17,11 +17,12 @@ const due = new DueDate();
 const D = "[[2026-09-30|🚩 9/30]]";
 const apply = (line) => { const { from, to, text } = due.placement(line, D); return line.slice(0, from) + text + line.slice(to); };
 
-test("placement: the due date goes before a trailing note link, so End still reaches the note (OBS-36)", () => {
+test("placement: the due date goes before a trailing note link, so End still reaches the note (OBS-36), and after the ⭕ or 🗃️ (OBS-382)", () => {
     assert.equal(apply("- [ ] Renew the car [[Renew the car|⋯]]"), "- [ ] Renew the car [[2026-09-30|🚩 9/30]] [[Renew the car|⋯]]");
-    assert.equal(apply("- [ ] Order toner [[Hawk Ledger|⭕]]"), "- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Hawk Ledger|⭕]]");
-    assert.equal(apply("- [ ] Mow [[Household|🗃️]]"), "- [ ] Mow [[2026-09-30|🚩 9/30]] [[Household|🗃️]]");
-    assert.equal(apply("- [ ] A [[P|⭕]] [[A|⋯]]"), "- [ ] A [[2026-09-30|🚩 9/30]] [[P|⭕]] [[A|⋯]]", "before every trailing note link");
+    assert.equal(apply("- [ ] Order toner [[Hawk Ledger|⭕]]"), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]]", "after the ⭕, with no trailing space");
+    assert.equal(apply("- [ ] Order toner [[Hawk Ledger|⭕]]  "), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]]", "trailing spaces after the ⭕ go");
+    assert.equal(apply("- [ ] Mow [[Household|🗃️]]"), "- [ ] Mow [[Household|🗃️]] [[2026-09-30|🚩 9/30]]");
+    assert.equal(apply("- [ ] A [[P|⭕]] [[A|⋯]]"), "- [ ] A [[P|⭕]] [[2026-09-30|🚩 9/30]] [[A|⋯]]", "between the ⭕ and the note link");
     assert.equal(apply("- [ ] A [[A|⋯]] "), "- [ ] A [[2026-09-30|🚩 9/30]] [[A|⋯]] ", "with U+FE0F, trailing space kept");
 });
 
@@ -36,14 +37,14 @@ test("placement: with no note link at the end, the due date ends the line with a
 test("placement: a ⋯ note link (OBS-87), with or without U+FE0F, and an event's log at the end (OBS-57) are note links too", () => {
     assert.equal(apply("- [ ] Renew the car [[Renew the car|⋯]]"), "- [ ] Renew the car [[2026-09-30|🚩 9/30]] [[Renew the car|⋯]]");
     assert.equal(apply("- [ ] Renew the car [[Renew the car|⋯]]"), "- [ ] Renew the car [[2026-09-30|🚩 9/30]] [[Renew the car|⋯]]");
-    assert.equal(apply("- [<] 9:00am\tStandup [[2026-09-14 Standup|⋯]] [[P|⭕]]"), "- [<] 9:00am\tStandup [[2026-09-30|🚩 9/30]] [[2026-09-14 Standup|⋯]] [[P|⭕]]");
+    assert.equal(apply("- [<] 9:00am\tStandup [[P|⭕]] [[2026-09-14 Standup|⋯]]"), "- [<] 9:00am\tStandup [[P|⭕]] [[2026-09-30|🚩 9/30]] [[2026-09-14 Standup|⋯]]");
 });
 
 test("placement: the 🚩 goes ahead of a forward date, and an ID stays last (OBS-107, OBS-185)", () => {
     const F = "[[2026-10-08#^k3x9m2|10/8]]";
     assert.equal(apply(`- [>] Book it ${F} ^k3x9m2`), `- [>] Book it [[2026-09-30|🚩 9/30]] ${F} ^k3x9m2`);
-    assert.equal(apply(`- [>] Book it ${F} [[K|⭕]] [[Book it|⋯]] ^k3x9m2`), `- [>] Book it [[2026-09-30|🚩 9/30]] ${F} [[K|⭕]] [[Book it|⋯]] ^k3x9m2`);
-    assert.equal(apply("- [ ] Book it [[K|⭕]] ^k3x9m2"), "- [ ] Book it [[2026-09-30|🚩 9/30]] [[K|⭕]] ^k3x9m2");
+    assert.equal(apply(`- [>] Book it [[K|⭕]] ${F} [[Book it|⋯]] ^k3x9m2`), `- [>] Book it [[K|⭕]] [[2026-09-30|🚩 9/30]] ${F} [[Book it|⋯]] ^k3x9m2`);
+    assert.equal(apply("- [ ] Book it [[K|⭕]] ^k3x9m2"), "- [ ] Book it [[K|⭕]] [[2026-09-30|🚩 9/30]] ^k3x9m2");
     assert.equal(apply("- [ ] Book it ^k3x9m2"), "- [ ] Book it [[2026-09-30|🚩 9/30]] ^k3x9m2", "no links: before the ID, not after it");
     assert.equal(apply("- [>] Book it [[2026w41#^k3x9m2|Wk of 10/4]] ^k3x9m2"), "- [>] Book it [[2026-09-30|🚩 9/30]] [[2026w41#^k3x9m2|Wk of 10/4]] ^k3x9m2", "to a week");
     assert.equal(apply("- [>] Book it [[2026-10-08#^k3x9m2|➡️ 10/8]] ^k3x9m2"), "- [>] Book it [[2026-09-30|🚩 9/30]] [[2026-10-08#^k3x9m2|➡️ 10/8]] ^k3x9m2", "one written with a ➡️");
@@ -56,7 +57,8 @@ test("placement: a 🚩 already on the line is replaced where it sits, not joine
     assert.equal(apply("- [ ] Pay the invoice [[2026-09-18|🚩 9/18]] "), "- [ ] Pay the invoice [[2026-09-30|🚩 9/30]] ", "at the end, the trailing space kept");
     assert.equal(apply("- [ ] Pay the invoice [[2026-09-18|🚩 9/18]]"), "- [ ] Pay the invoice [[2026-09-30|🚩 9/30]]", "at the end, no space added");
     assert.equal(apply("- [ ] Book [[2026-09-18|🚩 9/18]] the room [[K|⭕]]"), "- [ ] Book [[2026-09-30|🚩 9/30]] the room [[K|⭕]]", "mid-line stays mid-line");
-    assert.equal(apply(`- [>] Book it [[2026-09-18|🚩 9/18]] ${F} [[K|⭕]] [[Book it|⋯]] ^k3x9m2`), `- [>] Book it [[2026-09-30|🚩 9/30]] ${F} [[K|⭕]] [[Book it|⋯]] ^k3x9m2`, "ahead of a forward date, with the ID last");
+    assert.equal(apply(`- [>] Book it [[K|⭕]] [[2026-09-18|🚩 9/18]] ${F} [[Book it|⋯]] ^k3x9m2`), `- [>] Book it [[K|⭕]] [[2026-09-30|🚩 9/30]] ${F} [[Book it|⋯]] ^k3x9m2`, "ahead of a forward date, with the ID last");
+    assert.equal(apply(`- [>] Book it [[2026-09-18|🚩 9/18]] ${F} [[K|⭕]] [[Book it|⋯]] ^k3x9m2`), `- [>] Book it [[2026-09-30|🚩 9/30]] ${F} [[K|⭕]] [[Book it|⋯]] ^k3x9m2`, "on a line in the old order, where it was");
     assert.equal(apply("- [ ] Book it [[Planner/days/2026-09-18|🚩 9/18]] [[K|⭕]]"), "- [ ] Book it [[2026-09-30|🚩 9/30]] [[K|⭕]]", "a link with its folder");
     assert.equal(apply("- [ ] Book it [[2026-09-18|🚩\uFE0F 9/18]] [[K|⭕]]"), "- [ ] Book it [[2026-09-30|🚩 9/30]] [[K|⭕]]", "with the U+FE0F a phone may add");
 });
@@ -64,6 +66,13 @@ test("placement: a 🚩 already on the line is replaced where it sits, not joine
 test("placement: a line with several 🚩 ends with one, where the first was (OBS-65)", () => {
     assert.equal(apply("- [ ] Draft it [[2026-09-18|🚩 9/18]] [[2026-09-25|🚩 9/25]] [[Draft it|⋯]]"), "- [ ] Draft it [[2026-09-30|🚩 9/30]] [[Draft it|⋯]]");
     assert.equal(apply("- [ ] Draft [[2026-09-18|🚩 9/18]] the outline [[2026-09-25|🚩 9/25]] [[Draft it|⋯]]"), "- [ ] Draft [[2026-09-30|🚩 9/30]] the outline [[Draft it|⋯]]", "the words between them stay");
+});
+
+test("placement: on a line with a ⭕, a forward date and a ⋯, the 🚩 goes after the ⭕ and ahead of the rest, the order Plainday shows them in (OBS-382)", () => {
+    const F = "[[2026-10-08#^k3x9m2|10/8]]";
+    assert.equal(apply(`- [>] Book it [[K|⭕]] ${F} [[Book it|⋯]] [[Plan#^k3x9m2|↗]] ^k3x9m2`), `- [>] Book it [[K|⭕]] [[2026-09-30|🚩 9/30]] ${F} [[Book it|⋯]] [[Plan#^k3x9m2|↗]] ^k3x9m2`);
+    assert.equal(apply(`- [>] Book it [[Home|🗃️]] ${F} [[Book it|⋯]] ^k3x9m2`), `- [>] Book it [[Home|🗃️]] [[2026-09-30|🚩 9/30]] ${F} [[Book it|⋯]] ^k3x9m2`, "an area too");
+    assert.equal(apply(`- [>] Book it ${F} [[K|⭕]] [[Book it|⋯]] ^k3x9m2`), `- [>] Book it ${F} [[K|⭕]] [[2026-09-30|🚩 9/30]] [[Book it|⋯]] ^k3x9m2`, "a line in the old order: after the ⭕, the other links left where they are");
 });
 
 test("placement: a link that isn't a due date stays on the line (OBS-65)", () => {
@@ -80,8 +89,10 @@ test("cursorAfter: the cursor stays on the words it was on, wherever the 🚩 go
     assert.equal(after(flagged, title + 5), title + 1, "inside the old 🚩: the start of the new one");
     assert.equal(after(flagged, flagged.length), flagged.length + 1, "past it, carried along by the longer date");
     assert.equal(after("- [ ] Book it", title), title, "a 🚩 added at the end goes after the cursor");
-    assert.equal(after(linked, title), title, "so does one added before the links");
-    assert.equal(after(linked, linked.length), `- [ ] Book it ${L} [[K|⭕]]`.length, "past the links, carried along");
+    assert.equal(after(linked, title), title, "so does one added among the links");
+    assert.equal(after(linked, linked.length), linked.length, "at the end of the line, after the ⭕: the 🚩 goes after the cursor");
+    const noted = "- [ ] Book it [[K|⭕]] [[Book it|⋯]]";
+    assert.equal(after(noted, noted.length), `${noted} ${L}`.length, "past a note link, carried along");
 });
 
 // ---------------------------------------------------------------- every line of the task (OBS-229)
@@ -99,8 +110,8 @@ const NOTES = {
     [NOTE]: `---\n${NOTE_FM}---\nText.\n\n- [x] First pass\n- [>] Send it [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n`,
     [LOG]: "---\ntags: [log]\n---\n",
     [day("2026-09-11")]: "- [x] Copy: first draft [[Old|⭕]] [[Write copy|⋯]]\n\t- 3:00pm - 4:20pm\n\t- [ ] Find the brief [[2026-09-30|🚩 9/30]]\n",
-    [day("2026-09-14")]: "- [>] Copy: revisions [[2026-09-18|🚩 9/18]] [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf\n- [x] Reply about dates [[Old|⭕]]\n",
-    [day("2026-09-15")]: "- [ ] Copy: revisions [[2026-09-18|🚩 9/18]] [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf\n",
+    [day("2026-09-14")]: "- [>] Copy: revisions [[Old|⭕]] [[2026-09-18|🚩 9/18]] [[Write copy|⋯]] ^w2h5nf\n- [x] Reply about dates [[Old|⭕]]\n",
+    [day("2026-09-15")]: "- [ ] Copy: revisions [[Old|⭕]] [[2026-09-18|🚩 9/18]] [[Write copy|⋯]] ^w2h5nf\n",
     [day("2026-09-17")]: "- [ ] Send it [[Old|⭕]] [[Write copy#^p7d2qe|↗]] ^p7d2qe\n",
 };
 const scenario = (name, fn) => {
@@ -124,9 +135,9 @@ scenario("DueDate on a task's day: every line by its ID and by its ⋯ gets the 
     const v = standIn({ notes: NOTES, lag });
     await run(v, day("2026-09-15"), "Copy: revisions", "2026-09-25", "- [ ] Copy".length);
     const want = "[[2026-09-25|🚩 9/25]]";
-    assert.equal(lineWith(v, day("2026-09-15"), "Copy: revisions"), `- [ ] Copy: revisions ${want} [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf`);
-    assert.equal(lineWith(v, day("2026-09-14"), "Copy: revisions"), `- [>] Copy: revisions ${want} [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf`, "by its ID, the old 🚩 replaced");
-    assert.equal(lineWith(v, day("2026-09-11"), "first draft"), `- [x] Copy: first draft ${want} [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf`, "by its ⋯, a done line too, which takes the task's ID (OBS-188)");
+    assert.equal(lineWith(v, day("2026-09-15"), "Copy: revisions"), `- [ ] Copy: revisions [[Old|⭕]] ${want} [[Write copy|⋯]] ^w2h5nf`);
+    assert.equal(lineWith(v, day("2026-09-14"), "Copy: revisions"), `- [>] Copy: revisions [[Old|⭕]] ${want} [[Write copy|⋯]] ^w2h5nf`, "by its ID, the old 🚩 replaced");
+    assert.equal(lineWith(v, day("2026-09-11"), "first draft"), `- [x] Copy: first draft [[Old|⭕]] ${want} [[Write copy|⋯]] ^w2h5nf`, "by its ⋯, a done line too, which takes the task's ID (OBS-188)");
     assert.equal(lineWith(v, OLD, "Write copy"), `- [ ] Write copy ${want} [[Write copy|⋯]] ^w2h5nf`, "its line in the project note");
     assert.equal(dueOf(v, NOTE), "2026-09-25");
     assert.equal(v.notes()[NOTE], NOTES[NOTE].replace("due: 2026-09-18", "due: 2026-09-25"), "the note's other properties and text stay");
@@ -161,8 +172,8 @@ scenario("DueDate with Obsidian's New link format set to a path: the 🚩 links 
     v.app.linkFormat = "absolute";
     await run(v, day("2026-09-15"), "Copy: revisions", "2026-09-14");
     const want = `[[${PLANNER}/days/2026-09-14|🚩 9/14]]`;
-    assert.equal(lineWith(v, day("2026-09-15"), "Copy: revisions"), `- [ ] Copy: revisions ${want} [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf`);
-    assert.equal(lineWith(v, day("2026-09-14"), "Copy: revisions"), `- [>] Copy: revisions ${want} [[Old|⭕]] [[Write copy|⋯]] ^w2h5nf`);
+    assert.equal(lineWith(v, day("2026-09-15"), "Copy: revisions"), `- [ ] Copy: revisions [[Old|⭕]] ${want} [[Write copy|⋯]] ^w2h5nf`);
+    assert.equal(lineWith(v, day("2026-09-14"), "Copy: revisions"), `- [>] Copy: revisions [[Old|⭕]] ${want} [[Write copy|⋯]] ^w2h5nf`);
     assert.equal(dueOf(v, NOTE), "2026-09-14");
     // The report reads every line's 🚩 as its task note's due: no Problem about differing deadlines
     assert.deepEqual(v.problems(), ["open", "finished"]);
@@ -175,7 +186,7 @@ scenario("DueDate with Obsidian's New link format set to a path: the 🚩 links 
 scenario("DueDate on a subtask's day: its own lines by its ID, never its task note's due or the task's other lines", async ({ lag }) => {
     const v = standIn({ notes: NOTES, lag });
     await run(v, day("2026-09-17"), "Send it", "2026-09-24");
-    assert.equal(lineWith(v, day("2026-09-17"), "Send it"), "- [ ] Send it [[2026-09-24|🚩 9/24]] [[Old|⭕]] [[Write copy#^p7d2qe|↗]] ^p7d2qe");
+    assert.equal(lineWith(v, day("2026-09-17"), "Send it"), "- [ ] Send it [[Old|⭕]] [[2026-09-24|🚩 9/24]] [[Write copy#^p7d2qe|↗]] ^p7d2qe");
     assert.equal(lineWith(v, NOTE, "Send it"), "- [>] Send it [[2026-09-24|🚩 9/24]] [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe", "before its forward date");
     assert.equal(dueOf(v, NOTE), "2026-09-18");
     for (const p of [OLD, day("2026-09-11"), day("2026-09-14"), day("2026-09-15")]) assert.equal(v.notes()[p], NOTES[p], p);
@@ -190,7 +201,7 @@ scenario("DueDate on a subtask's day: its own lines by its ID, never its task no
 scenario("DueDate on a line with no ID and no ⋯ writes that line alone, and says nothing", async ({ lag }) => {
     const v = standIn({ notes: NOTES, lag });
     await run(v, day("2026-09-14"), "Reply about dates", "2026-09-19");
-    assert.equal(lineWith(v, day("2026-09-14"), "Reply about dates"), "- [x] Reply about dates [[2026-09-19|🚩 9/19]] [[Old|⭕]]");
+    assert.equal(lineWith(v, day("2026-09-14"), "Reply about dates"), "- [x] Reply about dates [[Old|⭕]] [[2026-09-19|🚩 9/19]]");
     for (const p of Object.keys(NOTES).filter((p) => p !== day("2026-09-14"))) assert.equal(v.notes()[p], NOTES[p], p);
     assert.deepEqual(v.notices, []);
 });
@@ -287,7 +298,7 @@ scenario("DueDate on a nested task with a note of its own sets that note's due, 
     // From the bullet under it: the nearest task line above
     await run(v, day("2026-09-11"), "shared folder", "2026-09-25");
     assert.equal(lineWith(v, day("2026-09-11"), "Find the brief"), "\t- [ ] Find the brief [[2026-09-25|🚩 9/25]] [[Find the brief|⋯]]");
-    assert.equal(lineWith(v, day("2026-09-12"), "Ask for the brief"), "- [ ] Ask for the brief [[2026-09-25|🚩 9/25]] [[Old|⭕]] [[Find the brief|⋯]]");
+    assert.equal(lineWith(v, day("2026-09-12"), "Ask for the brief"), "- [ ] Ask for the brief [[Old|⭕]] [[2026-09-25|🚩 9/25]] [[Find the brief|⋯]]");
     assert.equal(dueOf(v, BRIEF), "2026-09-25");
     assert.equal(dueOf(v, NOTE), "2026-09-18", "its task's note keeps its own");
     assert.deepEqual(flags(lineWith(v, day("2026-09-11"), "first draft")), []);
@@ -344,7 +355,7 @@ scenario("DueDate leaves a line that shows the date already as it is, and says n
     const notes = {
         [OLD]: PROJECT, "Projects/Old/Spec.md": "---\ntags: [task]\n---\n",
         [day("2026-09-11")]: "- [x] Spec [[Old|⭕]] [[Spec|⋯]]\n",
-        [day("2026-09-14")]: "- [x] Spec [[2026-09-25|🚩 9/25]] [[Old|⭕]] [[Spec|⋯]]\n",
+        [day("2026-09-14")]: "- [x] Spec [[Old|⭕]] [[2026-09-25|🚩 9/25]] [[Spec|⋯]]\n",
         [day("2026-09-15")]: "- [ ] Spec [[Old|⭕]] [[Spec|⋯]]\n",
     };
     const v = standIn({ notes, lag });
@@ -409,7 +420,7 @@ scenario("DueDate in the task note itself: the line written in the editor and th
 
 scenario("DueDate on another line of the task in the note you're in writes it through the editor, the cursor staying", async ({ lag }) => {
     const W = `${PLANNER}/weeks/2026w38.md`;
-    const notes = { ...NOTES, [W]: "- [ ] Copy: revisions [[Old|⭕]] [[Write copy|⋯]]\n- [ ] Other\n- [>] Copy: revisions [[2026-09-15#^w2h5nf|9/15]] [[Old|⭕]] ^w2h5nf\n" };
+    const notes = { ...NOTES, [W]: "- [ ] Copy: revisions [[Old|⭕]] [[Write copy|⋯]]\n- [ ] Other\n- [>] Copy: revisions [[Old|⭕]] [[2026-09-15#^w2h5nf|9/15]] ^w2h5nf\n" };
     const v = standIn({ notes, lag });
     await run(v, W, "Copy: revisions", "2026-09-25", 9);
     assert.deepEqual(v.notes()[W].split("\n").map(flags), [["[[2026-09-25|🚩 9/25]]"], [], ["[[2026-09-25|🚩 9/25]]"], []], "both of the week's lines");

@@ -22,7 +22,7 @@ const D17 = [
     "\t- [ ] Pick a hero image for each category",
     "\t- [ ] Write the category blurbs",
     "\t\t- Imogen sent the tone guide",
-    "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]",
+    "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]",
     "\t- [ ] Find the insurance card",
     "",
 ].join("\n");
@@ -96,7 +96,7 @@ scenario("from a bullet under a nested task, that task is sent through its task'
     assert.deepEqual(v.notices, []);
     let d17 = lines(v, day("2026-09-17"));
     const id = idOf(d17[5]);
-    assert.deepEqual(d17.slice(5, 7), [`\t- [>] Write the category blurbs [[2026-09-18#^${id}|9/18]] ^${id}`, "- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]"], "its bullet leaves the day (OBS-211)");
+    assert.deepEqual(d17.slice(5, 7), [`\t- [>] Write the category blurbs [[2026-09-18#^${id}|9/18]] ^${id}`, "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]"], "its bullet leaves the day (OBS-211)");
     assert.ok(v.notes()[HOMEPAGE].endsWith(`^${first}\n- [>] Write the category blurbs [[2026-09-18#^${id}|9/18]] ^${id}\n\t- Imogen sent the tone guide\n`), "after the first, no second note, its bullet under its line there (OBS-211)");
     assert.equal(v.notes()[day("2026-09-18")].trim(), `- [ ] Write the category blurbs [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`);
 
@@ -106,7 +106,7 @@ scenario("from a bullet under a nested task, that task is sent through its task'
     assert.deepEqual(v.notices, []);
     d17 = lines(v, day("2026-09-17"));
     const task = idOf(d17[3]);
-    assert.equal(d17[3], `- [>] Homepage build: category pages [[2026-09-18#^${task}|9/18]] [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|⋯]] ^${task}`);
+    assert.equal(d17[3], `- [>] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[2026-09-18#^${task}|9/18]] [[Homepage build - category pages|⋯]] ^${task}`);
     assert.ok(d17[4].startsWith("\t- [>] Pick a hero image") && d17[5].startsWith("\t- [>] Write the category blurbs"));
     // The subtask was there first: it goes under its task there (OBS-373)
     assert.deepEqual(lines(v, day("2026-09-18")).filter(Boolean), [
@@ -274,7 +274,7 @@ scenario("a nested task's day [>] line names the day the subtask went to from th
     await v.app.vault.process(v.app.vault.getFileByPath(day("2026-09-19")), (s) => s.replace(/(Pick a hero image.*)$/m, "$1\n\t- 10:00am - 10:30am"));
     v.open(day("2026-09-19"), 0);
     await v.schedule("2026-09-21");
-    assert.equal(lines(v, day("2026-09-19"))[0], `- [>] Pick a hero image for each category [[2026-09-21#^${id}|9/21]] [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`);
+    assert.equal(lines(v, day("2026-09-19"))[0], `- [>] Pick a hero image for each category [[Kestrel Outfitters 2026|⭕]] [[2026-09-21#^${id}|9/21]] [[Homepage build - category pages#^${id}|↗]] ^${id}`);
     assert.equal(lines(v, day("2026-09-17"))[4], `\t- [>] Pick a hero image for each category [[2026-09-19#^${id}|9/19]] ^${id}`);
     assert.ok(v.notes()[HOMEPAGE].includes(`- [>] Pick a hero image for each category [[2026-09-21#^${id}|9/21]] ^${id}`));
     assert.deepEqual(v.check(), []);

@@ -553,7 +553,7 @@ export default class EventLog {
     }
 
     // `line` with `home` as its one ⭕ or 🗃️, before the first note link in the run that ends it (as AddTaskNote.withHome
-    // puts it); unchanged with no `home`, or when it already reads that way
+    // puts it on an event line, which has no 🚩 or forward date); unchanged with no `home`, or when it already reads that way
     /**
      * @param {string} line
      * @param {string | null} home

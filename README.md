@@ -19,7 +19,7 @@ A day in a daily note:
 ```markdown
 - [<] 9:30am	Kestrel standup [[Kestrel Outfitters 2026|⭕]] ^e-q7m2xk
 	- 10:00am
-- [/] Draft the proposal [[2026-09-18|🚩 9/18]] [[Kestrel Outfitters 2026|⭕]] [[Draft the proposal|⋯]]
+- [/] Draft the proposal [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[Draft the proposal|⋯]]
 	- 9:40am - 11:05am: outline
 	- 3:00pm - 3:30pm: 🆓 fixing my own mistake
 - [x] Pick the paper stock [[Pinecrest Library Brochure|⭕]]

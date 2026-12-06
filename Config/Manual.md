@@ -189,7 +189,7 @@ Format: `- [<]`, the start time, **one tab character**, the title. Times are low
 ### Tasks and time tracking
 
 ```markdown
-- [x] Draft homepage wireframes [[2026-09-18|🚩 9/18]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|⋯]]
+- [x] Draft homepage wireframes [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[Draft homepage wireframes|⋯]]
 	- 9:15am - 11:15am: mobile layout
 	- 11:15am - 11:45am: 🆓 redid the nav after misreading my own notes
 - [x] Plan the catalog shoot [[Kestrel Fall Catalog|⭕]]
@@ -388,7 +388,7 @@ In daily notes, links to other notes go at the **end** of the line, each with a 
 ```markdown
 - [<] 10:00am	Homepage review with Imogen [[Kestrel Outfitters 2026|⭕]] [[2026-09-14 Homepage review with Imogen|⋯]]
 - [ ] Send final copy to Rafe [[Pinecrest Library Brochure|⭕]] [[Write brochure copy#^p7d2qe|↗]] ^p7d2qe
-- [ ] Renew car registration [[2026-09-30|🚩 9/30]] [[Household|🗃️]] [[Renew car registration|⋯]]
+- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]
 - [x] Reply to Rafe about proof dates [[Pinecrest Library Brochure|⭕]]
 - [x] Water the tomato beds [[Household|🗃️]]
 - [>] Sign-off call on Friday [[2026-09-18#^k3x9m2|9/18]] ^k3x9m2
@@ -410,7 +410,7 @@ In daily notes, links to other notes go at the **end** of the line, each with a 
 
 ```markdown
 Kestrel Outfitters 2026   - [x] Draft homepage wireframes [[2026-09-15#^w2h5nf|9/15]] [[Draft homepage wireframes|⋯]] ^w2h5nf
-2026-09-11                - [>] Brochure copy: first draft [[2026-09-15#^hzt03c|9/15]] [[Pinecrest Library Brochure|⭕]] [[Write brochure copy|⋯]] ^hzt03c
+2026-09-11                - [>] Brochure copy: first draft [[Pinecrest Library Brochure|⭕]] [[2026-09-15#^hzt03c|9/15]] [[Write brochure copy|⋯]] ^hzt03c
 2026-09-15                - [x] Brochure copy: revisions [[Pinecrest Library Brochure|⭕]] [[Write brochure copy|⋯]] ^hzt03c
 ```
 
@@ -429,7 +429,9 @@ Kestrel Outfitters 2026   - [x] Draft homepage wireframes [[2026-09-15#^w2h5nf|9
 	- A block ID you added yourself (*Copy link to block* makes one, even with capitals and dashes) is the task's ID, and is kept, unless another task's line has it too. Sent from a note for the first time, a line whose ID any line in another note has gets a new one, and *Schedule* says so; a day's line forwarded after being worked on gets a new one when no sent line has its ID and another open line in a periodic note does, or when every other line with it is outside the periodic notes and was never sent. With a sent line carrying the ID, a second open line is a copy of the task (or a sent line a click turned back into `[ ]`): the ID stays, and the checks list the task as open twice.
 	- Copying a line copies its ID. If the copy is the same task, leave it; if it's a new task, take the ID off the copy.
 	- In Live Preview, *TrailingLinks* hides the ID until the cursor reaches the end of the line; a second End or the arrow keys show it.
-- **Order:** the text, the 🚩 due date, the forward date, then the ⭕ or 🗃️, then the ⋯, then the ↗, then the task's ID, which ends the line. On an event line it's the title, ℹ️, 🆓, any ⭕, then the log's ⋯, as the calendar sync writes it. Lines written before (the note link, then the ⭕) are still read, and the scripts write them the new way when they change them.
+- **Order:** the text, the ⭕ or 🗃️, the 🚩 due date, the forward date, then the ⋯, then the ↗, then the task's ID, which ends the line: the order they show in. On an event line it's the title, ℹ️, 🆓, any ⭕, then the log's ⋯, as the calendar sync writes it. Links in another order are still read.
+
+![A task line from the demo, as Live Preview shows it above its markdown, with its project, due date, forward date, task note and task ID labeled in both, in the same order](Images/link-order.png)
 
 **How they look.** In Live Preview, the *TrailingLinks* startup script draws these links small, at the right of the line's last row, the way Things shows a deadline. Only the display changes; the line stays as it's written.
 
@@ -477,8 +479,8 @@ Before task IDs, a sent line had a link to the day (or week, month, year) it was
 **Each day's `[>]` line names the day the task went to from there.** Worked on 9/18 and 9/19, now on 9/21:
 
 ```
-9/18:  - [>] Garden club: print and fold the newsletter [[2026-09-19#^n4wslt|9/19]] [[Garden Club Newsletter|⭕]] ^n4wslt
-9/19:  - [>] Garden club: print and fold the newsletter [[2026-09-21#^n4wslt|9/21]] [[Garden Club Newsletter|⭕]] ^n4wslt
+9/18:  - [>] Garden club: print and fold the newsletter [[Garden Club Newsletter|⭕]] [[2026-09-19#^n4wslt|9/19]] ^n4wslt
+9/19:  - [>] Garden club: print and fold the newsletter [[Garden Club Newsletter|⭕]] [[2026-09-21#^n4wslt|9/21]] ^n4wslt
 9/21:  - [/] Garden club: print and fold the newsletter [[Garden Club Newsletter|⭕]] ^n4wslt
 ```
 
@@ -499,7 +501,7 @@ Before task IDs, a sent line had a link to the day (or week, month, year) it was
 		- Ask the plant swap table how many copies they want
 
 	9/18, after:
-	- [>] Garden club: print and fold the newsletter [[2026-09-21#^k3x9m2|9/21]] [[Garden Club Newsletter|⭕]] [[Garden club - print and fold the newsletter|⋯]] ^k3x9m2
+	- [>] Garden club: print and fold the newsletter [[Garden Club Newsletter|⭕]] [[2026-09-21#^k3x9m2|9/21]] [[Garden club - print and fold the newsletter|⋯]] ^k3x9m2
 		- 4:00pm - 4:45pm
 
 	The new note "Garden club - print and fold the newsletter", in the Garden Club Newsletter folder:
@@ -686,7 +688,7 @@ A task sent out of a note has two lines: its source line, `[>]` in the note it w
 
 ```
 Before, 9/17:
-- [>] Block party poster: pick the typefaces [[2026-09-19#^t4pf9x|9/19]] [[Block Party Poster|⭕]] ^t4pf9x
+- [>] Block party poster: pick the typefaces [[Block Party Poster|⭕]] [[2026-09-19#^t4pf9x|9/19]] ^t4pf9x
 	- 8:00pm - 9:00pm
 
 9/19:
@@ -988,7 +990,7 @@ After *Schedule*, *Due date*, a tick, or a command that makes or moves notes, on
 - Asks for a date (see *Typing a date*) and moves the line (with its sub-bullets) to the end of that day's top list, the checklist the note opens with, or starts one right under its properties. *What Schedule does to a line* has the whole table.
 - **A week, a month or a year** (`next week`, `next month`, `next year`, `w41`, `oct`, `2026-10`) sends the line to that weekly, monthly or yearly note instead, never inside its time report. The note is created from its template if it's missing. A week's preview names its note (`Week starting 10/4 · 2026w41`).
 - **On a nested task,** or a plain bullet or time entry under one, it sends just that task (see *Schedule a nested task*). On a plain bullet or time entry under a task at the left edge, it schedules that task.
-- **From a day, worked on** (time entries under it): the original stays as `[>]` with its time and finished nested tasks, and a forward date to the day it went to, and the new line goes as `[/]` with its open nested tasks. Both lines end with the task's ID (a block ID the line already has, or a new one): `- [>] Draft homepage wireframes [[2026-09-18|🚩 9/18]] [[2026-09-15#^w2h5nf|9/15]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|⋯]] ^w2h5nf`. Notes under it go into the task's note, made if it has none and wasn't sent from a note (*What Schedule does to a line*); with no notes, no task note is made, and one the line already links stays on both lines.
+- **From a day, worked on** (time entries under it): the original stays as `[>]` with its time and finished nested tasks, and a forward date to the day it went to, and the new line goes as `[/]` with its open nested tasks. Both lines end with the task's ID (a block ID the line already has, or a new one): `- [>] Draft homepage wireframes [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[2026-09-15#^w2h5nf|9/15]] [[Draft homepage wireframes|⋯]] ^w2h5nf`. Notes under it go into the task's note, made if it has none and wasn't sent from a note (*What Schedule does to a line*); with no notes, no task note is made, and one the line already links stays on both lines.
 - **A done or canceled task** is reopened: see *What Schedule does to a line*.
 - **From any note that isn't a daily, weekly, monthly or yearly note** (a subtask in a task note, a task in a project note or log): the original becomes `[>]`, with the forward date to the day (or the week, month or year: `Wk of 10/4`, `Oct. 2026`, `2027`) and the task's ID last, `- [>] Sign-off call on Friday [[2026-09-18#^k3x9m2|9/18]] ^k3x9m2`. The new line links back to the task's line in the source with ↗ (`[[Source#^k3x9m2|↗]]`), after its own ⋯ if it has one (a ↗ it had already is replaced), and carries the same ID. Its ⭕ or 🗃️ is its own note's project when it has a ⋯ filed in one, else the project or area the source is filed in, finished or not; a ⭕ or 🗃️ it had in the source gives way, since outside a periodic note a line has no project of its own. From a note in no project (the `Inbox`) nothing takes its place, so the new line has none. A ⭕ in the task's text stays: only the links at the end are its project. If the source keeps a ⭕ that now differs from the new line's, the time report lists the task's lines as disagreeing, so you can fix the source. From a note tagged `#project` / `#area` it gets that note's ⭕ / 🗃️, linking its line there (`[[Kestrel Fall Catalog#^k3x9m2|⭕]]`), and no ↗. Example: *Schedule* on *Confirm the product list with Imogen* in *Shot list for catalog*, filed in Kestrel Fall Catalog, writes `- [ ] Confirm the product list with Imogen [[Kestrel Fall Catalog|⭕]] [[Shot list for catalog#^id|↗]]` with the subtask's ID, in the link and at the end. Its open nested tasks go with it, with everything under each, so they're on the day; its finished nested tasks and notes stay under the `[>]` line.
 - **Already sent:** Schedule on a `[>]` line moves the task's open line (see *What Schedule does to a line*), and the forward date on every sent line in a note follows. A day's `[>]` line changes only when the day it names loses the task's line.
@@ -1003,7 +1005,7 @@ After *Schedule*, *Due date*, a tick, or a command that makes or moves notes, on
 
 ### Due date (`⇧⌘D`)
 
-Asks for a date (see *Typing a date*) and adds ` [[2026-09-30|🚩 9/30]] ` before the links that end the line (the forward date, ⭕, 🗃️, ⋯ or ↗), or else at the end. The task's ID stays last: the 🚩 goes in ahead of it. The link names the day's daily note as it's named (`[[30-09-2026|🚩 9/30]]` with `DD-MM-YYYY` daily notes), or by its path when another note has that name.
+Asks for a date (see *Typing a date*) and adds ` [[2026-09-30|🚩 9/30]] ` among the links that end the line: after the ⭕ or 🗃️, before the forward date, ⋯ or ↗, or else at the end. The task's ID stays last: the 🚩 goes in ahead of it. The link names the day's daily note as it's named (`[[30-09-2026|🚩 9/30]]` with `DD-MM-YYYY` daily notes), or by its path when another note has that name.
 
 - **A line that already has a 🚩** gets the new date in its place, so running *Due date* again changes the deadline instead of adding a second one. Any link with a 🚩 and a date for its label is the one it replaces, whichever note it names, so a 🚩 written before the daily notes' names changed is replaced too.
 - **Every line of the task gets it:** the lines with the task's ID, and those whose ⋯ links its note, days already worked on and done lines included. Each gets the 🚩 where it would go on the line you're on, an old one replaced. The line you're on changes the moment you pick the date; the others follow a moment later. In the demo, *Due date* with `9/25/26` on 9/15's *Draft homepage wireframes* changes 9/14's and 9/15's lines, which share the ID `^w2h5nf`, and the task's line in Kestrel Outfitters 2026's `## To Do`, which links the note with ⋯.
@@ -1054,7 +1056,7 @@ Asks for an event's title (the box shows the day: *Today*, *Yesterday*, or a dat
 
 Says which project a line's task belongs to, and the task follows. It works on a line in a daily, weekly, monthly or yearly note, or a line under one.
 
-- On a task or event line, asks for a project or area (leaving out finished ones) and writes `[[Project|⭕]]`, or `[[Area|🗃️]]`, in place of one the line already has: before the ⋯ or ↗, or at the end when there's neither. Esc cancels. The cursor stays where it was, on the same words.
+- On a task or event line, asks for a project or area (leaving out finished ones) and writes `[[Project|⭕]]`, or `[[Area|🗃️]]`, in place of one the line already has: first among the links that end the line, before the 🚩, the forward date, the ⋯ and the ↗, or at the end when there are none. Esc cancels. The cursor stays where it was, on the same words.
 - **Every line of the task follows:** the lines with its ID, and those whose ⋯ links its note. Each line in a periodic note gets the new ⭕, days already worked on included, so their time moves with it. A ⭕ for a third project is replaced too.
 - **Its own note moves** into the picked project (a log into its `›logs/`), and its `parent` follows (*SyncArea*).
 - **A task and everything under it share one project,** so the whole task moves together. Each subtask in its note changes project on every line, and a subtask's own note moves too, with whatever is under that. So does the note of a task nested under any of those lines: the question names it, and the nested line stays as it is.

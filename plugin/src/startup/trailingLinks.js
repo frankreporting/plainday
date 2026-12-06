@@ -51,9 +51,9 @@ export default class TrailingLinks {
     //   - Only Obsidian PM's links move: a 🚩 due date, forward date, ⋯ or ↗ note, ⭕
     //     project or 🗃️ area link at the end of the line, before a task's ID (OBS-181). People, links
     //     in the text and old wrapped event titles stay put.
-    //   - On screen: the project or area, drawn as its shortest name (faint, no pill), the note,
-    //     the due date (faint, red once it's passed), then the forward date (OBS-185) at the edge after the
-    //     due date, faint.
+    //   - On screen: the project or area, drawn as its shortest name (faint, no pill), the due date (faint,
+    //     red once it's passed), the forward date (OBS-185, faint), then the note (⋯ or ↗). Plainday writes
+    //     the links in that order too (OBS-382); the stylesheet keeps a line typed in another order looking the same.
     //   - A task's ID (^ and six letters or digits, ending the line) is hidden until the cursor
     //     reaches the end of the line: a second End shows it. Shown on a line with links, it's drawn
     //     last, after them at the right edge, where the caret then is; ← moves back into the links.

@@ -8,10 +8,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { classScript, readIndex } from "../../../plugin/classShape.mjs";
+import { periodicNames } from "./dayNames.mjs";
 const { COMMANDS } = readIndex("commands").exports;
 
 const here = new URL(".", import.meta.url);
-const context = vm.createContext({ plainday: {} });
+// The reader of periodic note names, for a forward date in a line's links
+const context = vm.createContext({ plainday: { PeriodicNotes: periodicNames() } });
 const load = (file, name) => vm.runInContext(classScript(`${file}`) + `\n;${name}`, context);
 const AddTaskNote = load("addTaskNote.js", "AddTaskNote");
 context.plainday.AddTaskNote = new AddTaskNote();
@@ -22,7 +24,7 @@ const P = "[[Hawk Ledger|⭕]]";
 test("placed: the ⭕ ends a line that has no ⋯, with no trailing space", () => {
     assert.equal(cmd.placed("- [ ] Order toner", P), "- [ ] Order toner [[Hawk Ledger|⭕]]");
     assert.equal(cmd.placed("- [ ] Order toner   ", P), "- [ ] Order toner [[Hawk Ledger|⭕]]", "trailing spaces closed up");
-    assert.equal(cmd.placed("\t- [/] Order toner [[2026-09-30|🚩 9/30]]", P), "\t- [/] Order toner [[2026-09-30|🚩 9/30]] [[Hawk Ledger|⭕]]", "after a due date, indent kept");
+    assert.equal(cmd.placed("\t- [/] Order toner [[2026-09-30|🚩 9/30]]", P), "\t- [/] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]]", "ahead of a due date, indent kept (OBS-382)");
     assert.equal(cmd.placed("- [ ] ", P), "- [ ] [[Hawk Ledger|⭕]]", "an empty task");
     // A path link text, when the project's name isn't unique
     assert.equal(cmd.placed("- [ ] A", "[[Projects/Freelance/Hawk Ledger/Hawk Ledger|⭕]]"), "- [ ] A [[Projects/Freelance/Hawk Ledger/Hawk Ledger|⭕]]");
@@ -39,10 +41,19 @@ test("placed: with a note link at the end the ⭕ goes before it, so the note li
     assert.equal(cmd.placed("- [ ] Order toner [[Order toner|⋯]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]");
     assert.equal(cmd.placed("- [ ] Order toner [[Tin Works|⭕]] [[Order toner|⋯]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]");
     assert.equal(cmd.placed("- [ ] Order toner [[Order toner|⋯]] [[Tin Works|⭕]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]", "the older order comes out in the new one");
-    assert.equal(cmd.placed("- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Order toner|⋯]]", P), "- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Hawk Ledger|⭕]] [[Order toner|⋯]]", "after a due date");
+    assert.equal(cmd.placed("- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Order toner|⋯]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]] [[Order toner|⋯]]", "ahead of a due date (OBS-382)");
     assert.equal(cmd.placed("- [<] 1:30pm\tKickoff call ℹ️ [[2026-09-15 Kickoff call|⋯]]", P), "- [<] 1:30pm\tKickoff call ℹ️ [[Hawk Ledger|⭕]] [[2026-09-15 Kickoff call|⋯]]", "an event's log");
     const same = "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]";
     assert.equal(cmd.placed(same, P), same, "already so: unchanged");
+});
+
+test("placed: the ⭕ or 🗃️ goes first among the links that end the line, ahead of the 🚩, the forward date, the ⋯ and the ↗: the order Plainday shows them in (OBS-382)", () => {
+    const F = "[[2026-10-08#^k3x9m2|10/8]]", rest = `[[2026-09-30|🚩 9/30]] ${F} [[Order toner|⋯]] [[Plan#^k3x9m2|↗]] ^k3x9m2`;
+    assert.equal(cmd.placed(`- [>] Order toner ${rest}`, P), `- [>] Order toner [[Hawk Ledger|⭕]] ${rest}`);
+    assert.equal(cmd.placed(`- [>] Order toner ${F} [[Tin Works|⭕]] [[Order toner|⋯]] ^k3x9m2`, P), `- [>] Order toner [[Hawk Ledger|⭕]] ${F} [[Order toner|⋯]] ^k3x9m2`, "one after the dates is replaced at the front");
+    assert.equal(cmd.placed(`- [>] Order toner ${F} ^k3x9m2`, "[[Household|🗃️]]"), `- [>] Order toner [[Household|🗃️]] ${F} ^k3x9m2`, "an area, ahead of a forward date");
+    assert.equal(cmd.placed("- [ ] Order toner [[2026-10-08#^k3x9m2|➡️ 10/8]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-10-08#^k3x9m2|➡️ 10/8]]", "a forward date written with a ➡️");
+    assert.equal(cmd.placed("- [<] 1:30pm\tKickoff call ℹ️ 🆓 [[2026-09-15 Kickoff call|⋯]]", P), "- [<] 1:30pm\tKickoff call ℹ️ 🆓 [[Hawk Ledger|⭕]] [[2026-09-15 Kickoff call|⋯]]", "an event's marks stay ahead of it");
 });
 
 test("placed: a ⭕ in the run that ends the line is replaced, and several become one", () => {

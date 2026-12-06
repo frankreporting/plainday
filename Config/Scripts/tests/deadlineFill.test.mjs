@@ -74,9 +74,9 @@ for (const lag of [false, true]) {
         go(day("2026-09-15"), "Brochure copy: revisions");
         await v.schedule("2026-09-18");
         const D22 = "[[2026-09-22|🚩 9/22]]";
-        assert.equal(line(day("2026-09-18"), "Brochure copy: revisions"), `- [/] Brochure copy: revisions ${D22} [[Pinecrest Library Brochure|⭕]] [[Write brochure copy|⋯]] ^hzt03c`);
+        assert.equal(line(day("2026-09-18"), "Brochure copy: revisions"), `- [/] Brochure copy: revisions [[Pinecrest Library Brochure|⭕]] ${D22} [[Write brochure copy|⋯]] ^hzt03c`);
         assert.deepEqual(flags(line(day("2026-09-15"), "Brochure copy: revisions")), [D22], "the line left on 9/15");
-        assert.match(line(day("2026-09-15"), "Brochure copy: revisions"), /^- \[>\] Brochure copy: revisions \[\[2026-09-22\|🚩 9\/22\]\] \[\[2026-09-18#\^hzt03c\|9\/18\]\] /);
+        assert.match(line(day("2026-09-15"), "Brochure copy: revisions"), /^- \[>\] Brochure copy: revisions \[\[Pinecrest Library Brochure\|⭕\]\] \[\[2026-09-22\|🚩 9\/22\]\] \[\[2026-09-18#\^hzt03c\|9\/18\]\] /);
         assert.deepEqual(flags(line(day("2026-09-11"), "Brochure copy: first draft")), [D22], "an earlier day");
         assert.deepEqual(flags(line(PINECREST, "Write brochure copy|⋯")), [D22], "the project note's line");
         assert.equal(due(BROCHURE), "2026-09-22", "the note's due is as it was");
@@ -87,14 +87,14 @@ for (const lag of [false, true]) {
         await v.schedule("2026-09-16");
         const D23 = "[[2026-09-23|🚩 9/23]]";
         assert.deepEqual(flags(line(day("2026-09-16"), "Shot list for catalog")), [D23]);
-        assert.match(line(day("2026-09-16"), "Shot list for catalog"), /^- \[ \] Shot list for catalog \[\[2026-09-23\|🚩 9\/23\]\] \[\[Kestrel Fall Catalog[^\]]*\|⭕\]\] /);
+        assert.match(line(day("2026-09-16"), "Shot list for catalog"), /^- \[ \] Shot list for catalog \[\[Kestrel Fall Catalog[^\]]*\|⭕\]\] \[\[2026-09-23\|🚩 9\/23\]\] /);
         assert.deepEqual(flags(line(CATALOG, "Shot list for catalog|⋯")), [D23]);
         quiet();
 
         // 3. Add note on a new line named for a note that exists: the line links it and gets its due
         add(day("2026-09-17"), "- [ ] Write brochure copy");
         await v.addTaskNote();
-        assert.match(line(day("2026-09-17"), "- [ ] Write brochure copy"), /^- \[ \] Write brochure copy \[\[2026-09-22\|🚩 9\/22\]\] \[\[Pinecrest Library Brochure\|⭕\]\] \[\[Write brochure copy\|⋯\]\]/);
+        assert.match(line(day("2026-09-17"), "- [ ] Write brochure copy"), /^- \[ \] Write brochure copy \[\[Pinecrest Library Brochure\|⭕\]\] \[\[2026-09-22\|🚩 9\/22\]\] \[\[Write brochure copy\|⋯\]\]/);
         quiet();
         assert.deepEqual(deadlines(), []);
 
@@ -151,14 +151,14 @@ const small = ({ due = "due: 2026-10-02", tags = "task", days = {}, extra = {} }
     ...Object.fromEntries(Object.entries(days).map(([d, text]) => [day(d), `${text}\n`])),
     ...extra,
 });
-const OWN = "[[Hawk Ledger|⭕]] [[Order the toner|⋯]]", D = "[[2026-10-02|🚩 10/2]]";
+const HOME = "[[Hawk Ledger|⭕]]", NOTE_LINK = "[[Order the toner|⋯]]", OWN = `${HOME} ${NOTE_LINK}`, D = "[[2026-10-02|🚩 10/2]]";
 
-test("Schedule: a line moved whole from a day arrives with its note's due, ahead of its ⭕ and ⋯", async () => {
+test("Schedule: a line moved whole from a day arrives with its note's due, after its ⭕ and ahead of its ⋯ (OBS-382)", async () => {
     const v = standIn({ notes: small({ days: { "2026-09-16": `- [ ] Order the toner ${OWN}` } }) });
     const { line, go } = on(v);
     go(day("2026-09-16"), "Order the toner");
     await v.schedule("2026-09-18");
-    assert.equal(line(day("2026-09-18"), "Order the toner").trimEnd(), `- [ ] Order the toner ${D} ${OWN}`);
+    assert.equal(line(day("2026-09-18"), "Order the toner").trimEnd(), `- [ ] Order the toner ${HOME} ${D} ${NOTE_LINK}`);
     assert.equal(v.lineOf(day("2026-09-16"), "Order the toner"), -1, "it moved whole");
     assert.deepEqual(v.notices.filter((n) => /deadline|due/i.test(n)), []);
 });
@@ -217,7 +217,7 @@ test("Schedule: an event's line among the task's lines gets no 🚩, and a task 
 });
 
 test("Add note: a note with a due in a way Due date doesn't write is left as it is, silently, and no line changes", async () => {
-    const v = standIn({ notes: small({ due: "due: 2026-10-02 # moved once", days: { "2026-09-16": "- [ ] Order the toner [[2026-10-09|🚩 10/9]] [[Hawk Ledger|⭕]]" } }) });
+    const v = standIn({ notes: small({ due: "due: 2026-10-02 # moved once", days: { "2026-09-16": "- [ ] Order the toner [[Hawk Ledger|⭕]] [[2026-10-09|🚩 10/9]]" } }) });
     const { line, go } = on(v);
     const before = v.notes()[NOTE];
     go(day("2026-09-16"), "Order the toner");
@@ -228,7 +228,7 @@ test("Add note: a note with a due in a way Due date doesn't write is left as it 
 });
 
 test("Add note: the note's own ⋯ on the task's other lines (spread) fills in their 🚩 too", async () => {
-    const v = standIn({ notes: small({ days: { "2026-09-15": "- [>] Order the toner [[2026-09-16#^k3x9m2|9/16]] [[Hawk Ledger|⭕]] ^k3x9m2", "2026-09-16": `- [ ] Order the toner ${OWN} ^k3x9m2` } }) });
+    const v = standIn({ notes: small({ days: { "2026-09-15": "- [>] Order the toner [[Hawk Ledger|⭕]] [[2026-09-16#^k3x9m2|9/16]] ^k3x9m2", "2026-09-16": `- [ ] Order the toner ${OWN} ^k3x9m2` } }) });
     const { line, go } = on(v);
     go(day("2026-09-16"), "Order the toner");
     await v.addTaskNote();
@@ -253,7 +253,7 @@ test("Schedule: a line that also links a second note takes no ID from, and isn't
     const v = standIn({ notes: small({
         days: {
             "2026-09-12": `- [x] Order the toner: get quotes ${OWN}`,
-            "2026-09-14": "- [>] Call the vendor [[2026-09-15#^vvv111|9/15]] [[Hawk Ledger|⭕]] [[Call the vendor|⋯]] [[Vendor notes|⋯]] ^vvv111",
+            "2026-09-14": "- [>] Call the vendor [[Hawk Ledger|⭕]] [[2026-09-15#^vvv111|9/15]] [[Call the vendor|⋯]] [[Vendor notes|⋯]] ^vvv111",
             "2026-09-15": "- [x] Call the vendor [[Hawk Ledger|⭕]] [[Call the vendor|⋯]] [[Vendor notes|⋯]] ^vvv111",
             "2026-09-16": `- [ ] Order the toner ${OWN} [[Vendor notes|⋯]]`,
         },
@@ -262,7 +262,7 @@ test("Schedule: a line that also links a second note takes no ID from, and isn't
     const { line, go } = on(v);
     go(day("2026-09-16"), "Order the toner");
     await v.schedule("2026-09-18");
-    assert.equal(line(day("2026-09-12"), "get quotes").trimEnd(), `- [x] Order the toner: get quotes ${D} ${OWN}`, "filled in, with no ID of another task's");
+    assert.equal(line(day("2026-09-12"), "get quotes").trimEnd(), `- [x] Order the toner: get quotes ${HOME} ${D} ${NOTE_LINK}`, "filled in, with no ID of another task's");
     assert.deepEqual(flags(line(day("2026-09-18"), "Order the toner")), [D]);
     assert.deepEqual(flags(line(day("2026-09-14"), "Call the vendor")), []);
     assert.deepEqual(flags(line(day("2026-09-15"), "Call the vendor")), []);
@@ -270,7 +270,7 @@ test("Schedule: a line that also links a second note takes no ID from, and isn't
 
 test("Add note: a due that holds anything, a real day or not, is never replaced by the line's 🚩", async () => {
     for (const due of ["due: 2026-02-30", "due: next week", "due: 2026-10-02"]) {
-        const v = standIn({ notes: small({ due, days: { "2026-09-16": "- [ ] Order the toner [[2026-10-09|🚩 10/9]] [[Hawk Ledger|⭕]]" } }) });
+        const v = standIn({ notes: small({ due, days: { "2026-09-16": "- [ ] Order the toner [[Hawk Ledger|⭕]] [[2026-10-09|🚩 10/9]]" } }) });
         const { go } = on(v);
         const before = v.notes()[NOTE];
         go(day("2026-09-16"), "Order the toner");

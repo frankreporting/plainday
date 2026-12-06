@@ -115,11 +115,12 @@ test("eventLine: the log link ends the line, after the title, its marks and any 
     assert.deepEqual({ ...add.eventLine("- [<] 1:00pm\t[[2026-09-14 Standup|Standup]]", "2026-09-14 Standup") }, { error: "This event already links a log" });
 });
 
-test("withHome: the project or area link goes before the note links that end the line, replacing the ones given (OBS-90)", () => {
+test("withHome: the project or area link goes first among the links that end the line, ahead of the 🚩 and the note links, replacing the ones given (OBS-90, OBS-382)", () => {
     const H = "[[Hawk Ledger|⭕]]";
     assert.equal(add.withHome("- [ ] Order toner", H), "- [ ] Order toner [[Hawk Ledger|⭕]]", "no note link: at the end");
     assert.equal(add.withHome("- [ ] Order toner [[Order toner|⋯]]", H), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]");
-    assert.equal(add.withHome("- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Order toner|⋯]]", H), "- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Hawk Ledger|⭕]] [[Order toner|⋯]]", "after a due date");
+    assert.equal(add.withHome("- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Order toner|⋯]]", H), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]] [[Order toner|⋯]]", "ahead of a due date");
+    assert.equal(add.withHome("- [ ] Order toner [[2026-09-30|🚩 9/30]]", H), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]]", "ahead of a due date that ends the line");
     assert.equal(add.withHome("- [ ] Order toner [[Tin|⭕]] [[Order toner|⋯]]", H, ["[[Tin|⭕]]"]), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]", "replacing another");
     assert.equal(add.withHome("- [ ] Order toner [[Order toner|⋯]] [[Tin|⭕]]  ", H, ["[[Tin|⭕]]"]), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]", "the older order comes out in the new one");
     assert.equal(add.withHome("- [ ] Sub [[Sub|⋯]] [[Parent note|⋯]]", H), "- [ ] Sub [[Hawk Ledger|⭕]] [[Sub|⋯]] [[Parent note|⋯]]", "before every note link at the end");
@@ -853,7 +854,7 @@ for (const lag of [false, true]) {
         assert.equal(v.notes()["Inbox/Update the invoice.md"], "---\ntags:\n  - task\nparent:\ndue: 2026-09-30\n---\n");
         v.open(day("2026-09-16"), 1);
         await v.addTaskNote();
-        assert.equal(lineIn(v, day("2026-09-16"), "banner"), "- [ ] Order banner stand [[2026-09-30|🚩 9/30]] [[New|⭕]] [[Order banner stand|⋯]]");
+        assert.equal(lineIn(v, day("2026-09-16"), "banner"), "- [ ] Order banner stand [[New|⭕]] [[2026-09-30|🚩 9/30]] [[Order banner stand|⋯]]", "its ⭕ written ahead of its 🚩 (OBS-382)");
         assert.equal(v.notes()["Projects/New/Order banner stand.md"], '---\ntags:\n  - task\nparent: "[[New]]"\ndue: 2026-09-30\n---\n', "the 🚩 wins over the date in the name");
         v.open(day("2026-09-16"), 2);
         await v.addTaskNote();
