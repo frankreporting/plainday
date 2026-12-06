@@ -1,0 +1,17 @@
+{
+  "name": "plainday-site",
+  "private": true,
+  "description": "plainday.net: Plainday's home page, built with VitePress and deployed to GitHub Pages from main (.github/workflows/site.yml)",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "preinstall": "node ../plugin/preinstall.mjs",
+    "pages": "node pages.mjs",
+    "build": "node pages.mjs && vitepress build",
+    "dev": "node pages.mjs && vitepress dev",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

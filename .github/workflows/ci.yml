@@ -84,6 +84,42 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # plainday.net (OBS-384): a PR that changes the site or the manual builds the site, so a page
+  # that doesn't build fails here rather than in site.yml's deploy after the merge. Other PRs pass
+  # without building.
+  site:
+    name: Site
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Whether this PR changes the site or the manual
+        id: changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA"...HEAD -- site Config/Manual.md .github/workflows/site.yml; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "Neither the site nor the manual changed; nothing to build."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.changed.outputs.build == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - if: steps.changed.outputs.build == 'true'
+        run: npm ci
+        working-directory: site
+      - name: Build the site
+        if: steps.changed.outputs.build == 'true'
+        run: npm run build
+        working-directory: site
+
   privacy:
     name: Privacy
     if: github.event_name == 'pull_request'

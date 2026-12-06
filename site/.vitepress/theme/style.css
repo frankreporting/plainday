@@ -1,0 +1,20 @@
+/* Plainday's colours on VitePress's default theme. The logo's orange is #f2661c; links and
+   buttons use darker or lighter shades of it, so their text keeps a 4.5:1 contrast. */
+:root {
+    --vp-c-brand-1: #c2410c;
+    --vp-c-brand-2: #9a3412;
+    --vp-c-brand-3: #c2410c;
+    --vp-c-brand-soft: rgba(242, 102, 28, 0.14);
+    --vp-button-brand-bg: #c2410c;
+    --vp-button-brand-hover-bg: #9a3412;
+    --vp-button-brand-active-bg: #7c2d12;
+    --vp-home-hero-name-color: #f2661c;
+}
+
+.dark {
+    --vp-c-brand-1: #fb923c;
+    --vp-c-brand-2: #fdba74;
+    --vp-c-brand-3: #c2410c;
+    --vp-c-brand-soft: rgba(242, 102, 28, 0.16);
+    --vp-button-brand-hover-bg: #9a3412;
+}
