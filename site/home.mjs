@@ -1,0 +1,19 @@
+// plainday.net's home page (OBS-384): VitePress's home layout, as the page's frontmatter. pages.mjs
+// writes it into the generated page, since nothing under site/ is committed as Markdown: Obsidian
+// would show it as a note in the dev and demo vaults. The words come from the README's opening.
+export const MANUAL = "https://github.com/frankreporting/plainday/blob/main/Config/Manual.md";
+export const INSTALL = "https://community.obsidian.md/plugins/plainday";
+
+export const home = {
+    layout: "home",
+    hero: {
+        name: "Plainday",
+        text: "A Markdown planner for Obsidian",
+        tagline: "Track tasks, projects and events entirely in Markdown. Plainday turns your plain-text timestamps into timesheets and invoices, and syncs your calendars into your daily notes.",
+        image: { light: "/logo.svg", dark: "/logo-dark.svg", alt: "" },
+        actions: [
+            { theme: "brand", text: "Install", link: INSTALL },
+            { theme: "alt", text: "Read the manual", link: MANUAL },
+        ],
+    },
+};

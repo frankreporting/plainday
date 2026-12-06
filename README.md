@@ -2,6 +2,8 @@
 
 A Markdown planner for [Obsidian](https://obsidian.md). Plainday lets you track tasks, projects, and events entirely in Markdown, and it converts your plaintext timestamps into timesheets and invoices. It also syncs your calendars' events into clean, simple bullets in your daily notes. Think of Plainday as a set of superpowers for your periodic notes. It works with Obsidian's own links, properties and Bases, and if you turn it off, your notes are still completely readable.
 
+Plainday's home page is **[plainday.net](https://plainday.net)**.
+
 ### Highlights:
 
 - **Tasks are plain Markdown checklists,** in daily, weekly, monthly and yearly notes.

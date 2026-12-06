@@ -137,5 +137,7 @@ export default defineConfig([
     globalIgnores([
         "main.js", "**/*.min.js", "node_modules", ".dev-vault", "dist", "build", ".obsidian", "**/.obsidian/**",
         "**/*.test.*", "**/test/**", "**/tests/**", "**/*.cjs", "**/*.mjs", "**/scripts/**", "**/docs/**",
+        // plainday.net's site (OBS-384), which isn't part of Plainday
+        "site/",
     ]),
 ]);
