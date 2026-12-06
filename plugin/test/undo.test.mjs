@@ -20,17 +20,16 @@ const propertiesEnd = (doc) => {
     const m = /^---\n(?:[\s\S]*?\n)?---/.exec(doc);
     return m ? m[0].length : -1;
 };
-// Obsidian's Properties editor (1.16, unless Properties in document is set to Source): an edit with a user event
-// that changes a note's properties, and leaves a cursor in them, is dropped whole, its effects too. A write from
-// outside the editor (set) reaches it, and ⌘Z and ⇧⌘Z skip filters (OBS-395).
+// Obsidian's Properties editor (1.16, seen in the app): an edit with a user event that makes a note's properties
+// shorter, and leaves a cursor at or above where they ended, is dropped whole, its effects too. A cursor at the start
+// of the note's text, where Obsidian puts it when it opens a note, counts. A write from outside the editor (set)
+// reaches it, and ⌘Z and ⇧⌘Z skip filters (OBS-395).
 const propertiesFilter = EditorState.transactionFilter.of((tr) => {
     const ev = tr.annotation(Transaction.userEvent);
     if (!tr.docChanged || ev === undefined || ev === "set") return tr;
-    const d = propertiesEnd(tr.startState.doc.toString());
-    if (d === -1 || !tr.newSelection.ranges.some((r) => r.from <= d || r.to <= d)) return tr;
-    let inside = false;
-    tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => { if ((fromA >= 3 && toA < d - 1) || (fromB === toB && toA <= d + 1)) inside = true; }, true);
-    return inside ? [] : tr;
+    const was = propertiesEnd(tr.startState.doc.toString());
+    if (was === -1 || propertiesEnd(tr.newDoc.toString()) >= was) return tr;
+    return tr.newSelection.ranges.some((r) => r.from <= was) ? [] : tr;
 });
 
 // A stand-in vault, Plainday and Obsidian's editor around a real EditorState per open note
@@ -127,7 +126,8 @@ function setUp(notes = {}, { active = HOME, lag = false } = {}) {
     const seen = [];
     // A note open in editing view: its EditorState with Obsidian's history and Plainday's extensions, dispatching
     // as an EditorView does and running the update listeners after each edit. With `properties`, its Properties
-    // editor's filter, and its cursor in the properties ("in") or at the end of its text ("text") (OBS-395)
+    // editor's filter, and its cursor at the start of its text, where Obsidian opens a note ("under"), in its
+    // properties ("in") or at the end of its text ("text") (OBS-395)
     const open = (path, { pane = false, properties = null } = {}) => {
         opening = fileOf(path);
         // The note it shows, wherever it moves
@@ -135,7 +135,8 @@ function setUp(notes = {}, { active = HOME, lag = false } = {}) {
         const spy = EditorView.updateListener.of((u) => { for (const tr of u.transactions) seen.push({ tr, step: U.stepOf(tr) }); });
         const extensions = [history(), editorInfoField, slot, spy, properties ? propertiesFilter : []];
         const doc = vault.get(path);
-        let state = EditorState.create({ doc, extensions, selection: properties ? { anchor: properties === "in" ? 0 : doc.length } : undefined });
+        const at = { in: 0, under: propertiesEnd(doc) + 1, text: doc.length };
+        let state = EditorState.create({ doc, extensions, selection: properties ? { anchor: at[properties] } : undefined });
         const cm = {
             get state() { return state; },
             dispatch(spec) {
@@ -847,7 +848,7 @@ const pressing = async (s, note, day, presses, was, after) => {
     }
 };
 
-test("Move to project from a note with a cursor in its properties: ⌘Z and ⇧⌘Z in the day set its parent, and ⌘Z in it then takes it all back (OBS-395)", async () => {
+test("Move to project from a note with its cursor in its properties: ⌘Z and ⇧⌘Z in the day set its parent, and ⌘Z in it then takes it all back (OBS-395)", async () => {
     const s = setUp({ [OTHER]: NOTE("Kestrel") }, { active: OTHER });
     await s.U.invoke();
     const note = s.open(OTHER, { properties: "in" }), day = s.open(HOME);
@@ -875,12 +876,12 @@ const addProjectLink = async (s, day) => {
 
 for (const lag of [false, true]) {
     const late = lag ? ", Obsidian handing each write on disk to the note a moment later" : "";
-    // The task's note open in a pane of its own, a cursor in its properties; `trip`, its tab switched away and back
+    // The task's note open in a pane of its own, its cursor at the start of its text, where Obsidian opens it; `trip`, its tab switched away and back
     // (its history kept as JSON) after the presses given
     const run = async (presses, trip) => {
         const s = setUp({ [OTHER]: NOTE("Kestrel") }, { lag });
         await s.U.invoke();
-        const day = s.open(HOME), note = s.open(OTHER, { properties: "in" });
+        const day = s.open(HOME), note = s.open(OTHER, { properties: "under" });
         const was = day.state.doc.toString();
         await addProjectLink(s, day);
         const after = day.state.doc.toString();
@@ -891,7 +892,7 @@ for (const lag of [false, true]) {
         assert.deepEqual(s.notices, []);
     };
 
-    test(`Add project link from the day, the task's note open with a cursor in its properties: ⌘Z and ⇧⌘Z in the day set its parent, and each ⌘Z in it flips the whole command${late} (OBS-395)`, () => run([
+    test(`Add project link from the day, the task's note open with its cursor where Obsidian opens it: ⌘Z and ⇧⌘Z in the day set its parent, and each ⌘Z in it flips the whole command${late} (OBS-395)`, () => run([
         ["day", undo, OTHER, "Kestrel", "was"],
         ["day", redo, MOVED, "Pinecrest", "after"],
         ["note", undo, OTHER, "Kestrel", "was"],
@@ -920,15 +921,16 @@ for (const lag of [false, true]) {
 
 // ------------------------------------------------------------------ any property in another open note (OBS-395)
 
-const TASK = (due) => `---\ndue: ${due}\n---\n# Draft wireframes\n\n- [ ] Draft the wireframes ^w2h5nf\n`;
-// Due date run from the day, as Plainday writes it: a 🚩 on the day's line, and the task note's `due`, through its
-// editor when it's open
+// A task note, with no deadline when `due` is null
+const TASK = (due) => `---\nid: 2026091208153390\n${due ? `due: ${due}\n` : ""}---\n# Draft wireframes\n\n- [ ] Draft the wireframes ^w2h5nf\n`;
+// Due date run from the day, as Plainday writes it: a 🚩 on the day's line, and the task note's first `due`, through
+// its editor when it's open. ⌘Z takes that line out, which makes the note's properties shorter.
 const dueDate = async (s, day) => {
     await s.U.command("DueDate", async () => {
         s.U.answered();
         const at = day.state.doc.toString().indexOf(" ^w2h5nf");
         s.edit(day, at, at, " [[2026-09-25|🚩 9/25]]");
-        await s.write(OTHER, (t) => t.replace("due: 2026-09-30", "due: 2026-09-25"));
+        await s.write(OTHER, (t) => t.replace("\n---\n#", "\ndue: 2026-09-25\n---\n#"));
     });
 };
 // ⌘Z or ⇧⌘Z in each of `presses`, leaving the task note's `due` as each says, in its editor and on disk, and the day
@@ -947,38 +949,38 @@ const pressingDue = async (s, task, day, presses, was, after) => {
 for (const lag of [false, true]) {
     const late = lag ? ", Obsidian handing each write on disk to the note a moment later" : "";
 
-    test(`Due date with the task note open, its cursor in its text, then in its properties: ⌘Z and ⇧⌘Z in the day put its due back, and each ⌘Z in it flips the whole command, down to the command's own write there${late} (OBS-395)`, async () => {
-        const s = setUp({ [OTHER]: TASK("2026-09-30") }, { lag });
+    test(`Due date on a task with no deadline, its note open with its cursor in its text, then at the start of its text: ⌘Z and ⇧⌘Z in the day take its due out and put it back, and each ⌘Z in it flips the whole command, down to the command's own write there${late} (OBS-395)`, async () => {
+        const s = setUp({ [OTHER]: TASK(null) }, { lag });
         await s.U.invoke();
         const day = s.open(HOME), task = s.open(OTHER, { properties: "text" });
         const was = day.state.doc.toString();
         await dueDate(s, day);
         const after = day.state.doc.toString();
         assert.equal(task.state.doc.toString(), TASK("2026-09-25"), "the command's write, in the note's own history");
-        s.cursor(task, 0);
+        s.cursor(task, task.state.doc.toString().indexOf("\n#") + 1);
         await pressingDue(s, task, day, [
-            ["day", undo, "2026-09-30", "was"],
+            ["day", undo, null, "was"],
             ["day", redo, "2026-09-25", "after"],
-            ["note", undo, "2026-09-30", "was"],
+            ["note", undo, null, "was"],
             ["note", undo, "2026-09-25", "after"],
-            ["note", undo, "2026-09-30", "was"],
+            ["note", undo, null, "was"],
         ], was, after);
         assert.deepEqual(s.notices, []);
     });
 
-    test(`Due date, the task note opened after it with a cursor in its properties: ⌘Z and ⇧⌘Z in the day put its due back, and ⌘Z in it takes the whole command back${late} (OBS-395)`, async () => {
-        const s = setUp({ [OTHER]: TASK("2026-09-30") }, { lag });
+    for (const where of ["under", "in"]) test(`Due date on a task with no deadline, its note opened after it with its cursor ${where === "in" ? "in its properties" : "where Obsidian opens it"}: ⌘Z and ⇧⌘Z in the day take its due out and put it back, and ⌘Z in it takes the whole command back${late} (OBS-395)`, async () => {
+        const s = setUp({ [OTHER]: TASK(null) }, { lag });
         await s.U.invoke();
         const day = s.open(HOME);
         const was = day.state.doc.toString();
         await dueDate(s, day);
         const after = day.state.doc.toString();
         assert.equal(s.vault.get(OTHER), TASK("2026-09-25"));
-        const task = s.open(OTHER, { properties: "in" });
+        const task = s.open(OTHER, { properties: where });
         await pressingDue(s, task, day, [
-            ["day", undo, "2026-09-30", "was"],
+            ["day", undo, null, "was"],
             ["day", redo, "2026-09-25", "after"],
-            ["note", undo, "2026-09-30", "was"],
+            ["note", undo, null, "was"],
         ], was, after);
         assert.deepEqual(s.notices, []);
     });
