@@ -18,3 +18,64 @@
     --vp-c-brand-soft: rgba(242, 102, 28, 0.16);
     --vp-button-brand-hover-bg: #9a3412;
 }
+
+/* The hero's picture is a wide screenshot (OBS-402), where VitePress expects a small square logo.
+   Beside the text, the text column narrows and the screenshot runs on into the page's right
+   margin, so it stands as tall as the text beside it. On a narrow screen it goes between the title
+   and the line under it, so the page reads title, picture, line, buttons. Its PNG has transparent
+   room around the card for the shadow. */
+@media (max-width: 959px) {
+    .VPHero.has-image .main {
+        display: contents;
+    }
+
+    .VPHero.has-image .heading {
+        order: 1;
+    }
+
+    .VPHero.has-image .image {
+        order: 2;
+        margin: 8px -8px -8px;
+    }
+
+    .VPHero.has-image .tagline {
+        order: 3;
+    }
+
+    .VPHero.has-image .actions {
+        order: 4;
+    }
+}
+
+.VPHero.has-image .image-container {
+    width: 100%;
+    max-width: 720px;
+    height: auto;
+}
+
+.VPHero.has-image .image-bg {
+    display: none;
+}
+
+.VPHero.has-image .image-src {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    max-height: none;
+    transform: none;
+}
+
+@media (min-width: 960px) {
+    .VPHero.has-image .main {
+        width: 44%;
+    }
+
+    .VPHero.has-image .image {
+        margin: 0 -64px 0 0;
+    }
+
+    .VPHero.has-image .image-container {
+        max-width: none;
+        transform: none;
+    }
+}
