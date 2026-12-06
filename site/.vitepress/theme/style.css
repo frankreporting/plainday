@@ -18,3 +18,45 @@
     --vp-c-brand-soft: rgba(242, 102, 28, 0.16);
     --vp-button-brand-hover-bg: #9a3412;
 }
+
+/* The hero's picture is a wide screenshot (OBS-402), where VitePress expects a small square logo:
+   it takes the column beside the text, and on a narrow screen the width above it. */
+.VPHero.has-image .image {
+    margin: -24px -8px 8px;
+}
+
+.VPHero.has-image .image-container {
+    width: 100%;
+    max-width: 560px;
+    height: auto;
+}
+
+.VPHero.has-image .image-bg {
+    display: none;
+}
+
+.VPHero.has-image .image-src {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    max-height: none;
+    transform: none;
+}
+
+@media (min-width: 960px) {
+    .VPHero.has-image .image {
+        margin: 0 -24px 0 8px;
+    }
+
+    .VPHero.has-image .image-container {
+        max-width: none;
+        transform: none;
+    }
+}
+
+/* Until the page is wide enough for both, the text gives the screenshot half the row */
+@media (min-width: 960px) and (max-width: 1199px) {
+    .VPHero.has-image .main {
+        width: 50%;
+    }
+}
