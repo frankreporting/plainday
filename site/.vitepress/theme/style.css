@@ -21,10 +21,30 @@
 
 /* The hero's picture is a wide screenshot (OBS-402), where VitePress expects a small square logo.
    Beside the text, the text column narrows and the screenshot runs on into the page's right
-   margin, so it stands as tall as the text beside it; on a narrow screen it takes the width above
-   the text. Its PNG has transparent room around the card for the shadow. */
-.VPHero.has-image .image {
-    margin: -24px -8px 8px;
+   margin, so it stands as tall as the text beside it. On a narrow screen it goes between the title
+   and the line under it, so the page reads title, picture, line, buttons. Its PNG has transparent
+   room around the card for the shadow. */
+@media (max-width: 959px) {
+    .VPHero.has-image .main {
+        display: contents;
+    }
+
+    .VPHero.has-image .heading {
+        order: 1;
+    }
+
+    .VPHero.has-image .image {
+        order: 2;
+        margin: 8px -8px -8px;
+    }
+
+    .VPHero.has-image .tagline {
+        order: 3;
+    }
+
+    .VPHero.has-image .actions {
+        order: 4;
+    }
 }
 
 .VPHero.has-image .image-container {
