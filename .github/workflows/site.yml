@@ -9,6 +9,7 @@ on:
     paths:
       - "site/**"
       - "Config/Manual.md"
+      - "Config/Images/**"
       - ".github/workflows/site.yml"
   # Run by hand to deploy main again, say after a failed run
   workflow_dispatch:
