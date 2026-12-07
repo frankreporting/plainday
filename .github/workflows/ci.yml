@@ -101,7 +101,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git diff --quiet "$BASE_SHA"...HEAD -- site Config/Manual.md README.md .github/workflows/site.yml .github/ci/checkSiteLinks.mjs; then
+          if git diff --quiet "$BASE_SHA"...HEAD -- site Config/Manual.md Config/Images README.md .github/workflows/site.yml .github/ci/checkSiteLinks.mjs; then
             echo "build=false" >> "$GITHUB_OUTPUT"
             echo "Neither the site, the manual nor the README changed; nothing to build."
           else

@@ -1,0 +1,8 @@
+# plainday.net is served by Netlify for now (OBS-384), until OBS-406 moves it back to GitHub Pages.
+# Netlify reads this file from the project's base directory, site/, so the paths here are relative to it.
+[build]
+  command = "npm run build"
+  publish = ".vitepress/dist"
+  # Deploy only when the site or the manual changed: each production deploy costs 15 of the free
+  # plan's 300 credits a month, and a project that runs out pauses until the next month. Exit 0 skips.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../Config/Manual.md ../Config/Images"
