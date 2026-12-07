@@ -1227,7 +1227,7 @@ These run on their own when Obsidian starts, one after the other once the vault'
 
 ## Settings
 
-Plainday's settings are in *Settings → Plainday*, not in a note: Plainday keeps them in its own data file, in the vault's `.obsidian/plugins/plainday/`. On Obsidian 1.13 and later they show up in the settings search. Each change is saved as you make it; a folder, a note and the first invoice number when you leave the field, so a half-typed one is never kept. A value that can't work (a folder outside the vault, an Inbox inside `Projects`, an invoice folder in the archive, a number that isn't one) is refused with a line under the field, and when you leave the field it goes back to the saved value.
+Plainday's settings are in *Settings → Plainday*, and kept in its own data file, in the vault's `.obsidian/plugins/plainday/`. On Obsidian 1.13 and later they show up in the settings search. Each change is saved as you make it; a folder, a note and the first invoice number when you leave the field, so a half-typed one is never kept. A value that can't work (a folder outside the vault, an Inbox inside `Projects`, an invoice folder in the archive, a number that isn't one) is refused with a line under the field, and when you leave the field it goes back to the saved value.
 
 ### Folders
 
