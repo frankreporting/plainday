@@ -22,18 +22,25 @@
 /* The hero's picture is a wide screenshot (OBS-402), where VitePress expects a small square logo.
    Beside the text, the text column narrows and the screenshot runs on into the page's right
    margin, so it stands as tall as the text beside it. On a narrow screen it goes between the title
-   and the line under it, so the page reads title, picture, line, buttons. Its PNG has transparent
-   room around the card for the shadow. */
+   and the line under it, so the page reads title, picture, line, buttons: the text column holds a
+   copy of the picture (index.mjs), shown there in place of the picture's own column (OBS-403). Its
+   PNG has transparent room around the card for the shadow. */
+.pd-hero-picture {
+    display: none;
+}
+
 @media (max-width: 959px) {
     .VPHero.has-image .main {
-        display: contents;
+        display: flex;
+        flex-direction: column;
     }
 
     .VPHero.has-image .heading {
         order: 1;
     }
 
-    .VPHero.has-image .image {
+    .VPHero.has-image .pd-hero-picture {
+        display: block;
         order: 2;
         margin: 8px -8px -8px;
     }
@@ -45,6 +52,23 @@
     .VPHero.has-image .actions {
         order: 4;
     }
+
+    .VPHero.has-image .image {
+        display: none;
+    }
+}
+
+.pd-hero-picture-frame {
+    margin: 0 auto;
+    width: 100%;
+    max-width: 720px;
+}
+
+.pd-hero-picture-src {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
 }
 
 .VPHero.has-image .image-container {
