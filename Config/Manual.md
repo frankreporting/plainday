@@ -6,8 +6,6 @@ tags:
 
 How the system works: the folders, the notes, the lines in a daily note, and what each command and script does to them. `README.md` covers installing it; this is the reference for using it, and the spec that anyone (or any agent) editing the vault should follow.
 
-**If this manual and Plainday's code ever disagree, the code wins**, and this manual should be fixed to match. The code is in `plugin/src/`, with tests in `Config/Scripts/tests/` and `plugin/test/`.
-
 Examples come from the demo vault, a made-up freelancer's notes from late August to mid-September 2026. Every person, client and amount in them is invented.
 
 ## About
@@ -1433,6 +1431,8 @@ The periodic notes aren't among them: Plainday makes and finishes those, and kee
 - [Better Markdown Tables](https://github.com/frankreporting/selectable-tables), once Selectable Tables: arrow keys select and move through a table's cells, and a table can keep its first rows and columns in view as it scrolls. Its *Freeze tables* setting sets a default for every table, the system's included (see *Freezing tables*).
 
 ## Working on the system
+
+**If this manual and Plainday's code ever disagree, the code wins**, and this manual should be fixed to match. The code is in `plugin/src/`, with tests in `Config/Scripts/tests/` and `plugin/test/`.
 
 Changes go through pull requests from a git worktree, and are tested one at a time in a clone of the repository opened as its own vault, with `Config/Scripts/dev-vault.sh`. The tests run with `node --test "Config/Scripts/tests/*.test.mjs"` from the vault root. `CLAUDE.md` has the workflow and the privacy rule, and the README's *Working on Plainday* the build, tests and lint. GitHub Actions (`.github/workflows/ci.yml`) runs them on every pull request, with the checks in `.github/ci/`, each describing its inputs at the top; merging a pull request that raises Plainday's version makes a draft release, which is then published with its notes from Linear (`CLAUDE.md`, *Releases*).
 
