@@ -1405,9 +1405,7 @@ The periodic notes aren't among them: Plainday makes and finishes those, and kee
 
 ## Plugins
 
-**Required:** Plainday, the plugin this repository builds from the class files in `plugin/src/`, installed from the community directory, or through BRAT for beta builds (see the README); and the core Daily notes and Bases plugins.
-
-**Recommended:**
+**Plainday works on its own,** with no other plugin to install. Its daily notes follow Obsidian's core Daily notes plugin, which a new vault has on, or Notebook Navigator's calendar if you'd rather (*Settings → Plainday → Folders → Periodic notes*). Each plugin below adds something to what it does:
 
 - [Templater](https://github.com/SilentVoid13/Templater): runs the Templater code in your own templates for task notes, logs, projects, areas, clients and periodic notes; without it, a template's `{{title}}`, `{{date}}` and `{{time}}` are filled in. Its trigger on new file creation, with `Config/Templates/Get Template.md` and the script folder `Config/Scripts/Templater`, gives people and entities their templates (see *Templates*).
 
