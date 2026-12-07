@@ -6,7 +6,7 @@ tags:
 
 How the system works: the folders, the notes, the lines in a daily note, and what each command and script does to them. `README.md` covers installing it; this is the reference for using it, and the spec that anyone (or any agent) editing the vault should follow.
 
-**If this manual and the scripts ever disagree, the scripts win**, and this manual should be fixed to match. The scripts are in `Config/Scripts/`, with tests in `Config/Scripts/tests/`.
+**If this manual and Plainday's code ever disagree, the code wins**, and this manual should be fixed to match. The code is in `plugin/src/`, with tests in `Config/Scripts/tests/` and `plugin/test/`.
 
 Examples come from the demo vault, a made-up freelancer's notes from late August to mid-September 2026. Every person, client and amount in them is invented.
 
