@@ -42,23 +42,19 @@ function plaindayTree({ commands = ["Schedule", "Plan"], startup = ["SyncArea", 
         if (folder === "startup") index += `export const STARTUP = ${JSON.stringify(order ?? names)};\n`;
         fs.writeFileSync(path.join(src, folder, "index.js"), index);
     }
-    const tpl = path.join(root, "Config/Scripts/Templater");
-    fs.mkdirSync(tpl, { recursive: true });
-    return { root, src, tpl };
+    return { root, src };
 }
 
-test("checkAll reports a broken class file and a Templater script that doesn't parse", () => {
-    const { root, src, tpl } = plaindayTree();
+test("checkAll reports a broken class file", () => {
+    const { root, src } = plaindayTree();
     fs.writeFileSync(path.join(src, "shared/bad.js"), "export default class Bad {\n");
     fs.writeFileSync(path.join(src, "commands/second.js"), "export default class Second {}\nexport const more = 1;\n");
     fs.writeFileSync(path.join(src, "startup/other.js"), 'import { Schedule } from "../commands/schedule.js";\nexport default class Other {}\n');
-    fs.writeFileSync(path.join(tpl, "user.js"), "function f( {}\n");
     const problems = checkScripts(root);
     const has = (re) => assert.ok(problems.some((p) => re.test(p)), `${re}\n${problems.join("\n")}`);
     has(/plugin\/src\/shared\/bad\.js:\d+ holds more than its class at the top level, or doesn't parse/);
     has(/plugin\/src\/commands\/second\.js:2 holds more than its class/);
     has(/plugin\/src\/startup\/other\.js:1 imports from "\.\.\/commands\/schedule\.js"/);
-    has(/Templater\/user\.js/);
     assert.ok(!problems.some((p) => /schedule\.js:|plan\.js|syncArea\.js|checkOff\.js|taskIds\.js/.test(p)), problems.join("\n"));
     fs.rmSync(root, { recursive: true });
 });

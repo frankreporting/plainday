@@ -6,7 +6,7 @@
 //   the scan switches them off too, so CI never fails on something the directory doesn't check.
 // - The files: the ones the scan reads. The scan reviews only what jsconfig.json includes
 //   (OBS-265): Plainday's code in plugin/src/, the class files in its commands/, startup/ and
-//   shared/ among it, and the Templater scripts in Config/Scripts/Templater/. This lint reads those and, as the
+//   shared/ among it. This lint reads those and, as the
 //   scan's ignores allow (the list at the end skips tests, .mjs files, build output and folders
 //   named `scripts`; folder names match by case), the rest of Config/Scripts/, manifest.json,
 //   package.json and LICENSE.
@@ -20,8 +20,8 @@
 //   and a new one goes in it. Obsidian's types come from the `obsidian` package, pinned at its
 //   newest version, since older types don't know the newer APIs.
 // - Globals: `no-undef` at the recommended level (warn) in plugin/src/, whose files import what
-//   they use; off elsewhere, where the Templater scripts read Templater's globals.
-// - The baseline: errors the class files and the Templater scripts had when this lint started
+//   they use; off elsewhere.
+// - The baseline: errors the class files had when this lint started
 //   are in .github/ci/eslint-suppressions.json, which ESLint reads only where a command names it
 //   with --suppressions-location (`npm run lint` and CI do). Not at the root, where ESLint would
 //   read it on its own and the directory's scan stops on it (OBS-268). A new error fails, in any
@@ -101,8 +101,7 @@ export default defineConfig([
     {
         files: ["**/*.{ts,cts,mts,tsx,js,cjs,mjs,jsx}"],
         rules: {
-            // The Templater scripts read Templater's globals (`tp`, `app`); plugin/src/ turns it
-            // back on below
+            // plugin/src/ turns it back on below
             "no-undef": "off",
             "import/no-unresolved": "off",
             // Plainday's command ids are set (OBS-226) and never change
@@ -112,7 +111,7 @@ export default defineConfig([
     },
     {
         // What jsconfig.json includes, with type information, as the scan reads it
-        files: ["plugin/src/**/*.js", "Config/Scripts/Templater/**/*.js"],
+        files: ["plugin/src/**/*.js"],
         languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
         rules: { ...obsidianmd.ruleConfigs.recommendedTypeChecked },
     },

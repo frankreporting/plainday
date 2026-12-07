@@ -231,12 +231,6 @@ test("withoutLinks: takes the project link out and closes the gap, keeping inden
     assert.equal(add.withoutLinks("- [ ] Call ([[P|⭕]]) now", ["[[P|⭕]]"]), "- [ ] Call () now");
 });
 
-test("Get Template has no !task route: task notes come from a task line, with Add note (OBS-121)", () => {
-    const route = fs.readFileSync(new URL("../../Templates/Get Template.md", here), "utf8");
-    assert.doesNotMatch(route, /\/!task\/|\[\[Task\]\]/, "no route by title, and the Task template isn't included");
-    assert.match(route, /tp\.file\.include\("\[\[Empty Note\]\]"\)/, "a title starting !task gets the Empty Note template, like any other");
-});
-
 test("OBS-55: no template asks for a project", () => {
     const read = (name) => fs.readFileSync(new URL(`../../Templates/${name}.md`, here), "utf8");
     for (const name of ["Task", "Log", "Project", "Area"]) {
@@ -252,13 +246,6 @@ test("OBS-55: no template asks for a project", () => {
     }
     assert.ok(!fs.existsSync(new URL("../Templater/folderLook.js", here)), "the folder look moved into ProjectNotes");
     assert.ok(!fs.existsSync(new URL("../Templater/showNewNote.js", here)), "no template calls showNewNote any more");
-});
-
-test("Get Template has no !project, !area or 🗃️ route: New project, New area and Convert to project make them (OBS-123)", () => {
-    const route = fs.readFileSync(new URL("../../Templates/Get Template.md", here), "utf8");
-    const code = route.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
-    assert.doesNotMatch(code, /!project|!area|🗃|\[\[Project\]\]|\[\[Area\]\]/, "no route by title, and neither template is included");
-    assert.match(code, /tp\.file\.include\("\[\[Empty Note\]\]"\)/, "such a title gets the Empty Note template, like any other");
 });
 
 test("linktextFor: Obsidian's link text for a note; one not made yet by its name, or its path when a note has that name (OBS-343)", () => {

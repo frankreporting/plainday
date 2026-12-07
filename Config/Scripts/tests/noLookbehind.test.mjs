@@ -23,13 +23,12 @@ const DueDate = load("setDueDate.js", "DueDate");
 const tr = new TimeReport(), billing = new Billing();
 // The event log's line code, moved from the Log template's recordEvent.js (OBS-122)
 const recordEvent = load("eventLog.js", "EventLog");
-const arrivedNote = vm.runInContext(read("Templater/arrivedNote.js") + "\n;arrivedNote", vm.createContext({ module: {} }));
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const FE0F = String.fromCharCode(0xfe0f), BOM = String.fromCharCode(0xfeff), INFO = "ℹ" + FE0F;
 
-test("no lookbehind in a class file, a Templater script or Plainday's own code, in a pattern or a string made into one", () => {
+test("no lookbehind in a class file or Plainday's own code, in a pattern or a string made into one", () => {
     const found = [];
-    for (const dir of [...FOLDERS.map((f) => `../../plugin/src/${f}`), "Templater", "../../plugin/src"]) {
+    for (const dir of [...FOLDERS.map((f) => `../../plugin/src/${f}`), "../../plugin/src"]) {
         for (const name of fs.readdirSync(new URL(`../${dir}/`, here)).filter((n) => n.endsWith(".js"))) {
             read(`${dir}/${name}`).split("\n").forEach((line, i) => {
                 if (/\(\?<[=!]/.test(line)) found.push(`${dir.replace(/^(\.\.\/)+/, "")}/${name}:${i + 1}`);
@@ -201,6 +200,5 @@ test("Billing.folderOf refuses a folder name holding a control character", () =>
 test("a byte-order mark before a note's properties is still read past", () => {
     const note = `${BOM}---\ndue: 2026-09-18\n---\nText`;
     assert.ok(NewNoteGuard.FRONTMATTER.test(note));
-    assert.equal(arrivedNote(note), NewNoteGuard.arrived(note));
     assert.match(DueDate.withDue(note, "2026-09-20")?.text ?? "", /due: 2026-09-20/);
 });

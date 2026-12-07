@@ -49,8 +49,8 @@ function found(text, path) {
     return out;
 }
 
-test("no style set from code in Plainday or the Templater scripts, but the trailing links' measured width and the Task menu button's room", () => {
-    const files = [...scripts("plugin/src/"), ...scripts("Config/Scripts/Templater/")];
+test("no style set from code in Plainday, but the trailing links' measured width and the Task menu button's room", () => {
+    const files = scripts("plugin/src/");
     assert.ok(files.length > 40, "the files are there");
     assert.deepEqual(files.flatMap((path) => found(read(path), path)), []);
     assert.match(read("plugin/src/startup/trailingLinks.js"), MEASURED, "the measured width is still set per line");
