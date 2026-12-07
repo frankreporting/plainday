@@ -1,4 +1,4 @@
-// Tests for plugin/src/startup/newNoteGuard.js (OBS-171) and the two template guards that go with it. Run from
+// Tests for plugin/src/startup/newNoteGuard.js (OBS-171). Run from
 // the vault root: node --test "Config/Scripts/tests/*.test.mjs"
 // The class is loaded with vm, with a fake `app`. The last test reads
 // Templater's own code when it's installed in this folder (the dev vault), since the guard leans on
@@ -7,7 +7,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import { createRequire } from "node:module";
 import { classScript, readIndex, withWindow } from "../../../plugin/classShape.mjs";
 const { STARTUP } = readIndex("startup").exports;
 
@@ -15,7 +14,6 @@ const here = new URL(".", import.meta.url);
 const SOURCE = classScript("newNoteGuard.js");
 const NewNoteGuard = vm.runInContext(SOURCE + "\n;NewNoteGuard", withWindow(vm.createContext({})));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const arrivedNote = createRequire(import.meta.url)("../Templater/arrivedNote.js");
 
 test("arrived: a note with properties and nothing below them isn't new; an empty one, or one with text, is left to Templater", () => {
     // Not new: what a event log with no notes yet, or a person note, looks like when it arrives
@@ -36,12 +34,6 @@ test("arrived: a note with properties and nothing below them isn't new; an empty
         "<%* tR += 'daily note' %>\n",
         "---\nnot closed\n",
     ]) assert.equal(NewNoteGuard.arrived(text), false, JSON.stringify(text));
-});
-
-test("arrivedNote, Get Template's copy of the rule, agrees with the guard", () => {
-    for (const text of ["", "  \n", "---\ntags: person\n---\n", "---\r\ntags: x\r\n---\r\n", "\uFEFF---\n---\n", "---\ntags: x\n---\nBody\n", "Body\n", "---\nnot closed\n", null]) {
-        assert.equal(arrivedNote(text), NewNoteGuard.arrived(text), JSON.stringify(text));
-    }
 });
 
 // A fake app: one vault listener list, file texts by path, and Templater's set. `loaded`: Plainday
@@ -93,7 +85,7 @@ test("onCreate: a note created empty is noted as made here, by the file itself, 
     const { guard, pending, file, ctx } = setup();
     const made = file("Inbox/Untitled.md", "");
     await guard.onCreate(made);
-    assert.ok(ctx.window.newNoteGuardMadeHere.has(made), "Get Template lets it through once a base writes its properties");
+    assert.ok(ctx.window.newNoteGuardMadeHere.has(made), "a Templater script can let it through once a base writes its properties");
     made.path = "Inbox/Order toner.md";   // renamed straight away
     assert.ok(ctx.window.newNoteGuardMadeHere.has(made));
     const arrived = file("Reference/People/Rafe Oakes.md", "---\ntags: person\n---\n");
@@ -178,23 +170,6 @@ test("onTemplated: a note a template just made is held where it is now, once Tem
     await sleep(50);
     assert.ok(!pending.has(kept.path) && !pending.has(made.path) && !pending.has(opened.path), "and let go");
     assert.ok(pending.has("Inbox/Order toner.md"), "Templater's own entry is never touched");
-});
-
-test("Get Template stops on a note that already has properties when Templater's trigger runs it, before anything else", () => {
-    const text = fs.readFileSync(new URL("../../Templates/Get Template.md", here), "utf8");
-    const guard = text.indexOf("tp.config.run_mode === 2");
-    assert.ok(guard > 0, "the backstop is there");
-    assert.ok(guard < text.indexOf("tp.file.include"), "before any template is chosen");
-    assert.match(text, /tp\.user\.arrivedNote\(await app\.vault\.read\(tp\.config\.target_file\)\)/, "Templater's own script, not one of Plainday's classes");
-    assert.match(text, /!window\.newNoteGuardMadeHere\?\.has\(tp\.config\.target_file\)/, "a note made here passes");
-    assert.match(text.slice(guard, guard + 900), /new Notice\(why, 10000\);\s*throw new Error\(why\)/, "says why in its own notice, then stops");
-});
-
-test("Get Template has no log routes: a title starting with a date or !today is a note like any other (OBS-122)", () => {
-    const code = fs.readFileSync(new URL("../../Templates/Get Template.md", here), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
-    assert.doesNotMatch(code, /!today|\[\[Log\]\]|\[0-9\]\{4\}-/, "no route to the Log template");
-    assert.match(code, /tp\.file\.include\("\[\[Empty Note\]\]"\)/, "a dated title gets the Empty Note, like any other");
-    assert.equal(fs.readFileSync(new URL("../../Templates/Log.md", here), "utf8"), "", "and the Log template is content only, empty here");
 });
 
 test("the startup scripts start the guard", () => {

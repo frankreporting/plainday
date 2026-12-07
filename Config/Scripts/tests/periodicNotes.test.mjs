@@ -412,7 +412,7 @@ test("finish: a note that arrives with an old creation time (Sync), and one not 
     const f = finisher(v);
     assert.equal(f.onCreate(madeBy(v, `${DAYS}/2026-09-29.md`, "", 3 * 864e5)), null);
     for (const t of timers.splice(0)) t();
-    assert.ok(pending.has(`${DAYS}/2026-09-29.md`), "an empty one is still kept from Templater's trigger, whose Get Template has no periodic route");
+    assert.ok(pending.has(`${DAYS}/2026-09-29.md`), "an empty one is still kept from Templater's trigger");
     assert.equal(f.onCreate(madeBy(v, `${DAYS}/2026-09-30.md`, "## From the phone\n", 3 * 864e5)), null);
     assert.deepEqual(await leave(f), [], "one with text isn't waiting either");
     assert.equal(f.onCreate(madeBy(v, "Inbox/2026-09-23 Kickoff call.md", "")), null);

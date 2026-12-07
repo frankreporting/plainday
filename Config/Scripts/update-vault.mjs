@@ -4,7 +4,7 @@
 //
 //   node Config/Scripts/update-vault.mjs --vault <folder> [--dry-run] [--clone <folder>]
 //
-// It copies what the repository has under `Config/` (the templates, the Templater scripts, the bases
+// It copies what the repository has under `Config/` (the templates, the bases
 // and the manual), but the tests and the two scripts for working on the system (this one and
 // dev-vault.sh), plus README.md and CLAUDE.md. Plainday itself isn't one of them: a vault takes it
 // through BRAT, or the community directory once it's listed.

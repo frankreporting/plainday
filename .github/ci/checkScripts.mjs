@@ -6,7 +6,6 @@
 //   it, evaluates in a bare vm context to the class it declares. This catches a syntax error, or a
 //   class that needs something only Obsidian or another class gives while its module loads, which
 //   would break Plainday at startup, even when no test covers that script.
-// - Templater/*.js must parse (`node --check`).
 // - The tracked .obsidian/*.json files, Templater's data.json and the other tracked JSON must
 //   parse as JSON.
 // - Each class file sits in the folder its kind says, and its folder's index lists it: commands/
@@ -22,9 +21,7 @@ import vm from "node:vm";
 import { spawnSync } from "node:child_process";
 import { classFiles, FOLDERS, parse, readIndex, scriptOf } from "../../plugin/classShape.mjs";
 
-const SCRIPTS = "Config/Scripts";
 const SRC = "plugin/src";
-const TEMPLATER = `${SCRIPTS}/Templater`;
 
 // One class file's shape, and its class loaded in a fresh context; the problems, none when it's
 // fine
@@ -46,15 +43,6 @@ export function checkAll(root = ".") {
     const src = path.join(root, SRC);
     for (const f of classFiles(src)) {
         problems.push(...loadClass(fs.readFileSync(path.join(src, f), "utf8"), `${SRC}/${f}`));
-    }
-
-    const templaterDir = path.join(root, TEMPLATER);
-    for (const f of fs.readdirSync(templaterDir).filter((f) => f.endsWith(".js")).sort()) {
-        const r = spawnSync(process.execPath, ["--check", path.join(templaterDir, f)], { encoding: "utf8" });
-        if (r.status !== 0) {
-            const lines = r.stderr.trim().split("\n");
-            problems.push(`${TEMPLATER}/${f}: ${lines.find((l) => /Error/.test(l)) ?? lines[0]}`);
-        }
     }
 
     const tracked = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).stdout
