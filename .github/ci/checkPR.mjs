@@ -4,7 +4,9 @@
 //   or `Part of OBS-N`. A branch named `<user>/obs-N-<slug>` closes OBS-N on merge by itself, so
 //   its body must close the same issue, not another one and not just "Part of". A PR for a cluster
 //   of issues lists them after one keyword (`Closes OBS-65, OBS-66` or `… OBS-65 and OBS-66`),
-//   the way Linear reads it, and every issue in the list counts.
+//   the way Linear reads it, and every issue in the list counts. A PR that changes only the manual
+//   needs none: publishing the maintainer's edits to it (CLAUDE.md, "Docs site", OBS-385) is
+//   tied to no issue, and names one only when one applies.
 // - Docs gate: when system files change (Plainday's source, the class files in it and its
 //   manifest, the Templater and calendar scripts, the templates), the PR either changes one of DOCS
 //   (the manual or the README) or has a `## Docs` section saying why neither needs anything.
@@ -45,12 +47,16 @@ export function docsSection(body) {
     return out.join("\n").trim();
 }
 
-export function checkLinearLink({ body, branch }) {
+// The one file a PR may change without naming an issue: the manual, published (above)
+export const MANUAL = "Config/Manual.md";
+
+export function checkLinearLink({ body, branch, changed = [] }) {
     const problems = [];
     const links = [...(body ?? "").matchAll(LINK)].flatMap((m) =>
         [...m[2].matchAll(/OBS-(\d+)/gi)].map((i) => ({ word: m[1].toLowerCase(), n: Number(i[1]) })));
     const branchIssue = /(?:^|\/)obs-(\d+)(?:-|$)/i.exec(branch ?? "")?.[1];
-    if (!links.length) {
+    const manualOnly = changed.length > 0 && changed.every((f) => f === MANUAL);
+    if (!links.length && !manualOnly) {
         problems.push("PR body doesn't link a Linear issue: add `Closes OBS-N` (or `Part of OBS-N` for a PR that doesn't finish the issue)");
     }
     if (branchIssue) {
@@ -83,7 +89,7 @@ export function checkAll(env = process.env) {
         changed = r.stdout.split("\n").filter(Boolean);
     }
     return [
-        ...checkLinearLink({ body: env.PR_BODY, branch: env.PR_BRANCH }),
+        ...checkLinearLink({ body: env.PR_BODY, branch: env.PR_BRANCH, changed }),
         ...checkDocs({ body: env.PR_BODY, changed }),
     ];
 }

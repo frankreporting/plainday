@@ -15,6 +15,7 @@ import { checkVersionFiles, compareVersions, checkAll as checkVersion } from "./
 import { checkBaselineFiles, ruleTotals, checkAll as checkBaseline, BASELINE, ROOT_BASELINE } from "./checkBaseline.mjs";
 import { run as release, FILES as RELEASE_FILES, manifestAt as releaseManifestAt } from "./release.mjs";
 import { summary as lintSummary } from "./lintSummary.mjs";
+import { checkReadme, links as siteLinks } from "./checkSiteLinks.mjs";
 import { spawnSync } from "node:child_process";
 
 // ------------------------------------------------------------------ scripts load
@@ -142,6 +143,10 @@ test("Linear link: a closing line matching the branch's issue", () => {
     assert.match(checkLinearLink({ body: "Closes OBS-22", branch: "someone/obs-21-ci" })[0], /Closes OBS-21/);
     assert.match(checkLinearLink({ body: "Part of OBS-21", branch: "someone/obs-21-ci" })[0], /Part of/);
     assert.deepEqual(checkLinearLink({ body: "Closes OBS-21", branch: "someone/obs-210-other" }).length, 1);
+    // Publishing the manual names an issue only when one applies (OBS-385); anything more needs one
+    assert.deepEqual(checkLinearLink({ body: "Publish the manual", branch: "manual-2026-12-06", changed: ["Config/Manual.md"] }), []);
+    assert.match(checkLinearLink({ body: "Publish the manual", branch: "manual-2026-12-06", changed: ["Config/Manual.md", "README.md"] })[0], /doesn't link/);
+    assert.match(checkLinearLink({ body: "Publish the manual", branch: "someone/obs-21-ci", changed: ["Config/Manual.md"] })[0], /Closes OBS-21/);
 });
 
 test("Linear link: a cluster lists its issues after one keyword", () => {
@@ -680,4 +685,28 @@ test("publish does nothing for a released version, and stops when GitHub can't s
     } finally {
         for (const x of [ok, noMain, badVersion]) fs.rmSync(x.root, { recursive: true, force: true });
     }
+});
+
+// ------------------------------------------------------------------ README links to plainday.net
+
+test("the README's links to plainday.net land on a built page and heading; a link to the manual on GitHub fails", () => {
+    const dist = fs.mkdtempSync(path.join(os.tmpdir(), "dist-"));
+    fs.writeFileSync(path.join(dist, "index.html"), "<h1>Home</h1>");
+    fs.mkdirSync(path.join(dist, "daily-notes"));
+    fs.writeFileSync(path.join(dist, "daily-notes", "calendar-sync.html"), '<h1 id="calendar-sync">Calendar sync</h1><h2 id="safety">Safety</h2>');
+    fs.writeFileSync(path.join(dist, "settings.html"), '<h1 id="settings">Settings</h1>');
+    const readme = [
+        "Home: [site](https://plainday.net) and [again](https://plainday.net/).",
+        "[Sync](https://plainday.net/daily-notes/calendar-sync) and [its safety](https://plainday.net/daily-notes/calendar-sync#safety).",
+        "[Gone](https://plainday.net/clients) and [no heading](https://plainday.net/settings#folders).",
+        "[Old](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#settings), [the file](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md).",
+        "[Other](https://github.com/frankreporting/plainday/issues) and [the README](https://github.com/frankreporting/plainday/blob/main/README.md).",
+    ].join("\n");
+    assert.equal(siteLinks(readme).length, 10);
+    assert.deepEqual(checkReadme(readme, dist), [
+        "README.md:3: https://plainday.net/clients: the site has no page /clients",
+        "README.md:3: https://plainday.net/settings#folders: the page has no heading #folders",
+        "README.md:4: links the manual on GitHub (https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#settings); link its page on plainday.net",
+        "README.md:4: links the manual on GitHub (https://github.com/frankreporting/plainday/blob/main/Config/Manual.md); link its page on plainday.net",
+    ]);
 });

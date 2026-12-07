@@ -28,7 +28,7 @@ A day in a daily note:
 - [ ] Water the plants
 ```
 
-`[<]` is an event, with its end time under it, `[ ]` an open task, `[/]` started, `[x]` done, `[>]` sent to another day and `[-]` canceled. ⭕ links the project the time counts for, 🚩 the due date and ⋯ the task's own note, and 🆓 marks time you won't bill. **[The manual](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md)** describes it all: [the daily notes](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#daily-notes), what each command does, and how the time report and the calendar sync decide what they write.
+`[<]` is an event, with its end time under it, `[ ]` an open task, `[/]` started, `[x]` done, `[>]` sent to another day and `[-]` canceled. ⭕ links the project the time counts for, 🚩 the due date and ⋯ the task's own note, and 🆓 marks time you won't bill. **[The manual](https://plainday.net/introduction)** describes it all: [the daily notes](https://plainday.net/daily-notes), what each command does, and how the time report and the calendar sync decide what they write.
 
 ## Install
 
@@ -85,7 +85,7 @@ Plainday sets no hotkeys. These are suggested (*Settings → Hotkeys*, search "P
 
 ## Commands
 
-All of them are in the command palette as "Plainday: …". [The manual's *Commands*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#commands) says exactly what each one does.
+All of them are in the command palette as "Plainday: …". [The manual's *Commands*](https://plainday.net/commands) says exactly what each one does.
 
 | Command | What it does |
 | --- | --- |
@@ -104,14 +104,14 @@ All of them are in the command palette as "Plainday: …". [The manual's *Comman
 | Plan | Opens the next 2 to 5 daily notes side by side |
 | Sync calendars | Downloads your calendars and writes their events into your daily notes |
 | Time report | Writes time totals into project, area, weekly, monthly and yearly notes, and each project's timesheet |
-| Invoice | Makes a draft invoice from a project's unbilled time, billed to the client its `client` links ([*Clients*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#clients)), asking who that is when it can't tell; or marks an invoice sent, paid or canceled |
+| Invoice | Makes a draft invoice from a project's unbilled time, billed to the client its `client` links ([*Clients*](https://plainday.net/clients)), asking who that is when it can't tell; or marks an invoice sent, paid or canceled |
 | View error logs | Opens the list of Problems the time report and the calendar sync found |
 
 The Obsidian command-line tool runs them from a terminal too: `obsidian command id=plainday:add-note`.
 
 ## Settings
 
-Everything is in **Settings → Plainday**: the folders for projects, the Inbox and the archive, and where the periodic notes go; your templates for each kind of note; the date format Plainday writes in (*Dates*, your daily notes' as it comes); your details for invoices and the folder they go in; the tables; the editor; and your calendars. *Copy* and *Paste*, at the top, carry the settings to another device or keep a backup. The copy holds your calendar links, so keep it private. [The manual's *Settings*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#settings) says what each one does.
+Everything is in **Settings → Plainday**: the folders for projects, the Inbox and the archive, and where the periodic notes go; your templates for each kind of note; the date format Plainday writes in (*Dates*, your daily notes' as it comes); your details for invoices and the folder they go in; the tables; the editor; and your calendars. *Copy* and *Paste*, at the top, carry the settings to another device or keep a backup. The copy holds your calendar links, so keep it private. [The manual's *Settings*](https://plainday.net/settings) says what each one does.
 
 ## Calendars
 
@@ -124,7 +124,7 @@ Plainday reads a calendar from its private link. In **Settings → Plainday → 
 
 Then *Sync calendars* downloads them and writes their events into your daily notes. Events arrive when you run it; syncing on a schedule is coming. For now, only one device can sync, and your other devices pick up the events through whatever vault sync you use.
 
-Each link works like a password, so Plainday keeps it in that device's secret storage, never in a note or its settings file, and *Paste* carries it to another device. The sync is tested with Google and iCloud private links and calendars published from Outlook. Outlook isn't fully tested (see *Known limitations*); if you sync an Outlook calendar, please [open an issue](https://github.com/frankreporting/plainday/issues) saying what you see. [The manual's *Calendar sync*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#calendar-sync) has the rest.
+Each link works like a password, so Plainday keeps it in that device's secret storage, never in a note or its settings file, and *Paste* carries it to another device. The sync is tested with Google and iCloud private links and calendars published from Outlook. Outlook isn't fully tested (see *Known limitations*); if you sync an Outlook calendar, please [open an issue](https://github.com/frankreporting/plainday/issues) saying what you see. [The manual's *Calendar sync*](https://plainday.net/daily-notes/calendar-sync) has the rest.
 
 ## Privacy and your files
 
@@ -142,10 +142,10 @@ Everything else it writes because you ran a command.
 
 ## Known limitations
 
-- **A tick in a hover preview, a canvas card or a note embedded in another changes only that line.** A sent task then shows done on one line and open on its other, which the time report lists under Problems. Tick a sent task in its own tab instead ([*Checking off a task*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#checking-off-a-task)).
-- **Calendars sync only when you run *Sync calendars*, and from one device** ([*Calendar sync*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#calendar-sync)).
-- **Outlook isn't fully tested.** An all-day repeating event from an Outlook calendar doesn't sync. A published Outlook calendar carries no guests, so an invitation you declined there still shows. A calendar published from your own Outlook or Microsoft 365 account hasn't been tried ([*Calendar sync*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#calendar-sync)).
-- **A periodic note's name must hold its whole date.** Notes named without part of it, such as a week named `W40` in its year's folder, aren't found, and the settings say so ([*Periodic notes*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#periodic-notes)).
+- **A tick in a hover preview, a canvas card or a note embedded in another changes only that line.** A sent task then shows done on one line and open on its other, which the time report lists under Problems. Tick a sent task in its own tab instead ([*Checking off a task*](https://plainday.net/daily-notes/checking-off-a-task)).
+- **Calendars sync only when you run *Sync calendars*, and from one device** ([*Calendar sync*](https://plainday.net/daily-notes/calendar-sync)).
+- **Outlook isn't fully tested.** An all-day repeating event from an Outlook calendar doesn't sync. A published Outlook calendar carries no guests, so an invitation you declined there still shows. A calendar published from your own Outlook or Microsoft 365 account hasn't been tried ([*Calendar sync*](https://plainday.net/daily-notes/calendar-sync)).
+- **A periodic note's name must hold its whole date.** Notes named without part of it, such as a week named `W40` in its year's folder, aren't found, and the settings say so ([*Periodic notes*](https://plainday.net/settings#periodic-notes)).
 
 ## Try the demo vault
 
@@ -172,4 +172,4 @@ Plainday also ships code from other projects, each under its own license, with i
 
 The plugin's code is in `plugin/src/`. In a clone that Obsidian doesn't open as a vault, with Node 20 or later, run `npm ci` once; then `npm run build` builds `main.js`, `npm test` tests it, and `npm run lint` runs Obsidian's lint. `node --test "Config/Scripts/tests/*.test.mjs"` runs the rest of the tests. GitHub Actions runs all of them on every pull request.
 
-[`CLAUDE.md`](https://github.com/frankreporting/plainday/blob/main/CLAUDE.md) has the workflow and the privacy rule: nothing from a real vault in code, tests, sample notes, commits or pull requests. [The manual's *Working on the system*](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#working-on-the-system) has the rest, including the script that copies this repository's templates and manual into a vault of your own.
+[`CLAUDE.md`](https://github.com/frankreporting/plainday/blob/main/CLAUDE.md) has the workflow and the privacy rule: nothing from a real vault in code, tests, sample notes, commits or pull requests. [The manual's *Working on the system*](https://plainday.net/working-on-the-system) has the rest, including the script that copies this repository's templates and manual into a vault of your own.

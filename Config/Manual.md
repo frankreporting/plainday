@@ -6,16 +6,16 @@ tags:
 
 How the system works: the folders, the notes, the lines in a daily note, and what each command and script does to them. `README.md` covers installing it; this is the reference for using it, and the spec that anyone (or any agent) editing the vault should follow.
 
-**If this manual and the scripts ever disagree, the scripts win**, and this manual should be fixed to match. The scripts are in `Config/Scripts/`, with tests in `Config/Scripts/tests/`.
-
 Examples come from the demo vault, a made-up freelancer's notes from late August to mid-September 2026. Every person, client and amount in them is invented.
 
 ## About
 
-The system borrows from PARA and from atomic note-taking. For projects and tasks it takes the keyboard-first speed of Things 3, the markdown scheduling of NotePlan, and two principles from Marcus Olsson's [Projects plugin](https://github.com/marcusolsson/obsidian-projects):
+The system borrows from PARA and from atomic note-taking. For projects and tasks it takes the keyboard-first speed of [Things 3](https://culturedcode.com/things/), the markdown scheduling of [NotePlan](https://noteplan.co/), and two principles from Marcus Olsson's [Projects plugin](https://github.com/marcusolsson/obsidian-projects):
 
 - **Leave no trace:** if you move to another system, everything you need is still in your notes, with nothing to clean up.
 - **Keep it native:** use Obsidian's own features wherever possible.
+
+If Obsidian isn't for you, I highly recommend Things and NotePlan.
 
 Every task is a markdown checklist line you can reach from the keyboard, and each day gets its own daily note rather than an automatic Today view: tasks don't pile up in one place, and catching up is something you schedule rather than something every morning forces on you.
 
@@ -27,21 +27,21 @@ Every configuration file lives in one `Config` folder; the other top-level folde
 Archive/                         finished projects, moved here whole
 Config/                          the system: templates, scripts, bases, this manual
   Bases/                         Bases views (and the Invoices base, in a vault with no invoice folder)
-  Error Log.md                   every Problem in one place (see The error log)
   Scripts/                       Templater, Calendar, tests
   Templates/
+  Error Log.md                   every Problem in one place (see The error log)
 Inbox/                           new notes that haven't been filed
 Projects/
-  Projects.base                  the projects, active and inactive, opened as a file
-  Freelance/                     an area: folder + folder note tagged #area
-    Freelance.md
-    Kestrel Outfitters 2026/     a project: folder + folder note tagged #project
+  🗃️ Freelance/                  an area: folder + folder note tagged #area
+    ⭕ Kestrel Outfitters 2026/  a project: folder + folder note tagged #project
+      ›logs/                     the project's log notes
+      ⭕ Kestrel Fall Catalog/   a sub-project: a project folder inside a project
       Kestrel Outfitters 2026.md
       Kestrel Outfitters 2026 timesheet.md   every entry, with its invoice (the time report writes it)
       Draft homepage wireframes.md   a task note (#task)
-      ›logs/                     the project's log notes
-      Kestrel Fall Catalog/      a sub-project: a project folder inside a project
-  Household/                     an area with only task notes
+    Freelance.md
+  🗃️ Household/                  an area with only task notes
+  Projects.base                  the projects, active and inactive, opened as a file
 Reference/
   Entities/                      organizations, the clients among them tagged client: a client folder (see Clients)
   Invoices/                      every invoice, with Invoices.base as the folder's note: the invoice folder (see Settings)
@@ -286,7 +286,7 @@ Weeks, and the weekly, monthly and yearly notes' names, follow your week setting
 - **A subtask's day in another project than its task note or log:** a task and everything under it share one project, so a subtask's day line (the line with its ID in a daily, weekly, monthly or yearly note) names the project its task note or log is filed in. A day line that names another, or none while the note is filed in a project, or one while the note waits in the `Inbox`, is listed as a *Project disagreement*, with the line's title, the project it counts toward and its note's. The fix: *Add project link* on the subtask's day line, picking its note's project to keep it with its task, or another to take it out of the note as a task of its own; or *Move to project* on the task note, which moves the whole task. Where neither can, the Problem says to set the line's ⭕ to the note's project by hand: a note filed in a finished project, which isn't in their menus, or a task note or log in `Archive`, where no command works. Its time counts toward the project the line names until you fix it, so it's listed on both projects' notes and timesheets, its entries are ⚠️ on the timesheet of the project the line names, it's in *Fix first?*, and it's on the reports of its line's week, month and year. A nested task *Schedule* sent on its own is a subtask too: its `[>]` line, under its task in the note, is its line there. A task note or log in `Archive` is compared too; a ↗ alone, and the subtask's own line in the note, decide nothing.
 - **A nested task's note in another project than its task:** a nested task's note (the one its ⋯ links) is filed in its task's project. One filed in another project, or waiting in the `Inbox`, is listed as a *Project disagreement* on both projects' notes, and on its day's reports when the line is on a day. The fix: *Move to project* on the note, picking its task's project. A note in `Archive` is moved by hand. Nothing is listed while its task has no project. Its task's time counts either way, so it's not in *Fix first?*.
 - **A task whose deadlines differ:** two 🚩 on its lines that name different days, or its task note's `due` and a 🚩 on one of its lines. A task's lines are the ones *Due date* writes: those with its ID and those whose ⋯ links its note, done, forwarded and canceled lines included. A subtask keeps its own deadline, so its lines aren't compared with its task note's `due`. So does a nested task: its 🚩 is compared with its own note's `due` and with any other line that links that note, never with its task's. A `due` that isn't a date isn't compared, nor is a log's, a plain note's or a project's own. The Problem names the task's dates but not where each one is, since a new deadline is the fix: run *Due date* on any line of the task to give it one. Each report says it once: the reports of the weeks, months and years its lines with a 🚩 are in, and the task's project. A line in a monthly note is the month's and the year's, not a week's. *Due date* doesn't change a note in `Archive`, so the Problem says to change that one by hand, after *Due date*, or in its place when every line is there. Nor does it change a `due` written another way than *Add note* writes it (with a comment, say): the Problem says so when the report has read that note, and *Due date*'s notice says so either way. Lines in `Archive` make a task of their own, apart from the lines in the system, since *Due date* never reads them. A deadline doesn't change what's billed, so it's not in *Fix first?*.
-- **A link to a day whose label shows another day:** a 🚩, a forward date or the date in front of an older sent line whose label shows a month and day (`🚩 9/19`, `9/16`) other than the day the link names (9/18's daily note). Plainday goes by the note the link names, so it counts on that day; the label only looks wrong. For a 🚩, run *Due date* on the line to set the deadline again; for the others, fix the label or the link by hand. A label is read in the date format set now (*Settings → Dates*): one written in another format isn't compared, nor is a label without a month and day, nor a link to a week, a month or a year. It's listed on the line's reports and its project's, not in *Fix first?*.
+- **A link to a day whose label shows another day:** a 🚩 or a forward date whose label shows a month and day (`🚩 9/19`, `9/16`) other than the day the link names (9/18's daily note). Plainday goes by the note the link names, so it counts on that day; the label only looks wrong. For a 🚩, run *Due date* on the line to set the deadline again; for a forward date, fix the label or the link by hand. A label is read in the date format set now (*Settings → Dates*): one written in another format isn't compared, nor is a label without a month and day, nor a link to a week, a month or a year. It's listed on the line's reports and its project's, not in *Fix first?*.
 
 Only the notes in the system and in `Archive` are checked: a checklist anywhere else is a plain checklist, and is never listed.
 
@@ -376,6 +376,8 @@ With the [Better Markdown Tables](https://github.com/frankreporting/selectable-t
 
 In daily notes, links to other notes go at the **end** of the line, each with a symbol alias:
 
+![The links that end a task line in the demo, as Live Preview shows them above their markdown, with the project, due date, forward date, task note and task ID labeled in both, in the same order; the ID is hidden on screen](Images/link-order.png)
+
 | Symbol | Points to | Added by | Example |
 | --- | --- | --- | --- |
 | ⋯ | The line's own note: a task's note, or an event's log note | *Add note*, *Schedule*, the calendar sync, *New event log* | `[[Task name\|⋯]]` |
@@ -431,8 +433,6 @@ Kestrel Outfitters 2026   - [x] Draft homepage wireframes [[2026-09-15#^w2h5nf|9
 	- In Live Preview, *TrailingLinks* hides the ID until the cursor reaches the end of the line; a second End or the arrow keys show it.
 - **Order:** the text, the ⭕ or 🗃️, the 🚩 due date, the forward date, the ⋯ to the task's own note, the ↗ to the note it was sent from, then the task's ID, which ends the line: the order they show in. On an event line it's the title, ℹ️, 🆓, any ⭕, then the log's ⋯, as the calendar sync writes it. Links in another order are still read.
 
-![The links that end a task line in the demo, as Live Preview shows them above their markdown, with the project, due date, forward date, task note and task ID labeled in both, in the same order; the ID is hidden on screen](Images/link-order.png)
-
 **How they look.** In Live Preview, the *TrailingLinks* startup script draws these links small, at the right of the line's last row, the way Things shows a deadline. Only the display changes; the line stays as it's written.
 
 - **Which links:** only 🚩, forward date, ⋯, ↗, ⭕ and 🗃️ links at the end of a task or event line, ahead of the task's ID if it has one. A person, a link in the middle of the text, or an old event whose title is its log link stays where it is.
@@ -450,22 +450,6 @@ Kestrel Outfitters 2026   - [x] Draft homepage wireframes [[2026-09-15#^w2h5nf|9
 	- → from the end of the text opens the first link for editing, and the line reads as its markdown until the cursor leaves the links.
 	- *Task menu* opens any of them from anywhere on the line, past the ID too: its ⋯, ⭕, 🚩 and ↗, and the task's other days (see *Task menu*).
 - **Elsewhere:** source mode and reading view show the links as written.
-
-### Links at the start of a line: older sent lines
-
-Before task IDs, a sent line had a link to the day (or week, month, year) it was sent to as the **first** thing after the checkbox, a breadcrumb on `[>]` lines in notes that aren't daily notes. The scripts now write that link at the end of the line, as the forward date (see *Links at the end of a line*), and still read the old form.
-
-```markdown
-- [>] [[2026-09-18|9/18]] Sign-off call on Friday
-- [>] [[2026w41|Wk of 10/4]] Book the photographer
-- [>] [[2026-09|Sep. 2026]] Collect member photos for the October issue
-- [>] [[2027]] Plan the spring sale
-```
-
-- **Schedule rewrites an older line when you schedule it again.** It matches the line to the task's open line on that day, the one line with the same title that links back to this note, and writes both the new way: the text, the forward date, the ID. If that day's line was worked on and forwarded since (it's `[>]` and has an ID), the older line takes that ID instead, with its forward date pointing where the task is now (its open line, or its done line), and the task's open line moves from there. With no single match it's treated as a first send. Moving or forwarding the task from its day leaves the older line as it is.
-- **The time report doesn't flag an older line** as a forward-date Problem. It has no ID to check.
-- **The calendar sync's forwarded events** keep the date in front until they move to the new form (OBS-183). Schedule won't touch a forwarded event.
-- A day's alias is its day and month in the date format (`9/17` in the demo, `17.09.` under `DD.MM.YYYY`; see *Settings → Dates*), with no year; a week's is `Wk of` and its first day the same way (`Wk of 9/20`), a month's its short name and year (`Oct. 2026`), and a year is linked by its name alone.
 
 ### What Schedule does to a line
 
@@ -1421,9 +1405,7 @@ The periodic notes aren't among them: Plainday makes and finishes those, and kee
 
 ## Plugins
 
-**Required:** Plainday, the plugin this repository builds from the class files in `plugin/src/`, installed from the community directory, or through BRAT for beta builds (see the README); and the core Daily notes and Bases plugins.
-
-**Recommended:**
+**Plainday works on its own,** with no other plugin to install. Its daily notes follow Obsidian's core Daily notes plugin, which a new vault has on, or Notebook Navigator's calendar if you'd rather (*Settings → Plainday → Folders → Periodic notes*). Each plugin below adds something to what it does:
 
 - [Templater](https://github.com/SilentVoid13/Templater): runs the Templater code in your own templates for task notes, logs, projects, areas, clients and periodic notes; without it, a template's `{{title}}`, `{{date}}` and `{{time}}` are filled in. Its trigger on new file creation, with `Config/Templates/Get Template.md` and the script folder `Config/Scripts/Templater`, gives people and entities their templates (see *Templates*).
 
@@ -1434,6 +1416,8 @@ The periodic notes aren't among them: Plainday makes and finishes those, and kee
 
 ## Working on the system
 
+**If this manual and Plainday's code ever disagree, the code wins**, and this manual should be fixed to match. The code is in `plugin/src/`, with tests in `Config/Scripts/tests/` and `plugin/test/`.
+
 Changes go through pull requests from a git worktree, and are tested one at a time in a clone of the repository opened as its own vault, with `Config/Scripts/dev-vault.sh`. The tests run with `node --test "Config/Scripts/tests/*.test.mjs"` from the vault root. `CLAUDE.md` has the workflow and the privacy rule, and the README's *Working on Plainday* the build, tests and lint. GitHub Actions (`.github/workflows/ci.yml`) runs them on every pull request, with the checks in `.github/ci/`, each describing its inputs at the top; merging a pull request that raises Plainday's version makes a draft release, which is then published with its notes from Linear (`CLAUDE.md`, *Releases*).
 
 - **A vault that uses this repository's templates takes them from a clone,** outside Obsidian: `node Config/Scripts/update-vault.mjs --vault <folder>`, with Node 20 or later, from a clone kept outside the vault. Your own vault is never a copy of the repository, since the sample notes' paths would collide with your notes.
@@ -1441,5 +1425,6 @@ Changes go through pull requests from a git worktree, and are tested one at a ti
 	- **What it never touches:** your notes, your own files in `Config/`, and your Obsidian settings. The demo's two bases outside `Config/`, `Projects/Projects.base` and `Reference/Invoices/Invoices.base`, aren't copied either: put a copy beside your projects and your invoices once.
 	- **A file you've edited** is listed and left as it is (to take the repository's version, delete yours and run it again), and nothing is ever removed: a file the repository dropped is listed once and stays as yours. The vault's `Config/Scripts/update-manifest.json` records what was copied, which is how your edits are told apart from an old version, and a run that stops partway picks up from there next time.
 	- Plainday itself comes from the community directory, or BRAT for beta builds.
+- **This manual is also [plainday.net](https://plainday.net),** a page per section, rebuilt a few minutes after each merge to `main` that changes it. Edit `Config/Manual.md` in the repository: a vault's copy never reaches the site. Renaming a section changes its page's address, and CI says when a README link no longer lands.
 - **Plainday is built from the scripts:** `npm run build`, in a worktree, bundles every class file in `plugin/src/commands/`, `startup/` and `shared/` with the plugin's own code in `plugin/src/` into `main.js`, and `npm test` tests the bundle. A saved script changes nothing in a vault running Plainday until it's built and the plugin reloaded; `dev-vault.sh test` does both for the dev vault. npm never runs in a folder Obsidian opens as a vault.
 - **Testing the calendar sync:** the repository holds no real calendar. `node plugin/test/calendarFeeds.mjs serve`, in a worktree, serves invented calendars (Studio, Home, Library and Big) on this computer; add their links in a test vault's settings. `plainday.CalendarSync.forgetCache()` by `eval` makes a device forget what it remembers, so the next run is a first one.

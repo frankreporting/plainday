@@ -23,8 +23,8 @@ jobs:
           node-version: 22
       - name: Install zsh (the calendar sync script runs under it)
         run: command -v zsh >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q zsh)
-      - name: Vault tests and CI-check tests
-        run: node --test "Config/Scripts/tests/*.test.mjs" .github/ci/*.test.mjs
+      - name: Vault tests, CI-check tests and the site's tests
+        run: node --test "Config/Scripts/tests/*.test.mjs" .github/ci/*.test.mjs site/*.test.mjs
 
   scripts:
     name: Scripts load, settings parse
@@ -95,14 +95,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Whether this PR changes the site or the manual
+      # The README too, since its links to the manual go to the site's pages (OBS-385)
+      - name: Whether this PR changes the site, the manual or the README
         id: changed
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git diff --quiet "$BASE_SHA"...HEAD -- site Config/Manual.md .github/workflows/site.yml; then
+          if git diff --quiet "$BASE_SHA"...HEAD -- site Config/Manual.md README.md .github/workflows/site.yml .github/ci/checkSiteLinks.mjs; then
             echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "Neither the site nor the manual changed; nothing to build."
+            echo "Neither the site, the manual nor the README changed; nothing to build."
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
@@ -119,6 +120,9 @@ jobs:
         if: steps.changed.outputs.build == 'true'
         run: npm run build
         working-directory: site
+      - name: The README's links to the manual land on the site
+        if: steps.changed.outputs.build == 'true'
+        run: node .github/ci/checkSiteLinks.mjs
 
   privacy:
     name: Privacy
