@@ -2,24 +2,26 @@
 // .github/workflows/site.yml builds the site and deploys it to GitHub Pages on a merge to main.
 import path from "node:path";
 import { defineConfig } from "vitepress";
-import { MANUAL_PATH, readManual, slugify, writeManual } from "../manual.mjs";
+import { DOCS_PATH, readManual, slugify, writeManual } from "../manual.mjs";
 
-// The manual's menu, from its sections (OBS-385)
+// The manual's menu, from its contents note (OBS-385, OBS-407)
 const { sidebar } = readManual();
 
-// The preview rewrites the manual's pages when the manual is saved, so it follows the manual as
-// it's written, wherever it is (PLAINDAY_MANUAL, manual.mjs). A new or renamed section changes the
-// menu in place: VitePress's own restart leaves the server down when it runs in the background
+// The preview rewrites the manual's pages when a note in its folder is saved, added or removed, so
+// it follows the manual as it's written, wherever it is (PLAINDAY_MANUAL, manual.mjs). A new or
+// moved page changes the menu in place: VitePress's own restart leaves the server down when it runs
+// in the background
 let site;
+const inDocs = (file) => !path.relative(DOCS_PATH, path.resolve(file)).startsWith("..");
 const followManual = {
     name: "plainday-manual",
     configResolved(config) {
         site = config.vitepress?.site;
     },
     configureServer(server) {
-        server.watcher.add(MANUAL_PATH);
-        server.watcher.on("change", (file) => {
-            if (path.resolve(file) !== MANUAL_PATH) return;
+        server.watcher.add(DOCS_PATH);
+        server.watcher.on("all", (event, file) => {
+            if (!["add", "change", "unlink"].includes(event) || !inDocs(file)) return;
             try {
                 const { sidebar: menu } = writeManual(server.config.root);
                 if (!site || JSON.stringify(menu) === JSON.stringify(site.themeConfig.sidebar)) return;

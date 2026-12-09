@@ -4,9 +4,10 @@
 //
 //   node Config/Scripts/update-vault.mjs --vault <folder> [--dry-run] [--clone <folder>]
 //
-// It copies what the repository has under `Config/` (the templates, the bases
-// and the manual), but the tests and the two scripts for working on the system (this one and
-// dev-vault.sh), plus README.md and CLAUDE.md. Plainday itself isn't one of them: a vault takes it
+// It copies what the repository has under `Config/` (the templates and the
+// bases), but the tests and the two scripts for working on the system (this one and dev-vault.sh),
+// plus README.md and CLAUDE.md. The manual isn't one of them: it's plainday.net, from the notes in
+// Docs/ (OBS-407). Plainday itself isn't one of them: a vault takes it
 // through BRAT, or the community directory once it's listed.
 //
 // - **From `main` in git, not from the clone's folder.** The clone doubles as the dev vault, where a

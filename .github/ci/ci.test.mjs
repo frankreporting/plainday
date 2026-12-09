@@ -139,10 +139,12 @@ test("Linear link: a closing line matching the branch's issue", () => {
     assert.match(checkLinearLink({ body: "Closes OBS-22", branch: "someone/obs-21-ci" })[0], /Closes OBS-21/);
     assert.match(checkLinearLink({ body: "Part of OBS-21", branch: "someone/obs-21-ci" })[0], /Part of/);
     assert.deepEqual(checkLinearLink({ body: "Closes OBS-21", branch: "someone/obs-210-other" }).length, 1);
-    // Publishing the manual names an issue only when one applies (OBS-385); anything more needs one
-    assert.deepEqual(checkLinearLink({ body: "Publish the manual", branch: "manual-2026-12-06", changed: ["Config/Manual.md"] }), []);
-    assert.match(checkLinearLink({ body: "Publish the manual", branch: "manual-2026-12-06", changed: ["Config/Manual.md", "README.md"] })[0], /doesn't link/);
-    assert.match(checkLinearLink({ body: "Publish the manual", branch: "someone/obs-21-ci", changed: ["Config/Manual.md"] })[0], /Closes OBS-21/);
+    // Publishing the manual's notes and images names an issue only when one applies (OBS-385,
+    // OBS-407); anything more needs one
+    assert.deepEqual(checkLinearLink({ body: "Publish the manual", branch: "manual-2026-12-06", changed: ["Docs/Settings.md", "Docs/Commands/Plan.md", "Docs/Images/shot.png"] }), []);
+    assert.match(checkLinearLink({ body: "Publish the manual", branch: "manual-2026-12-06", changed: ["Docs/Settings.md", "README.md"] })[0], /doesn't link/);
+    assert.match(checkLinearLink({ body: "Publish the manual", branch: "manual-2026-12-06", changed: ["Config/Images/shot.png"] })[0], /doesn't link/);
+    assert.match(checkLinearLink({ body: "Publish the manual", branch: "someone/obs-21-ci", changed: ["Docs/Settings.md"] })[0], /Closes OBS-21/);
 });
 
 test("Linear link: a cluster lists its issues after one keyword", () => {
@@ -156,16 +158,17 @@ test("Linear link: a cluster lists its issues after one keyword", () => {
     assert.match(checkLinearLink({ body: "Part of OBS-65, OBS-66", branch: "someone/obs-66-due" })[0], /Part of/);
 });
 
-test("docs gate: only system changes need it; the manual, the README or a Docs section saying why", () => {
+test("docs gate: only system changes need it; a page of the manual, the README or a Docs section saying why", () => {
     const script = ["plugin/src/commands/plan.js"];
     assert.deepEqual(checkDocs({ body: "", changed: ["Welcome.md", "Config/Bases/Projects.base"] }), []);
     assert.match(checkDocs({ body: "Closes OBS-1", changed: script })[0], /## Docs/);
-    assert.deepEqual(checkDocs({ body: "", changed: [...script, "Config/Manual.md"] }), []);
+    assert.deepEqual(checkDocs({ body: "", changed: [...script, "Docs/Commands/Plan.md"] }), []);
     assert.deepEqual(checkDocs({ body: "", changed: [...script, "README.md"] }), []);
+    assert.match(checkDocs({ body: "", changed: [...script, "Documents/Plan.md"] })[0], /## Docs/, "only the Docs folder");
     assert.match(checkDocs({ body: "## Docs\n\n## Test plan\nx", changed: script })[0], /must say why/);
     assert.deepEqual(checkDocs({ body: "## Docs\nInternal refactor, nothing a user sees.", changed: script }), []);
-    assert.deepEqual(checkDocs({ body: "", changed: ["Config/Templates/Task.md", "Config/Manual.md"] }), []);
-    assert.match(checkDocs({ body: "", changed: ["Config/Scripts/Calendar/sync-calendar.sh"] })[0], /Manual\.md and README\.md/);
+    assert.deepEqual(checkDocs({ body: "", changed: ["Config/Templates/Task.md", "Docs/Docs.md"] }), []);
+    assert.match(checkDocs({ body: "", changed: ["Config/Scripts/Calendar/sync-calendar.sh"] })[0], /neither the manual's pages \(Docs\/\) nor README\.md did/);
 });
 
 test("OBS-81: a numbered folder the vault dropped is caught, in any case; plain names and other numbers aren't", () => {
@@ -188,7 +191,7 @@ test("OBS-81: no tracked file names a numbered folder", () => {
 test("the docs gate counts Plainday's source and manifest as system files", () => {
     assert.match(checkDocs({ body: "", changed: ["plugin/src/main.js"] })[0], /system files changed \(plugin\/src\/main\.js\)/);
     assert.match(checkDocs({ body: "", changed: ["manifest.json"] })[0], /system files changed/);
-    assert.deepEqual(checkDocs({ body: "", changed: ["plugin/src/main.js", "Config/Manual.md"] }), []);
+    assert.deepEqual(checkDocs({ body: "", changed: ["plugin/src/main.js", "Docs/Settings.md"] }), []);
     assert.deepEqual(checkDocs({ body: "", changed: ["package-lock.json"] }), [], "the build's tools aren't");
 });
 
@@ -697,12 +700,15 @@ test("the README's links to plainday.net land on a built page and heading; a lin
         "[Gone](https://plainday.net/clients) and [no heading](https://plainday.net/settings#folders).",
         "[Old](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#settings), [the file](https://github.com/frankreporting/plainday/blob/main/Config/Manual.md).",
         "[Other](https://github.com/frankreporting/plainday/issues) and [the README](https://github.com/frankreporting/plainday/blob/main/README.md).",
+        "[A page](https://github.com/frankreporting/plainday/blob/main/Docs/Settings.md), [the folder](https://github.com/frankreporting/plainday/tree/main/Docs) and [another](https://github.com/frankreporting/plainday/tree/main/Documents).",
     ].join("\n");
-    assert.equal(siteLinks(readme).length, 10);
+    assert.equal(siteLinks(readme).length, 13);
     assert.deepEqual(checkReadme(readme, dist), [
         "README.md:3: https://plainday.net/clients: the site has no page /clients",
         "README.md:3: https://plainday.net/settings#folders: the page has no heading #folders",
         "README.md:4: links the manual on GitHub (https://github.com/frankreporting/plainday/blob/main/Config/Manual.md#settings); link its page on plainday.net",
         "README.md:4: links the manual on GitHub (https://github.com/frankreporting/plainday/blob/main/Config/Manual.md); link its page on plainday.net",
+        "README.md:6: links the manual on GitHub (https://github.com/frankreporting/plainday/blob/main/Docs/Settings.md); link its page on plainday.net",
+        "README.md:6: links the manual on GitHub (https://github.com/frankreporting/plainday/tree/main/Docs); link its page on plainday.net",
     ]);
 });

@@ -1,13 +1,10 @@
 // plainday.net's home page (OBS-384): VitePress's home layout, as the page's frontmatter. pages.mjs
 // writes it into the generated page, since nothing under site/ is committed as Markdown: Obsidian
 // would show it as a note in the dev and demo vaults. The words come from the README's opening.
-import { FIRST_PAGE } from "./manual.mjs";
-
-// The manual's first page on the site (OBS-385)
-export const MANUAL = FIRST_PAGE;
 export const INSTALL = "https://community.obsidian.md/plugins/plainday";
 
-export const home = {
+// The page, with its button to the manual's first page on the site (OBS-385)
+export const home = (manual) => ({
     layout: "home",
     hero: {
         name: "Plainday",
@@ -22,7 +19,7 @@ export const home = {
         },
         actions: [
             { theme: "brand", text: "Install", link: INSTALL },
-            { theme: "alt", text: "Read the manual", link: MANUAL },
+            { theme: "alt", text: "Read the manual", link: manual },
         ],
     },
-};
+});
