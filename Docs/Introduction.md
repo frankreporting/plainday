@@ -1,3 +1,6 @@
+---
+publish: true
+---
 How the system works: the folders, the notes, the lines in a daily note, and what each command and script does to them. `README.md` covers installing it; this is the reference for using it, and the spec that anyone (or any agent) editing the vault should follow.
 
 Examples come from the demo vault, a made-up freelancer's notes from late August to mid-September 2026. Every person, client and amount in them is invented.

@@ -1,3 +1,6 @@
+---
+publish: true
+---
 | Marker | Meaning |
 | --- | --- |
 | `- [<]` | **Event**: something on the calendar |

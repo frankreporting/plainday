@@ -1,3 +1,6 @@
+---
+publish: true
+---
 ```markdown
 - [x] Draft homepage wireframes [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[Draft homepage wireframes|⋯]]
 	- 9:15am - 11:15am: mobile layout

@@ -1,3 +1,6 @@
+---
+publish: true
+---
 A client is a note tagged `client` in one of your client folders (*Settings → Plainday → Folders → Clients*). The folders can hold notes that aren't clients, such as your people and organizations: the tag says which are. *New client* makes one. A project's `client` links the note for whoever the work is for, and its `bill_to` the one that pays, when that's someone else. The demo's Kestrel Outfitters 2026 has `client: "[[Kestrel Outfitters]]"`, and its client note holds:
 
 ```yaml

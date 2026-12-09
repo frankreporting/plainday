@@ -1,3 +1,6 @@
+---
+publish: true
+---
 | Type | Symbol | Alias | Where | Typed with (US Mac keyboard) |
 | --- | --- | --- | --- | --- |
 | Project | ⭕ | `⭕.Freelance.Kestrel Outfitters 2026` | a folder inside an area or project | dot notation |

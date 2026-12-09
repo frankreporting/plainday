@@ -1,3 +1,6 @@
+---
+publish: true
+---
 - **Today's daily note:** Daily notes' *Open today's daily note*, on a hotkey of your choice.
 - **Previous and next daily note:** Daily notes' commands, or Notebook Navigator's calendar.
 - ***Plan*** ("Plainday: Plan"): opens the next 2–5 days side by side (as tabs on a phone), starting from the day you're on, or from today.

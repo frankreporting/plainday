@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Links a line to a note of its own, of one of two kinds: a **task note** for a task, or a **log note** for an event (*On an event line* below). A task's note gets its ⋯ on every line of the task: `- [ ] Write brochure copy [[Pinecrest Library Brochure|⭕]] [[Write brochure copy|⋯]]`. The cursor stays where it was, on the same words; with a selection, it goes to the end of the selection.
 
 - **On a nested task,** it makes that task's own note, filed in its task's project (under an event, the event's), with the line's 🚩 as its `due`. The ⋯ goes on the nested line, which gets no ⭕. A note of that name filed in another project asks as for any task, and *Leave it* makes the nested task a task of its own in the note's project.

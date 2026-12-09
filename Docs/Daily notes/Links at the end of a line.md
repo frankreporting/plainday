@@ -1,3 +1,6 @@
+---
+publish: true
+---
 In daily notes, links to other notes go at the **end** of the line, each with a symbol alias:
 
 ![The links that end a task line in the demo, as Live Preview shows them above their markdown, with the project, due date, forward date, task note and task ID labeled in both, in the same order; the ID is hidden on screen](../Images/link-order.png)

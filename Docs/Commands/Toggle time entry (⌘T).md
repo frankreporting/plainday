@@ -1,3 +1,6 @@
+---
+publish: true
+---
 - **On or under a task or event in today's daily note:** with no running entry, adds `- 9:01am - ` just above the task's first nested task, or after its sub-bullets if it has none, and an open `[ ]` task becomes `[/]` (it stays `[/]` after the timer stops; events and other markers never change). With a running entry, fills in the end time; a `: 🆓` typed on the running entry stays.
 - **On a nested task,** or any line under a task or event, the clock is the task's: it starts under the line at the top of the nest, above its first nested task, and that task is the one marked `[/]`. A clock running under a nested task (typed there by hand) stops from the task too. Under an event, the entry goes under the event, and its own span then stops counting (see *Events*).
 - **On an entry's line**, that entry is the one. With several running under the task, a list asks which (`Stop 10:30am: Task name`).

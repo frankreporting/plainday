@@ -1,3 +1,6 @@
+---
+publish: true
+---
 ```
 Archive/                         finished projects, moved here whole
 Config/                          the demo's templates and bases

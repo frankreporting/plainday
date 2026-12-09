@@ -1,3 +1,6 @@
+---
+publish: true
+---
 After *Schedule*, *Due date*, a tick, or a command that makes or moves notes, one ⌘Z in the note you ran it from, or in any other note it wrote, takes back what it wrote in every note, and ⇧⌘Z writes it all again. In the demo, *Schedule* with `9/18` on 9/17's *Send final copy to Rafe* moves the line to 9/18 and points *Write brochure copy*'s forward date there; one ⌘Z on 9/17 brings the line back, takes it off 9/18, and points the forward date at 9/17 again.
 
 - **What counts:** *Schedule*, *Due date*, *Add note*, *Add project link*, *Move to project*, *Convert to project*, *New event log*, *New project*, *New area* and *New client*, from the palette, a hotkey, the phone's toolbar or the *Task menu*; a tick *CheckOff* follows (a click, ⌘⏎, typing, Task Status's menu, the *Task menu*'s *Complete* and *Cancel*); and *Mark done*, *Cancel it* or *Reopen today* in a `[>]` box's question.

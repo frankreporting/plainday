@@ -1,3 +1,6 @@
+---
+publish: true
+---
 The **Time report** command writes summaries of the time logged in daily notes. On the desktop it runs by itself when Obsidian starts (*TimeReportOnStartup*); to see fresh numbers after logging time, reload Obsidian or run **Plainday: Time report**. A phone doesn't run it at startup: it gets the updated notes through Sync, so two devices never rewrite the same blocks (the command still works there). It writes to these notes, the one you're on included: an open note is updated through its editor, which keeps its folds.
 
 | Note | What it shows |

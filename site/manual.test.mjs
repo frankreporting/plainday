@@ -27,7 +27,13 @@ test("a page's address leaves a command's keys off, and spells out the keys that
     assert.equal(titleHeading("Notes (and more)"), "Notes (and more)");
 });
 
-const notes = (files) => new Map(Object.entries(files));
+// Notes as readDocs takes them, every note but the contents ticked to publish; `drafts` as written
+const notes = (files, drafts = {}) => new Map([
+    ...Object.entries(files).map(([file, text]) => [file, file === CONTENTS ? text
+        : text.startsWith("---\n") ? `---\npublish: true\n${text.slice(4)}` : `---\npublish: true\n---\n${text}`]),
+    ...Object.entries(drafts),
+]);
+const PUBLISH = "---\npublish: true\n---\n";
 
 const sample = notes({
     [CONTENTS]: "The pages, in order.\n\n- [[Introduction]]\n- [[Short one|Short]]\n- [[Long one]]\n\t- [[First part]]\n\t- [[Long one/Second part]]\n- [[Settings]]\n",
@@ -54,6 +60,29 @@ test("a page per note in the contents' order, a page with pages under it a group
     assert.equal(pages[0].file, "Introduction.md");
 });
 
+test("a note is a page only when its publish property is ticked; the others are drafts, left out without a word", () => {
+    const folder = notes({ [CONTENTS]: "- [[One]]\n", "One.md": "Text.\n" }, {
+        "Draft.md": "# Not checked yet\n\n![x](Images/gone.png)\n",
+        "Off.md": "---\npublish: false\n---\nText.\n",
+        "Later/Idea.md": "---\ntitle: An idea\n---\nText.\n",
+    });
+    const { pages, drafts } = readDocs(folder);
+    assert.deepEqual(pages.map((p) => p.file), ["One.md"]);
+    assert.deepEqual(drafts, ["Draft.md", "Off.md", "Later/Idea.md"]);
+    for (const ticked of ["publish: true", "publish: \"true\"", "Publish: True  "]) {
+        assert.equal(readDocs(new Map([[CONTENTS, "- [[A]]"], ["A.md", `---\n${ticked}\n---\nx`]])).pages.length, 1, ticked);
+    }
+    const broken = notes({ [CONTENTS]: "- [[One]]\n- [[Draft]]\n", "One.md": "See [[Draft]] and [[Draft#Part|this]].\n", "Ready.md": "x" }, { "Draft.md": "x" });
+    assert.throws(() => readDocs(broken), (err) => {
+        for (const s of ["Docs.md:2: [[Draft]] isn't ticked to publish: tick its publish property, or take the link out",
+            "Ready.md is ticked to publish but isn't in the contents: add a link to it in Docs.md, or untick publish",
+            "One.md: links [[Draft]], which isn't ticked to publish"]) {
+            assert.ok(err.message.includes(s), `${s}\n${err.message}`);
+        }
+        return true;
+    });
+});
+
 test("every page's address and each heading's: a repeat on a page numbered, another page's alone", () => {
     const { addresses } = readDocs(sample);
     for (const a of ["/introduction", "/introduction#about", "/short-one#a-part", "/long-one/first-part#deeper", "/settings-all-of-them#first-part"]) {
@@ -73,7 +102,7 @@ test("a note left out, a link to no note, a name used twice, a third level and a
     });
     assert.throws(() => readDocs(broken), (err) => {
         for (const s of ["[[Missing]] isn't a note", "[[One]] is listed already, on line 1", "[[Four]] is three levels down",
-            "Left out.md isn't in the contents", "A/Twin.md and B/Twin.md share the name Twin", "One.md: has a # heading"]) {
+            "Left out.md is ticked to publish but isn't in the contents", "A/Twin.md and B/Twin.md share the name Twin", "One.md: has a # heading"]) {
             assert.ok(err.message.includes(s), `${s}\n${err.message}`);
         }
         return true;
@@ -133,13 +162,15 @@ test("writeManual writes the pages and the images, returns the menu, and removes
     fs.writeFileSync(path.join(dir, ".obsidian", "Not a page.md"), "x");
     fs.writeFileSync(path.join(dir, "Images", "shot.png"), "png");
     fs.writeFileSync(path.join(dir, CONTENTS), "- [[One]]\n- [[Two]]\n");
-    fs.writeFileSync(path.join(dir, "One.md"), "![x](Images/shot.png)\n");
-    fs.writeFileSync(path.join(dir, "Two.md"), "Text.\n");
+    fs.writeFileSync(path.join(dir, "One.md"), `${PUBLISH}![x](Images/shot.png)\n`);
+    fs.writeFileSync(path.join(dir, "Two.md"), `${PUBLISH}Text.\n`);
+    fs.writeFileSync(path.join(dir, "Draft.md"), "Not yet.\n");
     const out = path.join(tmp, "out");
     fs.mkdirSync(out);
     fs.writeFileSync(path.join(out, "index.md"), "home");
     assert.equal(writeManual(out, dir).sidebar.length, 2);
     assert.ok(fs.existsSync(path.join(out, "two.md")));
+    assert.equal(fs.existsSync(path.join(out, "draft.md")), false, "a draft isn't a page");
     assert.equal(fs.readFileSync(path.join(out, "public", "images", "shot.png"), "utf8"), "png");
     fs.writeFileSync(path.join(dir, CONTENTS), "- [[One]]\n");
     fs.rmSync(path.join(dir, "Two.md"));
@@ -155,6 +186,7 @@ const manual = readManual();
 test("the manual: its notes make the site's pages, the first one the Introduction", () => {
     assert.equal(manual.pages[0].path, "/introduction");
     assert.ok(manual.pages.length > 40, `${manual.pages.length} pages`);
+    assert.deepEqual(manual.drafts, [], "the repository holds only published notes");
 });
 
 test("the manual: the README's links to plainday.net all have a page, and a heading on it when they name one", () => {

@@ -6,8 +6,10 @@
 // - A page's title is its note's name, or its `title` property. Its address comes from the title
 //   (pageSlug), under its group's for a page in a group. The note holds the page's text without its
 //   title, its headings at the levels the page shows them (`##` and down).
-// - Every note in Docs/ is a page in the contents, once: a note left out, a link to no note, or a
-//   name two notes share stops the build, saying which.
+// - A note is a page once its `publish` property is ticked (`publish: true`); any other note is a
+//   draft, which the site leaves out and publish-manual never commits.
+// - Every page is in the contents, once, and the contents link only pages: a page left out, a link
+//   to a draft or to no note, or a name two notes share stops the build, saying which.
 // - Obsidian's own syntax becomes what VitePress draws: `==x==` a <mark>, a `> [!info] Title`
 //   callout a custom block, an image in Docs/ (a Markdown link from the note, or an embed) a file
 //   the site serves from /images/, and a link to another page its address.
@@ -181,13 +183,17 @@ function convert(lines, links) {
     return out;
 }
 
-// A note's `title` property, and its text after its properties
+// A note's `title` and `publish` properties, and its text after its properties
 function frontmatter(text) {
     const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-    if (!m) return { title: null, body: text };
+    if (!m) return { title: null, publish: false, body: text };
     const title = /^title:[ \t]*(.*?)[ \t]*$/m.exec(m[1])?.[1].replace(/^(["'])(.*)\1$/, "$2") || null;
-    return { title, body: text.slice(m[0].length) };
+    const publish = /^publish:[ \t]*(["']?)true\1[ \t]*$/im.test(m[1]);
+    return { title, publish, body: text.slice(m[0].length) };
 }
+
+// Whether a note is a page: its `publish` property is ticked
+export const isPublished = (text) => frontmatter(text).publish;
 
 // The contents' links, as [{ name, line, items }]: a link indented under another is one of its items
 function parseContents(text, problems) {
@@ -219,6 +225,7 @@ function parseContents(text, problems) {
 // - sidebar: VitePress's menu, a group for each page with pages under it
 // - addresses: every page's address, and each heading's (`/settings#dates`)
 // - images: [{ file, name }], each file in the folder a page shows, served at /images/<name>
+// - drafts: the notes whose `publish` property isn't ticked
 // Throws an Error naming every problem.
 export function readDocs(notes, files = new Set()) {
     const problems = [];
@@ -235,6 +242,7 @@ export function readDocs(notes, files = new Set()) {
     for (const [name, found] of byName) {
         if (found.length > 1) problems.push(`${found.join(" and ")} share the name ${name}; rename one`);
     }
+    const drafts = new Set([...notes].filter(([file, text]) => file !== CONTENTS && !isPublished(text)).map(([file]) => file));
     const find = (name) => {
         const key = name.trim().replace(/\.md$/, "");
         if (`${key}.md` !== CONTENTS && notes.has(`${key}.md`)) return `${key}.md`;
@@ -256,6 +264,10 @@ export function readDocs(notes, files = new Set()) {
         const file = find(entry.name);
         if (!file) {
             if (!((byName.get(entry.name)?.length ?? 0) > 1)) problems.push(`${CONTENTS}:${entry.line}: [[${entry.name}]] isn't a note in the folder`);
+            return null;
+        }
+        if (drafts.has(file)) {
+            problems.push(`${CONTENTS}:${entry.line}: [[${entry.name}]] isn't ticked to publish: tick its publish property, or take the link out`);
             return null;
         }
         if (listed.has(file)) {
@@ -281,7 +293,9 @@ export function readDocs(notes, files = new Set()) {
         sidebar.push({ text: escapeHtml(page.title), link: page.path, collapsed: false, items: page.items.map((p) => ({ text: escapeHtml(p.title), link: p.path })) });
     }
     for (const file of notes.keys()) {
-        if (file !== CONTENTS && !listed.has(file)) problems.push(`${file} isn't in the contents: add a link to it in ${CONTENTS}`);
+        if (file !== CONTENTS && !drafts.has(file) && !listed.has(file)) {
+            problems.push(`${file} is ticked to publish but isn't in the contents: add a link to it in ${CONTENTS}, or untick publish`);
+        }
     }
     if (!pages.length) problems.push(`${CONTENTS} links no pages: list them as links, \`- [[Introduction]]\`, in order`);
 
@@ -330,7 +344,12 @@ export function readDocs(notes, files = new Set()) {
                 return `/images/${encodeURI(name)}`;
             },
             page(name, heading) {
-                const to = name ? pageOf.get(find(name)) : page;
+                const file = name && find(name);
+                if (file && drafts.has(file)) {
+                    problems.push(`${page.file}: links [[${name}]], which isn't ticked to publish`);
+                    return null;
+                }
+                const to = name ? pageOf.get(file) : page;
                 if (!to) return null;
                 const id = heading && to.ids.get(headingText(heading));
                 return id ? `${to.path}#${id}` : to.path;
@@ -350,6 +369,7 @@ export function readDocs(notes, files = new Set()) {
         sidebar,
         addresses,
         images: [...images].map(([name, file]) => ({ file, name })),
+        drafts: [...drafts],
     };
 }
 

@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Asks for a name and makes the project: a folder of that name at the top of the Projects folder (*Settings → Plainday → Folders*), with the project's note inside it, named like the folder, then opens the note with the cursor below its properties. *Move to project* files it under an area or another project afterwards.
 
 ```

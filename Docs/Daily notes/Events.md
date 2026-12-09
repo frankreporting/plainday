@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Format: `- [<]`, the start time, **one tab character**, the title. Times are lowercase with no space and no leading zero: `9:00am`, `1:30pm`. An all-day event has `All day` in place of the time, then the same tab. Typed by hand, a space after the time works too: *Add note* and *New event log* read it, and the log gets that start time. The tab is what the calendar sync writes and keeps current.
 
 ```markdown

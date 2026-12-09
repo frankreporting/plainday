@@ -1,3 +1,6 @@
+---
+publish: true
+---
 **Plainday works on its own,** with no other plugin to install. Its daily notes follow Obsidian's core Daily notes plugin, which a new vault has on, or Notebook Navigator's calendar if you'd rather (*Settings → Plainday → Folders → Periodic notes*). Each plugin below adds something to what it does:
 
 - [Templater](https://community.obsidian.md/plugins/templater-obsidian): runs the Templater code in your own templates for task notes, logs, projects, areas, clients and periodic notes; without it, a template's `{{title}}`, `{{date}}` and `{{time}}` are filled in.

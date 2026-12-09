@@ -1,3 +1,6 @@
+---
+publish: true
+---
 - Asks for a date (see *Typing a date*) and moves the line (with its sub-bullets) to the end of that day's top list, the checklist the note opens with, or starts one right under its properties. *What Schedule does to a line* has the whole table.
 - **A week, a month or a year** (`next week`, `next month`, `next year`, `w41`, `oct`, `2026-10`) sends the line to that weekly, monthly or yearly note instead, never inside its time report. The note is created from its template if it's missing. A week's preview names its note (`Week starting 10/4 · 2026w41`).
 - **On a nested task,** or a plain bullet or time entry under one, it sends just that task (see *Schedule a nested task*). On a plain bullet or time entry under a task at the left edge, it schedules that task.

@@ -1,3 +1,6 @@
+---
+publish: true
+---
 | | Daily note | Weekly note | Monthly note | Yearly note |
 | --- | --- | --- | --- | --- |
 | Filename | `YYYY-MM-DD`, or your daily notes' format | `gggg[w]ww`, e.g. `2026w38`, or your pattern's or Navigator's | `YYYY-MM`, or your pattern's or Navigator's | `YYYY`, or your pattern's or Navigator's |

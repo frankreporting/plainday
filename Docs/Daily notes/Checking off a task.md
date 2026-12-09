@@ -1,3 +1,6 @@
+---
+publish: true
+---
 A task sent out of a note has two lines: its source line, `[>]` in the note it was sent from, and its open line on a day, or in a weekly, monthly or yearly note. *CheckOff* keeps the two in step, so a tick on either one checks off the task. Nothing moves: a tick says the task is done, not when, so each line is finished where it is. The one exception is a day's `[>]` line: finishing the task there says it ended that day, so it's finished on that day (see *Finishing on an earlier day*, below).
 
 - **Ticking the open line** checks off the source line too. Ticking *Send final copy to Rafe* on 9/17 makes *Write brochure copy*'s line `- [x] Send final copy to Rafe [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe`: its forward date names the day that shows the task done.

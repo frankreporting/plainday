@@ -1,3 +1,6 @@
+---
+publish: true
+---
 | Scheduling from… | The original line | The new line on the target day, week, month or year |
 | --- | --- | --- |
 | A daily note, task **not** worked on | Removed along with its sub-bullets (it moves) | Same line and sub-bullets, with its ID if it has one |

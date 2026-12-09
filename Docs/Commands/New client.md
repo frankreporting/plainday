@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Asks for a name, and which client folder when you have more than one (the first is picked), and makes the client's note there, then opens it with the cursor below its properties.
 
 ```

@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Asks for a date (see *Typing a date*) and adds ` [[2026-09-30|🚩 9/30]] ` among the links that end the line: after the ⭕ or 🗃️, before the forward date, ⋯ or ↗, or else at the end. The task's ID stays last: the 🚩 goes in ahead of it. The link names the day's daily note as it's named (`[[30-09-2026|🚩 9/30]]` with `DD-MM-YYYY` daily notes), or by its path when another note has that name.
 
 - **A line that already has a 🚩** gets the new date in its place, so running *Due date* again changes the deadline instead of adding a second one. Any link with a 🚩 and a date for its label is the one it replaces, whichever note it names, so a 🚩 written before the daily notes' names changed is replaced too.

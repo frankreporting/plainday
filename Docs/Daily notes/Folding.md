@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Obsidian saves folds separately on each device, and forgets a note's folds when something outside Obsidian changes it: the calendar sync, or Obsidian Sync bringing edits from another device. Three of the system's scripts keep daily notes folded the way Schedule leaves them: your folds stay, and only what was added gets folded.
 
 - Each device keeps a **snapshot** of the daily notes it has seen: each item with sub-bullets, where it was, and whether it was folded. Snapshots live in Obsidian's local storage on that device, beside its own fold records, so nothing is added to the vault. Snapshots of notes more than a month old are dropped.

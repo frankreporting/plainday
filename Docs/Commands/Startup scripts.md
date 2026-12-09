@@ -1,3 +1,6 @@
+---
+publish: true
+---
 These run on their own when Obsidian starts, one after the other once the vault's layout is ready, and again whenever Plainday is reloaded:
 
 - ***TaskMarkers*** draws `[<]`, `[>]`, `[/]` and `[-]` with looks of their own, and an orange trophy for `[w]`, the mark goals will use (see *Line types*), on every device. It only sets a class on each window; the drawing is all in Plainday's `styles.css`, so nothing runs as you type. It runs first, so notes open with their markers drawn. *Settings → Plainday → Editor* turns it off and on, at once in every open note; off, Plainday adds nothing, and the theme's own look shows.

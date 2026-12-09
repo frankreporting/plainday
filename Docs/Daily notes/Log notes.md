@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Plainday makes them, with no Templater code:
 
 ```

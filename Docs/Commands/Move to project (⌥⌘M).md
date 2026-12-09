@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Moves the note you're on into a project or area picked from the same menu as *Add project link*, so refiling never means hunting for a folder. It's also *Move to project…* in the file menus (see *MoveToProjectMenu*). To file the note a daily-note line links, use *Add project link* on the line.
 
 - **What it works on:** a task note, a log or a plain note in `Projects` or `Inbox`, and a project or area's own note. On a daily, weekly, monthly or yearly note it says to run *Add project link* on a line. An invoice and a timesheet stay where they are, a note outside the system isn't moved, and a file that isn't a note isn't offered. The file menus leave all of those out.

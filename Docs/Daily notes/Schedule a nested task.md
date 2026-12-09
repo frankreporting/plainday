@@ -1,3 +1,6 @@
+---
+publish: true
+---
 *Schedule* on a nested task, or on a plain bullet or time entry under one, sends just that line. It stays its task's.
 
 **From a note that isn't a daily, weekly, monthly or yearly note** (a project, area, task or plain note, or a log), it stays where it is, under its task, as a `[>]` line with the forward date, and the day links back to it. In *Kestrel Fall Catalog*'s `## To Do`:

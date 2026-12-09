@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Lists everything the task on the cursor's line connects to, and what you can do to it, under three headings: *Links*, *Actions* and *Days worked*. Enter opens the link you pick in the pane you're in, or runs the action; `⌘↵` opens a link in a split to the right. Typing narrows the list, by name or by kind. Plainday sets no hotkeys: give it `⌘Y` in *Settings → Hotkeys*, and *Open today's daily note* another key, such as `⇧⌘Y`, if it had that one. On a phone or tablet, tap the ⋮ beside the line.
 
 On the open line of a task sent from a log to 9/19, given a due date, worked on there and sent on to 9/21, with the hotkeys suggested in the README:

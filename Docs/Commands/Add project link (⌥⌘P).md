@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Says which project a line's task belongs to, and the task follows. It works on a line in a daily, weekly, monthly or yearly note, or a line under one.
 
 - On a task or event line, asks for a project or area (leaving out finished ones) and writes `[[Project|⭕]]`, or `[[Area|🗃️]]`, in place of one the line already has: first among the links that end the line, before the 🚩, the forward date, the ⋯ and the ↗, or at the end when there are none. Esc cancels. The cursor stays where it was, on the same words.

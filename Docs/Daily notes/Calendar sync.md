@@ -1,3 +1,6 @@
+---
+publish: true
+---
 *Sync calendars* downloads your calendars from their private links and writes their events into daily notes, on the one device you choose to sync them: a computer, a phone or a tablet. No AI, and nothing runs outside Obsidian.
 
 - **Which calendars:** every calendar in *Settings → Plainday → Calendars* that's switched on and has a link on this device (see *Calendars* under *Settings*). A calendar that's off, has no link here, or couldn't be read this time is left out of that run, and its lines are left as they are, never marked canceled.

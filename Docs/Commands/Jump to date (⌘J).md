@@ -1,3 +1,6 @@
+---
+publish: true
+---
 Asks for a date (see *Typing a date*) and opens its note in the pane you're in; `⌘↵` opens it in a split to the right.
 
 - **A day** opens its daily note. **`this`, `next` or `last` with `week`, `month` or `year`** opens the weekly, monthly or yearly note, named and filed by the week, month and year patterns in *Settings → Plainday → Folders → Periodic notes*, Notebook Navigator's or Plainday's own (blank: `weeks/gggg[w]ww`, `months/YYYY-MM` and `years/YYYY` beside the daily notes).

@@ -1,3 +1,6 @@
+---
+publish: true
+---
 *Schedule*, *Due date*, *Jump to date* and *Invoice* ask for a date in words, in English, and Plainday reads them itself. The line under the box shows the date they mean as you type (`Fri 10/2 · in 5 days`), and Enter takes it.
 
 - **Words it can't read:** the line says "Not a date I can read", and Enter does nothing but say so, so a typo like `fridya` never picks today.

@@ -1,3 +1,6 @@
+---
+publish: true
+---
 The **Invoice** command bills a project's time as an invoice note, and moves the invoice along from draft to paid. The note is the invoice: Obsidian's *Export to PDF* prints it laid out like an invoice, and without the system it's still readable as one.
 
 ## Making one
