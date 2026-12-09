@@ -3,6 +3,7 @@
 [build]
   command = "npm run build"
   publish = ".vitepress/dist"
-  # Deploy only when the site or the manual (Docs/) changed: each production deploy costs 15 of the free
-  # plan's 300 credits a month, and a project that runs out pauses until the next month. Exit 0 skips.
+  # Deploy only when the site or the manual (Docs/) changed: the account is on Netlify's legacy free plan,
+  # 300 build minutes a month as a hard limit, and every build (previews too) takes about a minute of
+  # them. Exit 0 skips.
   ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../Docs"
