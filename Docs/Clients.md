@@ -19,3 +19,5 @@ address:
 	- `client_code`: the letters after an invoice's number (`1001-KES`). *Invoice* asks for it the first time and saves it here. It isn't named `code`, so Obsidian doesn't suggest values from other notes' `code`.
 - **Which note an invoice bills,** the project's or a parent's: see *Invoices → Making one*.
 - **The demo's client folders** are `Reference/Entities` and `Reference/People`. Its three organizations are tagged `client`; its two people, contacts at them, aren't. Each folder has its own template: `Config/Templates/Client Organization.md` (`email`, `phone`, `website`) and `Client Person.md` (`email`, `phone`, `role`).
+
+A line to check CI; this PR is never merged.
