@@ -4,7 +4,7 @@ tags:
 ---
 # Welcome to the demo vault
 
-This is a small, made-up vault that shows Plainday at work: a freelancer's notes from late August to mid-September 2026. Every person, client, amount and event in it is invented. For installing Plainday, and what it does and doesn't do yet, see the [[README]]; for how everything works, see the [[Manual]].
+This is a small, made-up vault that shows Plainday at work: a freelancer's notes from late August to mid-September 2026. Every person, client, amount and event in it is invented. For installing Plainday, and what it does and doesn't do yet, see the [[README]]; for how everything works, see the [[Docs|manual]].
 
 ## Where to look first
 

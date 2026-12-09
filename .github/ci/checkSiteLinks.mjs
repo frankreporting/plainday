@@ -1,17 +1,18 @@
 // CI: the README's links to the manual land on plainday.net (OBS-385). Each link to a page of
 // plainday.net names a page the built site has, and a heading on it when it names one; and no link
-// goes to the manual's file on GitHub, whose sections now each have a page. A section renamed in
-// the manual changes its page's address or its heading's id, and this catches the link it breaks.
+// goes to the manual's notes on GitHub (Docs/, OBS-407, or the one file before it), whose pages are
+// on the site. A page renamed in Docs/ changes its address, or a heading its id, and this catches
+// the link it breaks.
 //
 // Run from the repo root after building the site (cd site && npm run build):
-// node .github/ci/checkSiteLinks.mjs. CI's Site job runs it when the site, the manual or the
-// README changes. Exits 1 with one line per link that doesn't land.
+// node .github/ci/checkSiteLinks.mjs. CI's Site job runs it when the site, the manual's notes or
+// the README change. Exits 1 with one line per link that doesn't land.
 import fs from "node:fs";
 import path from "node:path";
 
 export const DIST = "site/.vitepress/dist";
 const SITE = /^https:\/\/plainday\.net(\/[^\s#?)]*)?(?:#([^\s)]*))?$/;
-const MANUAL_ON_GITHUB = /^https:\/\/github\.com\/frankreporting\/plainday\/blob\/[^/]+\/Config\/Manual\.md/;
+const MANUAL_ON_GITHUB = /^https:\/\/github\.com\/frankreporting\/plainday\/(?:blob|tree)\/[^/]+\/(?:Config\/Manual\.md|Docs(?:\/|$))/;
 
 // Every Markdown link's target in `text`: [{ url, line }]
 export function links(text) {

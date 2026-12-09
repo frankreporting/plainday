@@ -1,5 +1,5 @@
 # Builds plainday.net from site/ and deploys it to GitHub Pages (OBS-384): on a merge to main that
-# changes the site or the manual, and by hand. The PR's own CI builds the site first (ci.yml's
+# changes the site or the manual (Docs/), and by hand. The PR's own CI builds the site first (ci.yml's
 # Site job), so a page that doesn't build never reaches main. CLAUDE.md ("Docs site") has the rest.
 name: Site
 
@@ -8,8 +8,7 @@ on:
     branches: [main]
     paths:
       - "site/**"
-      - "Config/Manual.md"
-      - "Config/Images/**"
+      - "Docs/**"
       - ".github/workflows/site.yml"
   # Run by hand to deploy main again, say after a failed run
   workflow_dispatch:

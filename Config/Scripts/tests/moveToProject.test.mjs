@@ -129,7 +129,7 @@ const VAULT = {
     "Projects/Household/Car checklist.md": { tags: ["project"] },
     "Inbox/2026-09-18 Printer call.md": { tags: ["log"] },
     "Inbox/Loose idea.md": { tags: [] },
-    "Config/Manual.md": { tags: [] },
+    "Config/Error Log.md": { tags: [] },
     "Reference/Planner/days/2026-09-18.md": { tags: [] },
     "Reference/Planner/days/2026-09-14.md": { tags: [] },
     "Archive/Freelance/Marlowe/Marlowe.md": { tags: ["project"], status: "Done" },
@@ -214,7 +214,7 @@ test("itemFor: a project or area's folder note moves as its folder, finished or 
     assert.ok(!mover.movable([file("Projects/Freelance/Pinecrest/doc.pdf")]), "a file that isn't a note");
     assert.ok(!mover.movable([file("Projects/Freelance/Pinecrest/Pinecrest timesheet.md")]), "a timesheet");
     assert.ok(mover.movable([file("Inbox/Loose idea.md")]));
-    assert.ok(!mover.movable([file("Config/Manual.md")]), "the system stays put");
+    assert.ok(!mover.movable([file("Config/Error Log.md")]), "the system stays put");
     assert.ok(!mover.movable([file("Reference/Planner/days/2026-09-18.md")]), "so do daily notes");
     assert.ok(!mover.movable([file("Archive/Freelance/Marlowe/Final invoice.md")]), "and archived work");
     assert.ok(!mover.movable([file("Projects/Freelance/Plain")]));
@@ -286,7 +286,7 @@ test("move: a note inside a moving project goes along, and what can't move says 
     await t.mover.move([
         t.file("Projects/Freelance/Kestrel/Catalog/Shot list.md"),
         t.file("Projects/Freelance/Kestrel/Catalog/Catalog.md"),
-        t.file("Config/Manual.md"),
+        t.file("Config/Error Log.md"),
     ]);
     assert.equal(t.asked.picker[0].options.placeholder, 'Move "2 items" to which project or area? (Esc: cancel)');
     assert.deepEqual(t.done.renamed, [["Projects/Freelance/Kestrel/Catalog", "Projects/Household/Catalog"]]);
@@ -405,12 +405,12 @@ test("MoveToProjectMenu: adds the item to Obsidian's file menus and Notebook Nav
 
     const fileMenu = (file, source = "more-options") => m.titles((addItem) => m.on("file-menu")({ addItem }, file, source));
     assert.deepEqual(fileMenu(t.file("Inbox/Loose idea.md")), ["Move to project…"]);
-    assert.deepEqual(fileMenu(t.file("Config/Manual.md")), []);
+    assert.deepEqual(fileMenu(t.file("Config/Error Log.md")), []);
     assert.deepEqual(fileMenu(t.file("Projects/Freelance/Kestrel/Kestrel.md")), ["Move to project…"]);
     assert.deepEqual(fileMenu(t.file("Projects/Freelance/Kestrel/Kestrel.md"), "link-context-menu"), [], "a ⭕ link's menu doesn't offer to move the project");
     assert.deepEqual(fileMenu(t.file("Inbox/Loose idea.md"), "link-context-menu"), ["Move to project…"]);
     const filesMenu = (files) => m.titles((addItem) => m.on("files-menu")({ addItem }, files));
-    assert.deepEqual(filesMenu([t.file("Config/Manual.md"), t.file("Inbox/Loose idea.md")]), ["Move to project…"]);
+    assert.deepEqual(filesMenu([t.file("Config/Error Log.md"), t.file("Inbox/Loose idea.md")]), ["Move to project…"]);
     const [nnFile] = m.nn.file;
     const [nnFolder] = m.nn.folder;
     assert.deepEqual(m.titles((addItem) => nnFile({ addItem, file: t.file("Inbox/Loose idea.md"), selection: { mode: "single", files: [t.file("Inbox/Loose idea.md")] } })), ["Move to project…"]);

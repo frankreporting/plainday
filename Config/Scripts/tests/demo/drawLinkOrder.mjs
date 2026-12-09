@@ -3,7 +3,7 @@
 // with a line up to the bracket under where it shows and one down to the bracket over where it's written. The
 // task's text is left out, so the picture is about the links. Run it again when the look changes:
 //
-//   node "Config/Scripts/tests/demo/drawLinkOrder.mjs" [out.png]      (default Config/Images/link-order.png)
+//   node "Config/Scripts/tests/demo/drawLinkOrder.mjs" [out.png]      (default Docs/Images/link-order.png)
 //
 // It needs Playwright with its Chromium, and Obsidian installed on this Mac:
 //   - Playwright: `import("playwright")` from a worktree that has it (`npm i --no-save playwright`, then
@@ -18,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
-const out = path.resolve(process.argv[2] ?? path.join(root, "Config/Images/link-order.png"));
+const out = path.resolve(process.argv[2] ?? path.join(root, "Docs/Images/link-order.png"));
 
 // The demo line: Draft homepage wireframes on 9/14, as Plainday writes it
 const LINE = "- [>] Draft homepage wireframes [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[2026-09-15#^w2h5nf|9/15]] [[Draft homepage wireframes|⋯]] ^w2h5nf";

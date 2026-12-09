@@ -5,11 +5,11 @@
 //   its body must close the same issue, not another one and not just "Part of". A PR for a cluster
 //   of issues lists them after one keyword (`Closes OBS-65, OBS-66` or `… OBS-65 and OBS-66`),
 //   the way Linear reads it, and every issue in the list counts. A PR that changes only the manual
-//   needs none: publishing the maintainer's edits to it (CLAUDE.md, "Docs site", OBS-385) is
-//   tied to no issue, and names one only when one applies.
+//   (its notes and images in Docs/) needs none: publishing the maintainer's edits to it (CLAUDE.md,
+//   "Docs site", OBS-385, OBS-407) is tied to no issue, and names one only when one applies.
 // - Docs gate: when system files change (Plainday's source, the class files in it and its
 //   manifest, the Templater and calendar scripts, the templates), the PR either changes one of DOCS
-//   (the manual or the README) or has a `## Docs` section saying why neither needs anything.
+//   (a page of the manual or the README) or has a `## Docs` section saying why neither needs anything.
 //
 // Inputs (environment): PR_TITLE, PR_BODY, PR_BRANCH, and CHANGED_FILES (one path per line) or
 // BASE_SHA + HEAD_SHA to compute it. Exit 1 with one line per problem.
@@ -25,8 +25,10 @@ export const SYSTEM_DIRS = [
     "manifest.json",
 ];
 
-// Where the system is documented: the manual (how it works) and the README (installing it)
-export const DOCS = ["Config/Manual.md", "README.md"];
+// Where the system is documented: the manual's pages (how it works) and the README (installing it);
+// a folder ends in `/`
+export const DOCS = ["Docs/", "README.md"];
+const isDocs = (f) => DOCS.some((d) => (d.endsWith("/") ? f.startsWith(d) : f === d));
 
 // A keyword and the issues after it: `Closes OBS-65, OBS-66 and OBS-67`
 const LINK = /\b(Closes|Fixes|Resolves|Part of)\s+(OBS-\d+\b(?:\s*(?:,|,?\s+and\b|&)\s*OBS-\d+\b)*)/gi;
@@ -47,15 +49,15 @@ export function docsSection(body) {
     return out.join("\n").trim();
 }
 
-// The one file a PR may change without naming an issue: the manual, published (above)
-export const MANUAL = "Config/Manual.md";
+// The folder a PR may change without naming an issue: the manual, published (above)
+export const MANUAL = "Docs/";
 
 export function checkLinearLink({ body, branch, changed = [] }) {
     const problems = [];
     const links = [...(body ?? "").matchAll(LINK)].flatMap((m) =>
         [...m[2].matchAll(/OBS-(\d+)/gi)].map((i) => ({ word: m[1].toLowerCase(), n: Number(i[1]) })));
     const branchIssue = /(?:^|\/)obs-(\d+)(?:-|$)/i.exec(branch ?? "")?.[1];
-    const manualOnly = changed.length > 0 && changed.every((f) => f === MANUAL);
+    const manualOnly = changed.length > 0 && changed.every((f) => f.startsWith(MANUAL));
     if (!links.length && !manualOnly) {
         problems.push("PR body doesn't link a Linear issue: add `Closes OBS-N` (or `Part of OBS-N` for a PR that doesn't finish the issue)");
     }
@@ -71,13 +73,13 @@ export function checkLinearLink({ body, branch, changed = [] }) {
 
 export function checkDocs({ body, changed }) {
     const system = changed.filter((f) => SYSTEM_DIRS.some((d) => f.startsWith(d)));
-    if (!system.length || DOCS.some((d) => changed.includes(d))) return [];
+    if (!system.length || changed.some(isDocs)) return [];
     const files = `${system[0]}${system.length > 1 ? ` and ${system.length - 1} more` : ""}`;
     const section = docsSection(body);
     if (section === null) {
-        return [`system files changed (${files}) but ${DOCS.join(" and ")} didn't; change one, or add a \`## Docs\` section saying why neither needs anything`];
+        return [`system files changed (${files}) but neither the manual's pages (${DOCS[0]}) nor ${DOCS[1]} did; change one, or add a \`## Docs\` section saying why neither needs anything`];
     }
-    if (!section) return [`${DOCS.join(" and ")} are unchanged; the \`## Docs\` section must say why neither needs anything`];
+    if (!section) return [`the manual's pages (${DOCS[0]}) and ${DOCS[1]} are unchanged; the \`## Docs\` section must say why neither needs anything`];
     return [];
 }
 

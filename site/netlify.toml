@@ -3,6 +3,6 @@
 [build]
   command = "npm run build"
   publish = ".vitepress/dist"
-  # Deploy only when the site or the manual changed: each production deploy costs 15 of the free
+  # Deploy only when the site or the manual (Docs/) changed: each production deploy costs 15 of the free
   # plan's 300 credits a month, and a project that runs out pauses until the next month. Exit 0 skips.
-  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../Config/Manual.md ../Config/Images"
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../Docs"
