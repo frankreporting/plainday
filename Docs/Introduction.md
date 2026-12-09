@@ -1,11 +1,9 @@
 ---
 publish: true
 ---
-How the system works: the folders, the notes, the lines in a daily note, and what each command and script does to them. `README.md` covers installing it; this is the reference for using it, and the spec that anyone (or any agent) editing the vault should follow.
+Plainday makes it possible to track your work with simple Markdown checklists and periodic notes. It includes a system of interconnected folders, notes, and commands to make this work as seamless as possible. These instructions are intended for both human users and any agents who might edit your vault.
 
-Examples come from the demo vault, a made-up freelancer's notes from late August to mid-September 2026. Every person, client and amount in them is invented.
-
-## About
+The examples used throughout come from the demo vault, a made-up freelancer's notes from late August to mid-September 2026. Every person, client and amount is invented.
 
 The system borrows from PARA and from atomic note-taking. For projects and tasks it takes the keyboard-first speed of [Things 3](https://culturedcode.com/things/), the markdown scheduling of [NotePlan](https://noteplan.co/), and two principles from Marcus Olsson's [Projects plugin](https://github.com/marcusolsson/obsidian-projects):
 
