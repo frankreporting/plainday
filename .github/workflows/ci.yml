@@ -18,13 +18,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A PR that changes only the manual (Docs/) skips what its notes can't affect: Plainday's
+      # build, bundle tests and lint, and the vault scripts' tests. Everything that reads Docs/ still
+      # runs, and main runs it all after the merge. A failed diff fails the job (bash -e), never skips.
+      - name: Whether this PR changes only the manual (Docs/)
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          outside=$(git diff --name-only "$BASE_SHA"...HEAD -- . ':!Docs')
+          if [ -z "$outside" ]; then
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+            echo "Only the manual (Docs/) changed: skipping what its notes can't affect."
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Install zsh (the calendar sync script runs under it)
+        if: steps.scope.outputs.docs != 'true'
         run: command -v zsh >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q zsh)
       - name: Vault tests, CI-check tests and the site's tests
+        if: steps.scope.outputs.docs != 'true'
         run: node --test "Config/Scripts/tests/*.test.mjs" .github/ci/*.test.mjs site/*.test.mjs
+      # The demo vault's test reads Docs/ too: no note may share a name with a demo note
+      - name: The tests that read the manual (only Docs/ changed)
+        if: steps.scope.outputs.docs == 'true'
+        run: node --test Config/Scripts/tests/demoVault.test.mjs .github/ci/*.test.mjs site/*.test.mjs
 
   scripts:
     name: Scripts load, settings parse
@@ -46,14 +68,32 @@ jobs:
         with:
           # The history, so the release dry run can read main's version at the PR's base
           fetch-depth: 0
+      # A PR that changes only the manual (Docs/) skips what its notes can't affect: Plainday's
+      # build, bundle tests and lint, and the vault scripts' tests. Everything that reads Docs/ still
+      # runs, and main runs it all after the merge. A failed diff fails the job (bash -e), never skips.
+      - name: Whether this PR changes only the manual (Docs/)
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          outside=$(git diff --name-only "$BASE_SHA"...HEAD -- . ':!Docs')
+          if [ -z "$outside" ]; then
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+            echo "Only the manual (Docs/) changed: skipping what its notes can't affect."
+          fi
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.docs != 'true'
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - if: steps.scope.outputs.docs != 'true'
+        run: npm ci
       - name: Build Plainday (main.js)
+        if: steps.scope.outputs.docs != 'true'
         run: npm run build
       - name: Bundle tests
+        if: steps.scope.outputs.docs != 'true'
         run: npm test
       # Obsidian's lint (OBS-230; CLAUDE.md, "Lint"). The summary never fails: it puts the
       # warnings' count by rule on the job's page. The lint fails on an error the baseline
@@ -61,22 +101,24 @@ jobs:
       # error is fixed, and on any warning in Plainday's own code. ESLint reads the baseline only
       # where a command names it (OBS-268), so the summary names it too.
       - name: Obsidian lint summary
+        if: steps.scope.outputs.docs != 'true'
         run: |
           npx eslint . --suppressions-location .github/ci/eslint-suppressions.json --format json --output-file "$RUNNER_TEMP/lint.json" || true
           node .github/ci/lintSummary.mjs "$RUNNER_TEMP/lint.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Obsidian lint
+        if: steps.scope.outputs.docs != 'true'
         run: npm run lint
       # What merging would release (CLAUDE.md, "Releases"): the same script and files as
       # .github/workflows/release.yml, kept for a week to download. Merging publishes only when
       # the PR raises the version past main's (OBS-266).
       - name: Release dry run
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.scope.outputs.docs != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node .github/ci/release.mjs dry-run --out "$RUNNER_TEMP/release"
       - name: Keep the release's files
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.scope.outputs.docs != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: plainday-release
