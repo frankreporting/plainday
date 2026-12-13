@@ -2,8 +2,11 @@
 // writes it into the generated page, since nothing under site/ is committed as Markdown: Obsidian
 // would show it as a note in the dev and demo vaults. The words come from the README's opening.
 export const INSTALL = "https://community.obsidian.md/plugins/plainday";
+// The repository, for the button below and the header's GitHub icon (config.mjs)
+export const REPOSITORY = "https://github.com/frankreporting/plainday";
 
-// The page, with its button to the manual's first page on the site (OBS-385)
+// The page, with its button to the manual's first page on the site (OBS-385), and one to the
+// repository (OBS-409). VitePress opens a button's link to another site in a new tab
 export const home = (manual) => ({
     layout: "home",
     hero: {
@@ -20,6 +23,7 @@ export const home = (manual) => ({
         actions: [
             { theme: "brand", text: "Install", link: INSTALL },
             { theme: "alt", text: "Read the manual", link: manual },
+            { theme: "alt", text: "View on GitHub", link: REPOSITORY },
         ],
     },
 });

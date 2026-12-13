@@ -103,3 +103,26 @@
         transform: none;
     }
 }
+
+/* The footer's line under each manual page (OBS-409, theme/index.mjs), in the text style of
+   VitePress's own footer, which shows only on pages without the menu */
+.pd-page-footer {
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--vp-c-divider);
+    text-align: center;
+    line-height: 24px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--vp-c-text-2);
+}
+
+.pd-page-footer a {
+    text-decoration-line: underline;
+    text-underline-offset: 2px;
+    transition: color 0.25s;
+}
+
+.pd-page-footer a:hover {
+    color: var(--vp-c-text-1);
+}
