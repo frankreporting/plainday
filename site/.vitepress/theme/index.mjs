@@ -22,9 +22,27 @@ const PhonePicture = defineComponent({
     },
 });
 
+// The footer's line under each manual page, below its Previous and Next links (OBS-409). VitePress's
+// own footer hides on pages with the menu on the left, so the line comes from the same setting
+// (config.mjs) and keeps to the page's column, styled like that footer (style.css)
+const PageFooter = defineComponent({
+    name: "PageFooter",
+    setup() {
+        const { theme, frontmatter } = useData();
+        return () => {
+            const copyright = theme.value.footer?.copyright;
+            if (!copyright || frontmatter.value.footer === false) return null;
+            return h("footer", { class: "pd-page-footer" }, [h("p", { innerHTML: copyright })]);
+        };
+    },
+});
+
 export default {
     extends: DefaultTheme,
     Layout() {
-        return h(DefaultTheme.Layout, null, { "home-hero-info-before": () => h(PhonePicture) });
+        return h(DefaultTheme.Layout, null, {
+            "home-hero-info-before": () => h(PhonePicture),
+            "doc-after": () => h(PageFooter),
+        });
     },
 };

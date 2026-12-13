@@ -2,6 +2,7 @@
 // .github/workflows/site.yml builds the site and deploys it to GitHub Pages on a merge to main.
 import path from "node:path";
 import { defineConfig } from "vitepress";
+import { REPOSITORY } from "../home.mjs";
 import { DOCS_PATH, readManual, slugify, writeManual } from "../manual.mjs";
 
 // The manual's menu, from its contents note (OBS-385, OBS-407)
@@ -53,10 +54,16 @@ export default defineConfig({
     ],
     themeConfig: {
         logo: { light: "/logo.svg", dark: "/logo-dark.svg", alt: "" },
-        socialLinks: [{ icon: "github", link: "https://github.com/frankreporting/plainday" }],
+        socialLinks: [{ icon: "github", link: REPOSITORY }],
         sidebar,
         outline: { level: [2, 3], label: "On this page" },
         // ⌘K or /, the arrow keys to choose, Enter to open; built into the site, no service
         search: { provider: "local" },
+        // Who made Plainday, on every page (OBS-409). VitePress shows its footer only on pages
+        // without the menu on the left (the home page, "page not found"); the theme puts the same
+        // line under each manual page (theme/index.mjs). HTML, as VitePress takes it
+        footer: {
+            copyright: '© 2026 Brian Frank · <a href="https://frankreporting.com" target="_blank" rel="noopener">frankreporting.com</a>',
+        },
     },
 });
