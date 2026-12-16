@@ -1775,8 +1775,9 @@ export default class Schedule {
     // subtask's own nested line already under the task ([>], done or canceled: its day's line) takes it in its place,
     // keeping what's under it, rather than a second line beside it; one whose subtask is open under the task already
     // stays. Time logged directly under it becomes the task's, moved up under the task's line just before it, since time
-    // under a nested task doesn't count (Manual, rule 7; Brian, 12/3); a line whose time would then bill otherwise (its
-    // ⭕, 🗃️ or 🆓 isn't the task's, billsAlike) stays where it is. Blank lines in its nest don't travel.
+    // under a nested task doesn't count (Manual, rule 7; Brian, 12/3), each entry's note starting with the subtask's
+    // name (withSubtaskNote, OBS-381); a line whose time would then bill otherwise (its ⭕, 🗃️ or 🆓 isn't the task's,
+    // billsAlike) stays where it is. Blank lines in its nest don't travel.
     // { lines, map }: the lines after (`lines` itself when nothing moved), and where each line is now (-1 for a blank
     // line left out). A CRLF note keeps its line endings.
     /** @param {string[]} lines @param {string} task @param {string[]} subs @returns {{ lines: string[], map: number[] }} */
@@ -1803,12 +1804,17 @@ export default class Schedule {
             const top = raw[t].match(/^\s*/)[0];
             const child = raw.slice(t + 1, end + 1).find((l) => l.trim())?.match(/^\s*/)[0];
             const kid = child && child.length > top.length ? child : `${top}\t`;
-            // Its time entries, each with its nest, as the task's
+            // Its time entries, each with its nest, as the task's, each entry's own line naming it: as the report names
+            // it, from what it reads of the line, so never with a comment that's hidden there
             const ranges = timed ? Schedule.entriesUnder(raw, s) : [];
             const timeAt = new Set(ranges.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => a + k)));
+            const name = ranges.length ? tr.taskText(tr.classify(tr.scan(raw.slice(s, s + 1)).visible[0]).body) : "";
             const entries = ranges.flatMap(([a, b]) => {
                 const from = raw[a].match(/^\s*/)[0];
-                return rows.slice(a, b + 1).filter((r) => r.text.replace(/\r$/, "").trim()).map((r) => ({ text: kid + (r.text.startsWith(from) ? r.text.slice(from.length) : r.text.trimStart()), i: r.i }));
+                return rows.slice(a, b + 1).filter((r) => r.text.replace(/\r$/, "").trim()).map((r, k) => {
+                    const text = kid + (r.text.startsWith(from) ? r.text.slice(from.length) : r.text.trimStart());
+                    return { text: k ? text : Schedule.withSubtaskNote(text, name), i: r.i };
+                });
             });
             const block = rows.slice(s, sEnd + 1).filter((r, k) => r.text.replace(/\r$/, "").trim() && !timeAt.has(s + k));
             const ending = (/** @type {{ text: string }} */ r) => (r.text.endsWith("\r") ? "\r" : "");
@@ -1828,6 +1834,21 @@ export default class Schedule {
             moved = true;
         }
         return moved ? Schedule.rowsOut(lines, rows) : { lines, map: lines.map((_, i) => i) };
+    }
+
+    // An entry's line moved up from a subtask's line to its task's (nestUnder), with the subtask's name, `name`, starting
+    // its note (OBS-381): after a 🆓 that starts it, so its time stays 🆓, and before the words already there, behind a
+    // colon. `- 2:00pm - 2:30pm: 🆓 sizes` under "Pick a hero image" is `- 2:00pm - 2:30pm: 🆓 Pick a hero image: sizes`.
+    // A running clock, a range the report can't read, a note that already starts with the name, and a name that's empty
+    // or holds a 🆓 (which would then be 🆓 after other text) leave the line as it is.
+    /** @param {string} line @param {string} name @returns {string} */
+    static withSubtaskNote(line, name) {
+        const time = plainday.TimeReport.constructor.TIME, cr = line.endsWith("\r") ? "\r" : "";
+        const m = line.replace(/\r$/, "").match(new RegExp(String.raw`^(\s*(?:[-*+]|\d+[.)])\s+${time}\s*[-–—]\s*${time})\s*(?::\s*(.*?))?\s*$`, "iu"));
+        if (!m || !name || name.includes("🆓")) return line;
+        const [, free, rest] = /** @type {RegExpMatchArray} */ ((m[2] ?? "").match(/^(🆓️?)?\s*(.*)$/u));
+        if (rest.startsWith(name) && !/^[\p{L}\p{N}]/u.test(rest.slice(name.length))) return line;
+        return `${m[1]}: ${free ? `${free} ` : ""}${name}${rest ? `: ${rest}` : ""}${cr}`;
     }
 
     // The time entries directly under line `s` of `lines` (the time the report counts there: an entry, a running clock,

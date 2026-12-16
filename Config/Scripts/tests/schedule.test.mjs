@@ -579,3 +579,72 @@ test("nestUnder: a subtask's line goes under its task with its nest, keeps CRLF,
     const same = day.slice(4);
     assert.equal(S.nestUnder(same, "task01", ["sub001"]).lines, same);
 });
+
+// OBS-381: time moved up from a subtask's line names the subtask in its note, after a 🆓 that starts it, before the
+// words already there (Brian, 12/14)
+test("nestUnder: each entry moved up from a subtask's line starts its note with the subtask's name (OBS-381)", () => {
+    const v = standIn({});
+    const S = v.plainday.Schedule.constructor, tr = v.plainday.TimeReport;
+    const HERO = "Pick a hero image for each category";
+    const day = [
+        `- [ ] ${HERO} [[Kestrel|⭕]] [[2026-09-30|🚩 9/30]] [[Homepage#^sub001|↗]] ^sub001`,
+        "\t- 9:00am - 9:30am",
+        "\t- 10:00am - 10:30am: 🆓",
+        "\t- 11:00am - 11:30am: sizes from the shoot",
+        "\t\t- the shoot's contact sheet",
+        "\t- 1:00pm - 1:30pm: 🆓 sizes from the shoot",
+        `\t- 2:00pm - 2:30pm: ${HERO}, second look`,
+        "\t- Ask about sizes",
+        "- [ ] Homepage build: category pages [[Kestrel|⭕]] ^task01",
+        "",
+    ];
+    const after = S.nestUnder(day, "task01", ["sub001"]).lines;
+    assert.deepEqual(plainOf(after), [
+        "- [ ] Homepage build: category pages [[Kestrel|⭕]] ^task01",
+        `\t- 9:00am - 9:30am: ${HERO}`,
+        `\t- 10:00am - 10:30am: 🆓 ${HERO}`,
+        `\t- 11:00am - 11:30am: ${HERO}: sizes from the shoot`,
+        "\t\t- the shoot's contact sheet",
+        `\t- 1:00pm - 1:30pm: 🆓 ${HERO}: sizes from the shoot`,
+        `\t- 2:00pm - 2:30pm: ${HERO}, second look`,
+        `\t- [ ] ${HERO} [[2026-09-30|🚩 9/30]] ^sub001`,
+        "\t\t- Ask about sizes",
+        "",
+    ]);
+    // The report reads each with the same times and 🆓 as before, the task's now, the name its note's start, and lists
+    // no Problems
+    const read = (lines) => tr.parseNote(lines.join("\n"), "2026-09-19");
+    const was = read(day), now = read(after);
+    assert.deepEqual(plainOf(now.problems), []);
+    assert.deepEqual(plainOf(now.entries.map((e) => [e.start, e.end, e.free, !!e.subTask])), plainOf(was.entries.map((e) => [e.start, e.end, e.free, !!e.subTask])));
+    assert.deepEqual(plainOf(was.entries.map((e) => [e.task, e.note])), [[HERO, ""], [HERO, ""], [HERO, "sizes from the shoot"], [HERO, "sizes from the shoot"], [HERO, `${HERO}, second look`]]);
+    assert.deepEqual(plainOf(now.entries.map((e) => [e.task, e.note])), [
+        ["Homepage build: category pages", HERO],
+        ["Homepage build: category pages", HERO],
+        ["Homepage build: category pages", `${HERO}: sizes from the shoot`],
+        ["Homepage build: category pages", `${HERO}: sizes from the shoot`],
+        ["Homepage build: category pages", `${HERO}, second look`],
+    ]);
+});
+
+test("withSubtaskNote: the name goes on a whole range only, cleanly, and the line keeps its CRLF (OBS-381)", () => {
+    const S = standIn({}).plainday.Schedule.constructor;
+    const name = "Pick a hero image";
+    const cases = [
+        ["\t- 2:00pm - 2:30pm", `\t- 2:00pm - 2:30pm: ${name}`],
+        ["\t- 2:00pm - 2:30pm\r", `\t- 2:00pm - 2:30pm: ${name}\r`],
+        ["\t- 2:00pm-2:30pm:sizes  ", `\t- 2:00pm-2:30pm: ${name}: sizes`],
+        ["\t* 2:00pm – 2:30pm: 🆓️ sizes", `\t* 2:00pm – 2:30pm: 🆓️ ${name}: sizes`],
+        ["\t- 2:00pm - 2:30pm: Pick a hero imagery", `\t- 2:00pm - 2:30pm: ${name}: Pick a hero imagery`],
+        // Already starting with it, a running clock, a range the report can't read: as they are
+        [`\t- 2:00pm - 2:30pm: 🆓 ${name}: sizes`],
+        [`\t- 2:00pm - 2:30pm: ${name}`],
+        ["\t- 2:00pm - "],
+        ["\t- 2:00 - 2:30pm"],
+        ["\t- 2:00pm - 2:30pm ^abc123"],
+    ];
+    for (const [line, want = line] of cases) assert.equal(S.withSubtaskNote(line, name), want, line);
+    // No name, or one with a 🆓 in it, which would then be 🆓 after other text: as it is
+    assert.equal(S.withSubtaskNote("\t- 2:00pm - 2:30pm", ""), "\t- 2:00pm - 2:30pm");
+    assert.equal(S.withSubtaskNote("\t- 2:00pm - 2:30pm", "Pick🆓 one"), "\t- 2:00pm - 2:30pm");
+});

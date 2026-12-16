@@ -1017,7 +1017,7 @@ for (const lag of [false, true]) {
             `\t- [ ] ${BLURBS}`,
             "\t\t- Imogen sent the tone guide",
             "\t\t- [ ] Draft the outerwear blurb",
-            "\t- 2:00pm - 2:30pm",
+            `\t- 2:00pm - 2:30pm: ${HERO}`,
             `\t- [ ] ${HERO} ^${hero}`,
         ]);
         assert.deepEqual(nest(D17, HOME, 2), [
@@ -1027,9 +1027,9 @@ for (const lag of [false, true]) {
         assert.deepEqual(v.problems(), []);
 
         // 7. The subtask on its own to 9/18, as before; then the task's line moves there too, and they meet again
-        go(D19, HERO);
+        go(D19, `] ${HERO}`);
         await v.schedule("2026-09-18");
-        assert.equal(line(D19, HERO), `\t- [>] ${HERO} [[2026-09-18#^${hero}|9/18]] ^${hero}`);
+        assert.equal(line(D19, `] ${HERO}`), `\t- [>] ${HERO} [[2026-09-18#^${hero}|9/18]] ^${hero}`);
         assert.equal(line(D18, HERO), `- [ ] ${HERO} [[Kestrel Outfitters 2026|⭕]] [[${NOTE}#^${hero}|↗]] ^${hero}`);
         go(D17, HOME);
         await v.schedule("2026-09-18");
@@ -1043,7 +1043,7 @@ for (const lag of [false, true]) {
         ]);
         assert.deepEqual(nest(D19, HOME, 3), [
             `- [>] ${HOME} [[Kestrel Outfitters 2026|⭕]] [[2026-09-18#^${home}|9/18]] [[${NOTE}|⋯]] ^${home}`,
-            "\t- 2:00pm - 2:30pm",
+            `\t- 2:00pm - 2:30pm: ${HERO}`,
             `\t- [>] ${HERO} [[2026-09-18#^${hero}|9/18]] ^${hero}`,
         ]);
         assert.ok(!/^\t/.test(lines(D19)[at(D19, HOME) + 3] ?? ""), "and nothing else under it");
@@ -1055,6 +1055,55 @@ for (const lag of [false, true]) {
         for (const [p, text] of Object.entries(v.notes())) vault.notes.set(p, { text, fm: frontmatter(text) });
         const listed = [...planReports(loadTimeReport(), vault).blocks.values()].flatMap((b) => b.split("\n")).filter((l) => l.startsWith("> - "));
         assert.deepEqual(listed.filter((l) => [SHOOT, STAFF, RACK, HOME, HERO, BLURBS].some((t) => l.includes(t))), []);
+    });
+
+    // OBS-381's QA steps: time moved up from the subtask's line names it in its note, and the timesheet shows it there
+    test(`OBS-381's QA steps on the demo: time moved up from a subtask's line names the subtask in its note${lag ? " (the cache a command behind)" : ""}`, async () => {
+        const v = standIn({ notes: notes(), today: "2026-09-20", lag });
+        const at = (p, text) => v.lineOf(p, text);
+        const go = (p, text) => { assert.notEqual(at(p, text), -1, `${p}: ${text}`); v.open(p, at(p, text)); };
+        const lines = (p) => v.notes()[p].split("\n");
+        const HOME = "Homepage build: category pages", HERO = "Pick a hero image for each category";
+        const D17 = day("2026-09-17"), D19 = day("2026-09-19");
+
+        // 1. The subtask to 9/19, and two entries under it there
+        go(D17, HERO);
+        await v.schedule("2026-09-19");
+        go(D19, `] ${HERO}`);
+        const ed = v.app.workspace.activeLeaf.view.editor, h = at(D19, `] ${HERO}`);
+        ed.replaceRange("\n\t- 2:00pm - 2:30pm\n\t- 3:00pm - 3:15pm: 🆓 sizes from the shoot", { line: h, ch: ed.getLine(h).length });
+
+        // 2. Its task to 9/19: the entries move up under the task, just above the subtask's line, each naming it
+        go(D17, `] ${HOME}`);
+        await v.schedule("2026-09-19");
+        const hero = at(D19, `] ${HERO}`);
+        assert.deepEqual(lines(D19).slice(hero - 2, hero + 2), [
+            `\t- 2:00pm - 2:30pm: ${HERO}`,
+            `\t- 3:00pm - 3:15pm: 🆓 ${HERO}: sizes from the shoot`,
+            lines(D19)[hero],
+            "",
+        ]);
+        assert.match(lines(D19)[hero], /^\t- \[ \] Pick a hero image for each category \^[a-z0-9]+$/);
+        assert.match(lines(D19)[at(D19, `] ${HOME}`)], /^- \[ \] Homepage build: category pages /);
+        assert.deepEqual(v.problems(), []);
+
+        // 3. The timesheet lists both on 9/19 as the task's, the 2:00pm one billable and the 3:00pm one 🆓, each with its
+        // note, and the report lists nothing about them
+        const { readVault, planReports, loadTimeReport, frontmatter, ROOT } = await import("./demo/renderReports.mjs");
+        const { segments } = await import("./tables.mjs");
+        const vault = readVault(ROOT);
+        for (const [p, text] of Object.entries(v.notes())) vault.notes.set(p, { text, fm: frontmatter(text) });
+        const { blocks } = planReports(loadTimeReport(), vault);
+        const sheet = blocks.get("Projects/Freelance/Kestrel Outfitters 2026/Kestrel Outfitters 2026 timesheet.md").split("\n");
+        const row = (time) => segments(sheet.find((l) => l.includes(`| ${time} `))).map((c) => c.trim());
+        const sat = sheet.findIndex((l) => l.includes("Sat 9/19"));
+        assert.notEqual(sat, -1);
+        assert.ok(sheet.indexOf(sheet.find((l) => l.includes("| 2:00pm - 2:30pm "))) > sat, "under 9/19");
+        // Free mark, time, project, bill, 🆓, task, notes, invoice
+        assert.deepEqual(row("2:00pm - 2:30pm"), ["", "2:00pm - 2:30pm", "[[Kestrel Outfitters 2026]]", "0.50", "", HOME, HERO, ""]);
+        assert.deepEqual(row("3:00pm - 3:15pm"), ["🆓", "3:00pm - 3:15pm", "[[Kestrel Outfitters 2026]]", "", "0.25", HOME, `${HERO}: sizes from the shoot`, ""]);
+        const listed = [...blocks.values()].flatMap((b) => b.split("\n")).filter((l) => l.startsWith("> - "));
+        assert.deepEqual(listed.filter((l) => [HOME, HERO, "2026-09-19"].some((t) => l.includes(t))), []);
     });
 
     // Beyond the test plan: a subtask's line that's finished, or has time under it, stays where it is
@@ -1079,12 +1128,12 @@ for (const lag of [false, true]) {
         const d18 = v.notes()[D18].split("\n");
         assert.deepEqual(d18.slice(at(D18, SHOOT), at(D18, SHOOT) + 5), [
             `- [ ] ${SHOOT} [[Kestrel Fall Catalog#^${shoot}|⭕]] ^${shoot}`,
-            "\t- 2:00pm - 2:30pm",
-            "\t- 3:00pm - 3:15pm: 🆓 quick check",
+            `\t- 2:00pm - 2:30pm: ${STAFF}`,
+            `\t- 3:00pm - 3:15pm: 🆓 ${STAFF}: quick check`,
             `\t- [ ] ${STAFF} ^${staff}`,
             "\t\t- Ask about sizes",
         ]);
-        assert.equal(d18.filter((l) => l.includes(STAFF)).length, 1);
+        assert.equal(d18.filter((l) => l.includes(`] ${STAFF}`)).length, 1);
         assert.deepEqual(v.problems(), []);
         assert.deepEqual(v.check(), []);
 
@@ -1187,7 +1236,7 @@ for (const lag of [false, true]) {
         const lines = w.notes()[D18].split("\n").filter((l) => /Shoot day|Book two|2:00pm - 2:30pm/.test(l));
         assert.equal(lines.length, 3);
         assert.match(lines[0], /^- \[ \] Shoot day on the 24th /);
-        assert.deepEqual(lines.slice(1, 2), ["\t- 2:00pm - 2:30pm"]);
+        assert.deepEqual(lines.slice(1, 2), [`\t- 2:00pm - 2:30pm: ${STAFF}`]);
         assert.match(lines[2], /^\t- \[\/\] Book two store staff to model the jackets \^[a-z0-9]+$/);
         assert.deepEqual(w.problems(), []);
     });
@@ -1251,8 +1300,9 @@ for (const lag of [false, true]) {
         go(D23, TASK);
         await v.schedule("2026-09-21");
         assert.deepEqual(counted(), [true], "the entry still counts");
-        const lines = v.notes()[D21].split("\n").filter((l) => l.includes(STEP));
+        const lines = v.notes()[D21].split("\n").filter((l) => l.includes(`] ${STEP}`));
         assert.equal(lines.length, 1);
+        assert.ok(v.notes()[D21].split("\n").includes(`\t- 2:00pm - 2:30pm: ${STEP}`), "its entry names it (OBS-381)");
         assert.match(lines[0], /^\t- \[ \] Ask the printer for a quote \^[a-z0-9]+$/);
         assert.deepEqual(v.problems(), []);
     });
