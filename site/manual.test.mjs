@@ -20,7 +20,7 @@ test("heading ids follow GitHub's: punctuation and emoji go, spaces become hyphe
 
 test("a page's address leaves a command's keys off, and spells out the keys that start it; its heading shows the keys as code", () => {
     assert.equal(pageSlug("Schedule (⌘S)"), "schedule");
-    assert.equal(pageSlug("Add project link (⌥⌘P)"), "add-project-link");
+    assert.equal(pageSlug("Add to project (⌥⌘P)"), "add-to-project");
     assert.equal(pageSlug("⌘Z after a command"), "cmd-z-after-a-command");
     assert.equal(titleHeading("Schedule (⌘S)"), "Schedule (`⌘S`)");
     assert.equal(titleHeading("⌘Z after a command"), "⌘Z after a command");

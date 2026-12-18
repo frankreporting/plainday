@@ -864,7 +864,7 @@ test("Move to project from a note with its cursor in its properties: ⌘Z and �
     assert.deepEqual(s.notices, []);
 });
 
-// Add project link from the day, as Plainday writes it
+// Add to project from the day, as Plainday writes it
 const addProjectLink = async (s, day) => {
     await s.U.command("AddProjectLink", async () => {
         const file = s.fileOf(OTHER);
@@ -892,7 +892,7 @@ for (const lag of [false, true]) {
         assert.deepEqual(s.notices, []);
     };
 
-    test(`Add project link from the day, the task's note open with its cursor where Obsidian opens it: ⌘Z and ⇧⌘Z in the day set its parent, and each ⌘Z in it flips the whole command${late} (OBS-395)`, () => run([
+    test(`Add to project from the day, the task's note open with its cursor where Obsidian opens it: ⌘Z and ⇧⌘Z in the day set its parent, and each ⌘Z in it flips the whole command${late} (OBS-395)`, () => run([
         ["day", undo, OTHER, "Kestrel", "was"],
         ["day", redo, MOVED, "Pinecrest", "after"],
         ["note", undo, OTHER, "Kestrel", "was"],

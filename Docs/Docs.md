@@ -28,7 +28,7 @@ The manual's pages, in the order plainday.net shows them. A page indented under 
 	- [[Due date (⇧⌘D)]]
 	- [[Add note]]
 	- [[New event log]]
-	- [[Add project link (⌥⌘P)]]
+	- [[Add to project (⌥⌘P)]]
 	- [[Move to project (⌥⌘M)]]
 	- [[Toggle time entry (⌘T)]]
 	- [[Toggle non-billable]]
