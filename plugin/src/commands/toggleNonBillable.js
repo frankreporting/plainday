@@ -1,5 +1,6 @@
 import { MarkdownView, Notice } from "obsidian";
 import { app, plainday } from "../host.js";
+/** @import { ReportEvent } from "./timeReport.js" */
 
 /**
  * What the command does from a line (toggled): each line it changes, whole, and whether it puts a 🆓 on
@@ -14,7 +15,8 @@ export default class ToggleNonBillable {
     //   - a task line, or anything else under it, a nested task included: the line at the top of the nest
     //     (TimeReport.nestTop), so all the time under it, since time counts only there;
     //   - an event line, or its end time: the event line, where the 🆓 shows with the line folded. A 🆓 typed on
-    //     its end time marks it too, so taking it off takes both.
+    //     its end time marks it too, while that time is the event's, so taking it off takes both. One that
+    //     doesn't count, as with time entries under the event, goes as the event line gets its own.
     // Anywhere else, or on an entry with its format off, it changes nothing and says so. It says nothing when it
     // works: the 🆓 shows it. Only the note you're on changes, in one step of its own history, so ⌘Z is Obsidian's
     // and Undo has no record to keep.
@@ -63,37 +65,48 @@ export default class ToggleNonBillable {
         const at = entry ? i : report.nestTop((n) => visible[n], i);
         if (!entry && !/^\s*[-*+]\s+\[.\]/.test(visible[at])) return nowhere;
 
-        const ends = entry ? [] : this.freeEnds(visible, at);
-        const on = !this.isFree(visible, at);
+        const event = entry ? undefined : this.event(lines, at);
+        const on = !this.isFree(visible, at, event);
         /** @type {{ line: number, text: string | null }[]} */
         const edits = entry ? [{ line: at, text: this.timed(lines[at], kind, on) }]
-            : [{ line: at, text: this.marked(lines[at], on) }, ...(on ? [] : ends.map((line) => ({ line, text: this.timed(lines[line], "end", false) })))];
+            : [{ line: at, text: this.marked(lines[at], on) }, ...(event ? this.freeEnds(visible, at) : []).map((line) => ({ line, text: this.timed(lines[line], "end", false) }))];
         // Read back as the report will read it: a comment among the times, or one that swallows the line's end,
         // leaves the 🆓 where it wouldn't count
         const after = lines.slice();
         for (const e of edits) if (e.text !== null) after[e.line] = e.text;
-        const seen = report.scan(after).visible;
-        if (edits.some((e) => e.text === null) || this.isFree(seen, at) !== on || report.classify(seen[at]).kind !== report.classify(visible[at]).kind
+        const seen = report.scan(after).visible, read = entry ? undefined : this.event(after, at);
+        if (edits.some((e) => e.text === null) || this.isFree(seen, at, read) !== on || !read !== !event || report.classify(seen[at]).kind !== report.classify(visible[at]).kind
             || report.eventKind(seen[at]) !== report.eventKind(visible[at])) return { notice: ToggleNonBillable.BY_HAND };
         return { edits: /** @type {{ line: number, text: string }[]} */ (edits).filter((e) => e.text !== lines[e.line]), entry: entry && on };
     }
 
+    // The timed event on line `at` as the report reads it, or nothing when it reads none there
+    /**
+     * @param {string[]} lines
+     * @param {number} at
+     * @returns {ReportEvent | undefined}
+     */
+    event(lines, at) {
+        return plainday.TimeReport.parseNote(lines.join("\n"), "").events.find((e) => e.line === at + 1);
+    }
+
     // Whether line `at`, a time entry's, a task's or an event's, has a 🆓 that counts: an entry's starts its note, a
-    // line's is a word of its own (TimeReport.freeLine), and an event's may be on its end time instead. `visible`
-    // is the note's lines as TimeReport.scan shows them.
+    // line's is a word of its own (TimeReport.freeLine), and an event's (`event`) may be on its end time instead,
+    // unless it has entries of its own, which are its time then. `visible` is the note's lines as TimeReport.scan
+    // shows them.
     /**
      * @param {string[]} visible
      * @param {number} at
+     * @param {ReportEvent | undefined} event
      * @returns {boolean}
      */
-    isFree(visible, at) {
+    isFree(visible, at, event) {
         const { entry } = plainday.TimeReport.classify(visible[at]);
         if (entry) return /^🆓/u.test(entry[3] ?? "");
-        return plainday.TimeReport.freeLine(visible[at]).free || this.freeEnds(visible, at).length > 0;
+        return plainday.TimeReport.freeLine(visible[at]).free || !!event && event.endFree && !event.ranges;
     }
 
-    // The end-time lines right under event line `at` whose note starts with 🆓; none for a task, where a lone time
-    // is no end time
+    // The end-time lines right under the timed event on line `at` whose note starts with 🆓, counted or not
     /**
      * @param {string[]} visible
      * @param {number} at
@@ -103,7 +116,6 @@ export default class ToggleNonBillable {
         const report = plainday.TimeReport, { BULLET, END_LINE } = report.constructor;
         /** @type {number[]} */
         const out = [];
-        if (!report.eventKind(visible[at])) return out;
         const width = report.indentWidth(visible[at]);
         for (let j = at + 1, least = Infinity; j < visible.length; j++) {
             if (!visible[j].trim()) continue;

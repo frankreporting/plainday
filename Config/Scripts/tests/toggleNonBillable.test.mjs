@@ -148,6 +148,31 @@ test("an event with a 🆓 on its end time is marked: the command takes it off, 
     assert.equal(run("- [ ] Call Rafe\n\t- 1:30pm: 🆓 maybe", 0), "- [ ] Call Rafe 🆓\n\t- 1:30pm: 🆓 maybe");
 });
 
+test("an event with entries of its own and a 🆓 on its end time isn't marked, since the report doesn't count that one", () => {
+    const event = (title, end, under) => `- [<] 1:00pm\t${title} [[Kestrel Fall Catalog|⭕]]\n\t${end}\n\t${under}`;
+    const entry = "- 1:00pm - 1:20pm", was = event("Call with Rafe", "- 1:30pm: 🆓 quick check-in", entry);
+    assert.equal(read(was).free[0], false);
+    assert.match(read(was).problems[0], /has 🆓 on its end line, but the entries under it are its time/);
+    // On: the event line, so its entries are free; the one that did nothing goes, and its Problem with it
+    const on = event("Call with Rafe 🆓", "- 1:30pm: quick check-in", entry);
+    for (const at of [0, 1]) both(was, at, on, event("Call with Rafe", "- 1:30pm: quick check-in", entry));
+    assert.deepEqual(read(on), { free: [true], problems: [] });
+    // On the entry itself, that entry's own
+    assert.equal(run(was, 2), `${was}: 🆓 `);
+    // A running entry, and one with its format off, are its time too
+    for (const under of ["- 1:00pm - ", "- 1:00 - 1:20pm"]) {
+        assert.equal(run(event("Call with Rafe", "- 1:30pm: 🆓 quick check-in", under), 0), event("Call with Rafe 🆓", "- 1:30pm: quick check-in", under));
+    }
+    // Two end times: the one without a note is the event's
+    const two = run(event("Call with Rafe", "- 1:30pm: 🆓 quick check-in", "- 1:45pm"), 0);
+    assert.equal(two, event("Call with Rafe 🆓", "- 1:30pm: quick check-in", "- 1:45pm"));
+    assert.deepEqual(read(two), { free: [true], problems: [] });
+    // An event with no start time has no end time either
+    assert.equal(run("- [<] Printer call\n\t- 1:30pm: 🆓 maybe", 0), "- [<] Printer call 🆓\n\t- 1:30pm: 🆓 maybe");
+    // One the report would no longer read as an event
+    assert.equal(run("- [<] 1:00pm\t[[Kestrel Fall Catalog|⭕]]\n\t- 1:30pm", 0), command.constructor.BY_HAND);
+});
+
 test("where it changes nothing, it says why", () => {
     const NOWHERE = command.constructor.NOWHERE, FORMAT = command.constructor.FORMAT, BY_HAND = command.constructor.BY_HAND;
     assert.equal(run("## Notes\n\n- The van is booked\n\t- before noon", 2), NOWHERE);
