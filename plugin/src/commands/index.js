@@ -35,12 +35,14 @@ import Schedule from "./schedule.js";
 import DueDate from "./setDueDate.js";
 import TaskMenu from "./taskMenu.js";
 import TimeReport from "./timeReport.js";
+import ToggleNonBillable from "./toggleNonBillable.js";
 import ToggleTimeEntry from "./toggleTimeEntry.js";
 import ViewErrorLogs from "./viewErrorLogs.js";
 
 export const CLASSES = {
     AddProjectLink, AddTaskNote, CalendarSync, ConvertToProject, DueDate, Invoice, JumpToDate, MoveToProject, NewArea, NewClient,
-    NewEventLog, NewProject, Plan, Schedule, TaskMenu, TimeReport, ToggleTimeEntry, ViewErrorLogs,
+    NewEventLog, NewProject, Plan, Schedule, TaskMenu, TimeReport, ToggleNonBillable, ToggleTimeEntry,
+    ViewErrorLogs,
 };
 
 export const COMMANDS = [
@@ -55,6 +57,7 @@ export const COMMANDS = [
     { id: "new-client", name: "New client", script: "NewClient", icon: "contact" },
     { id: "convert-to-project", name: "Convert to project", script: "ConvertToProject", icon: "folder-plus" },
     { id: "toggle-time-entry", name: "Toggle time entry", script: "ToggleTimeEntry", icon: "timer", periodic: true },
+    { id: "toggle-non-billable", name: "Toggle non-billable", script: "ToggleNonBillable", icon: "gift", periodic: true },
     { id: "jump-to-date", name: "Jump to date", script: "JumpToDate", icon: "calendar-search", periodic: true },
     { id: "task-menu", name: "Task menu", script: "TaskMenu", icon: "waypoints", periodic: true },
     { id: "plan", name: "Plan", script: "Plan", icon: "columns-3", periodic: true },

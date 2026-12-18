@@ -222,7 +222,7 @@ export default class TimeReport {
     // A time entry is a bullet directly under a top-level task or event line, one at the left edge
     // (rule 7): `- 9:01am - 9:40am`, optionally `: note`. 🆓 at the start of the note doesn't bill it
     // (`- 5:00pm - 5:30pm: 🆓 not billing`); 🆓 as a word of its own on the task or event line doesn't
-    // bill any entry under it, and an entry marked both ways is 🆓 and listed under Problems (OBS-24).
+    // bill any entry under it, an entry with a 🆓 of its own included (OBS-24; both was a Problem until OBS-12).
     // One under a sub-task isn't counted and is listed (rule 5); one anywhere else is nothing the system
     // defines, and isn't read.
     // `- 3:00pm - ` is a running clock. An end earlier than a pm start past midnight
@@ -763,7 +763,6 @@ export default class TimeReport {
             }
 
             if (!own && note.includes("🆓")) problem(i, "free", "has 🆓 after other text, so it doesn't count; put 🆓 right after the colon", ctx, top.line);
-            if (own && above) problem(i, "free", "has 🆓 here and on the line above; one is enough", ctx, top.line);
             if (!above) context.filter((c, k) => marks[k].stray).forEach((c) => stray(c, top.line));
             if (entry.minutes >= TimeReport.LONG_MINUTES) problem(i, "long", `is ${this.hours(entry.minutes)} hours long`, ctx, top.line);
         }
@@ -799,7 +798,6 @@ export default class TimeReport {
             }
             ev.minutes = ev.end - ev.start;
             if (ev.subTask) { eventProblem(ev, "subtime", TimeReport.SUB_TIME); continue; }
-            if (ev.lineFree && ev.endFree) eventProblem(ev, "free", "has 🆓 on the event line and on its end line; one is enough");
             if (ev.endStray) eventProblem(ev, "free", "has 🆓 after other text on its end line, so it doesn't count; put 🆓 right after the colon");
             if (ev.minutes >= TimeReport.LONG_MINUTES) eventProblem(ev, "long", `is ${this.hours(ev.minutes)} hours long`);
         }
@@ -3640,7 +3638,7 @@ export default class TimeReport {
     }
 
     // A timesheet's own Problems (OBS-132): the lines its project's note has about the projects the
-    // timesheet covers (overlaps, 🆓 twice, entries of 12 hours or more, a line that disagrees with
+    // timesheet covers (overlaps, a misplaced 🆓, entries of 12 hours or more, a line that disagrees with
     // itself, a project's settings), but not its invoices', which sheetProblems says. { lines, flagged }:
     // flagged holds every entry a line is about, for its row's ⚠️: the entry on the line, both sides of an
     // overlap, and the entries under a task or event line a Problem is on (a stray 🆓 there, or a note
