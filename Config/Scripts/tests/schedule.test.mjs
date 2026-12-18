@@ -627,6 +627,95 @@ test("nestUnder: each entry moved up from a subtask's line starts its note with 
     ]);
 });
 
+// OBS-381: they go at the top of the task's lines, where its own time is, in order of start time (Brian, 12/18)
+test("nestUnder: entries moved up from a subtask's line go at the top of the task's lines, in among its own entries by start time (OBS-381)", () => {
+    const v = standIn({});
+    const S = v.plainday.Schedule.constructor, tr = v.plainday.TimeReport;
+    const HERO = "Pick a hero image", TASK = "- [ ] Homepage build [[Kestrel|⭕]] ^task01";
+    const sub = (...entries) => [`- [ ] ${HERO} [[Kestrel|⭕]] [[Homepage#^sub001|↗]] ^sub001`, ...entries.map((e) => `\t- ${e}`)];
+    const run = (day) => plainOf(S.nestUnder(day, "task01", ["sub001"]).lines);
+
+    // Among the task's own entries at its top, earlier ones before and later ones after; out of order under the subtask,
+    // in order here; a running clock by its start; a range the report can't read after the task's own
+    const day = [
+        TASK,
+        "\t- 9:00am - 9:30am",
+        "\t- 1:00pm - 1:30pm: the shoot",
+        "\t\t- the shoot's contact sheet",
+        "\t- [ ] Write the category blurbs",
+        "\t\t- [ ] Draft the outerwear blurb",
+        "\t- Ask about sizes",
+        ...sub("3:00pm - 3:15pm: 🆓", "11:00am - 11:30am", "2:00 - 2:30pm", "4:00pm - ", "8:00am - 8:30am: crops"),
+        "",
+    ];
+    const after = run(day);
+    assert.deepEqual(after, [
+        TASK,
+        `\t- 8:00am - 8:30am: ${HERO}: crops`,
+        "\t- 9:00am - 9:30am",
+        `\t- 11:00am - 11:30am: ${HERO}`,
+        "\t- 1:00pm - 1:30pm: the shoot",
+        "\t\t- the shoot's contact sheet",
+        `\t- 3:00pm - 3:15pm: 🆓 ${HERO}`,
+        "\t- 4:00pm - ",
+        "\t- 2:00 - 2:30pm",
+        "\t- [ ] Write the category blurbs",
+        "\t\t- [ ] Draft the outerwear blurb",
+        "\t- Ask about sizes",
+        `\t- [ ] ${HERO} ^sub001`,
+        "",
+    ]);
+    // The same time as before, all the task's now
+    const read = (lines) => tr.parseNote(lines.join("\n"), "2026-09-19");
+    const times = (r) => r.entries.map((e) => [e.start, e.end, e.free]).sort((a, b) => a[0] - b[0]);
+    assert.deepEqual(plainOf(times(read(after))), plainOf(times(read(day))));
+    assert.ok(read(after).entries.every((e) => e.task === "Homepage build"));
+
+    // No time at the task's top (a note first, time further down): right under the task's line
+    assert.deepEqual(run([TASK, "\t- Call notes", "\t- 10:00am - 10:30am", ...sub("9:00am - 9:30am"), ""]), [
+        TASK,
+        `\t- 9:00am - 9:30am: ${HERO}`,
+        "\t- Call notes",
+        "\t- 10:00am - 10:30am",
+        `\t- [ ] ${HERO} ^sub001`,
+        "",
+    ]);
+    // A task with nothing under it, its subtask's line above it
+    assert.deepEqual(run([...sub("2:00pm - 2:30pm", "1:00pm - 1:30pm"), TASK, ""]), [
+        TASK,
+        `\t- 1:00pm - 1:30pm: ${HERO}`,
+        `\t- 2:00pm - 2:30pm: ${HERO}`,
+        `\t- [ ] ${HERO} ^sub001`,
+        "",
+    ]);
+    // A blank line under the task's line, before its time: in among that time
+    assert.deepEqual(run([TASK, "", "\t- 9:00am - 9:30am", "\t- 3:00pm - 3:30pm", ...sub("1:00pm - 1:30pm"), ""]), [
+        TASK,
+        "",
+        "\t- 9:00am - 9:30am",
+        `\t- 1:00pm - 1:30pm: ${HERO}`,
+        "\t- 3:00pm - 3:30pm",
+        `\t- [ ] ${HERO} ^sub001`,
+        "",
+    ]);
+    // The subtask's own [>] line under the task already, first under it: the entries above it, at the top
+    assert.deepEqual(run([TASK, `\t- [>] ${HERO} [[2026-09-20#^sub001|9/20]] ^sub001`, "\t\t- first pass", ...sub("2:00pm - 2:30pm"), ""]), [
+        TASK,
+        `\t- 2:00pm - 2:30pm: ${HERO}`,
+        `\t- [ ] ${HERO} ^sub001`,
+        "\t\t- first pass",
+        "",
+    ]);
+    // A CRLF note keeps its line endings
+    assert.deepEqual(run([TASK, "\t- 9:00am - 9:30am", ...sub("8:00am - 8:30am"), ""].map((l) => `${l}\r`)), [
+        TASK,
+        `\t- 8:00am - 8:30am: ${HERO}`,
+        "\t- 9:00am - 9:30am",
+        `\t- [ ] ${HERO} ^sub001`,
+        "",
+    ].map((l) => `${l}\r`));
+});
+
 test("withSubtaskNote: the name goes on a whole range only, cleanly, and the line keeps its CRLF (OBS-381)", () => {
     const S = standIn({}).plainday.Schedule.constructor;
     const name = "Pick a hero image";

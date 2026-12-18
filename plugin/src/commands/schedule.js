@@ -1774,10 +1774,11 @@ export default class Schedule {
     // on the same day are one task there (OBS-373). It loses its ⭕, 🗃️ and ↗, which the task's line has (asNested). The
     // subtask's own nested line already under the task ([>], done or canceled: its day's line) takes it in its place,
     // keeping what's under it, rather than a second line beside it; one whose subtask is open under the task already
-    // stays. Time logged directly under it becomes the task's, moved up under the task's line just before it, since time
-    // under a nested task doesn't count (Manual, rule 7; Brian, 12/3), each entry's note starting with the subtask's
-    // name (withSubtaskNote, OBS-381); a line whose time would then bill otherwise (its ⭕, 🗃️ or 🆓 isn't the task's,
-    // billsAlike) stays where it is. Blank lines in its nest don't travel.
+    // stays. Time logged directly under it becomes the task's, since time under a nested task doesn't count (Manual,
+    // rule 7; Brian, 12/3): moved up to the top of the task's lines, in among the time entries there by start time, so a
+    // task's time is in one place (Brian, 12/18), each entry's note starting with the subtask's name (withSubtaskNote,
+    // OBS-381); a line whose time would then bill otherwise (its ⭕, 🗃️ or 🆓 isn't the task's, billsAlike) stays where
+    // it is. Blank lines in its nest don't travel.
     // { lines, map }: the lines after (`lines` itself when nothing moved), and where each line is now (-1 for a blank
     // line left out). A CRLF note keeps its line endings.
     /** @param {string[]} lines @param {string} task @param {string[]} subs @returns {{ lines: string[], map: number[] }} */
@@ -1809,27 +1810,55 @@ export default class Schedule {
             const ranges = timed ? Schedule.entriesUnder(raw, s) : [];
             const timeAt = new Set(ranges.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => a + k)));
             const name = ranges.length ? tr.taskText(tr.classify(tr.scan(raw.slice(s, s + 1)).visible[0]).body) : "";
-            const entries = ranges.flatMap(([a, b]) => {
+            // When the entry on line `a` under line `at` starts, in minutes, as the report reads it: null for a range it
+            // can't read
+            const startOf = (/** @type {number} */ a, /** @type {number} */ at) => {
+                const read = tr.classify(tr.scan(raw.slice(at, a + 1)).visible[a - at]);
+                return read.entry ? tr.minutes(read.entry[1]) : null;
+            };
+            const entries = ranges.map(([a, b]) => {
                 const from = raw[a].match(/^\s*/)[0];
-                return rows.slice(a, b + 1).filter((r) => r.text.replace(/\r$/, "").trim()).map((r, k) => {
+                const moving = rows.slice(a, b + 1).filter((r) => r.text.replace(/\r$/, "").trim()).map((r, k) => {
                     const text = kid + (r.text.startsWith(from) ? r.text.slice(from.length) : r.text.trimStart());
                     return { text: k ? text : Schedule.withSubtaskNote(text, name), i: r.i };
                 });
-            });
+                return { start: startOf(a, s), rows: moving };
+            }).sort((x, y) => (x.start ?? Infinity) - (y.start ?? Infinity) || 0);
+            // The task's own time entries at the top of its lines, one after the other: each moved entry goes in before
+            // the first of them that starts later, else after them, else right under the task's line. One that can't be
+            // read goes after them.
+            /** @type {[number, number][]} */
+            const ownTime = [];
+            for (const [a, b] of Schedule.entriesUnder(raw, t)) {
+                let next = ownTime.length ? ownTime[ownTime.length - 1][1] + 1 : t + 1;
+                while (next < a && !raw[next].trim()) next++;
+                if (a !== next) break;
+                ownTime.push([a, b]);
+            }
+            const ownStarts = ownTime.map(([a]) => startOf(a, t));
+            const after = ownTime.length ? ownTime[ownTime.length - 1][1] + 1 : t + 1;
+            const placeOf = (/** @type {number | null} */ start) => {
+                const k = start === null ? -1 : ownStarts.findIndex((o) => o !== null && o > start);
+                return k === -1 ? after : ownTime[k][0];
+            };
             const block = rows.slice(s, sEnd + 1).filter((r, k) => r.text.replace(/\r$/, "").trim() && !timeAt.has(s + k));
             const ending = (/** @type {{ text: string }} */ r) => (r.text.endsWith("\r") ? "\r" : "");
             const indent = own !== -1 ? raw[own].match(/^\s*/)[0] : kid;
             const head = own !== -1 ? { text: Schedule.asNested(raw[s], indent) + ending(rows[own]), i: rows[own].i } : { text: Schedule.asNested(raw[s], indent) + ending(block[0]), i: block[0].i };
             const under = block.slice(1).map((r) => ({ text: indent + r.text, i: r.i }));
-            // Taken out first, then put in, at places counted as the note is without it: the entries at the end of the
-            // task's nest, its own line's nest at that line's end
+            // Taken out first, then put in, at places counted as the note is without it: the subtask's line at the end of
+            // the task's nest (its own line's nest at that line's end), then the entries, from the last place up, each
+            // before what's already at its place
             const rest = [...rows.slice(0, s), ...rows.slice(sEnd + 1)];
             const shift = (/** @type {number} */ n) => (n > sEnd ? n - (sEnd + 1 - s) : n);
             if (own !== -1) {
                 rest[shift(own)] = head;
-                rest.splice(shift(end + 1), 0, ...entries);
                 rest.splice(shift(Schedule.nest(raw, own).end + 1), 0, ...under);
-            } else rest.splice(shift(end + 1), 0, ...entries, head, ...under);
+            } else rest.splice(shift(end + 1), 0, head, ...under);
+            /** @type {Map<number, { text: string, i: number }[]>} */
+            const at = new Map();
+            for (const e of entries) at.set(placeOf(e.start), [...(at.get(placeOf(e.start)) ?? []), ...e.rows]);
+            for (const p of [...at.keys()].sort((x, y) => y - x)) rest.splice(shift(p), 0, ...(at.get(p) ?? []));
             rows = rest;
             moved = true;
         }
