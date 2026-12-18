@@ -66,17 +66,17 @@ export default class ToggleNonBillable {
         if (!entry && !/^\s*[-*+]\s+\[.\]/.test(visible[at])) return nowhere;
 
         const event = entry ? undefined : this.event(lines, at);
-        const on = !this.isFree(visible, at, event);
+        const on = !this.isFree(visible, at, event), kindAt = report.classify(visible[at]).kind;
         /** @type {{ line: number, text: string | null }[]} */
         const edits = entry ? [{ line: at, text: this.timed(lines[at], kind, on) }]
-            : [{ line: at, text: this.marked(lines[at], on) }, ...(event ? this.freeEnds(visible, at) : []).map((line) => ({ line, text: this.timed(lines[line], "end", false) }))];
-        // Read back as the report will read it: a comment among the times, or one that swallows the line's end,
-        // leaves the 🆓 where it wouldn't count
+            : [{ line: at, text: this.marked(lines[at], on) }, ...(event?.endFree ? this.freeEnd(visible, at) : []).map((line) => ({ line, text: this.timed(lines[line], "end", false) }))];
+        // Read back as the report will read it, so that only the 🆓 is new: a comment among the times, or one that
+        // swallows the line's end, leaves it where it wouldn't count
         const after = lines.slice();
         for (const e of edits) if (e.text !== null) after[e.line] = e.text;
-        const seen = report.scan(after).visible, read = entry ? undefined : this.event(after, at);
-        if (edits.some((e) => e.text === null) || this.isFree(seen, at, read) !== on || !read !== !event || report.classify(seen[at]).kind !== report.classify(visible[at]).kind
-            || report.eventKind(seen[at]) !== report.eventKind(visible[at])) return { notice: ToggleNonBillable.BY_HAND };
+        const seen = report.scan(after).visible;
+        if (edits.some((e) => e.text === null) || this.isFree(seen, at, this.event(after, at)) !== on || this.times(after) !== this.times(lines)
+            || report.classify(seen[at]).kind !== kindAt || report.eventKind(seen[at]) !== report.eventKind(visible[at])) return { notice: ToggleNonBillable.BY_HAND };
         return { edits: /** @type {{ line: number, text: string }[]} */ (edits).filter((e) => e.text !== lines[e.line]), entry: entry && on };
     }
 
@@ -106,17 +106,22 @@ export default class ToggleNonBillable {
         return plainday.TimeReport.freeLine(visible[at]).free || !!event && event.endFree && !event.ranges;
     }
 
-    // The end-time lines right under the timed event on line `at` whose note starts with 🆓, counted or not
+    // The times the report reads in the note: its entries', and its events' with whether each is ℹ️, not busy
+    /** @param {string[]} lines @returns {string} */
+    times(lines) {
+        const { entries, events } = plainday.TimeReport.parseNote(lines.join("\n"), "");
+        return JSON.stringify([entries.map((e) => [e.line, e.start, e.end]), events.map((e) => [e.line, e.start, e.endText, e.ranges, e.free])]);
+    }
+
+    // The end time of the event on line `at`, when its note starts with 🆓 (its `endFree`): the first end-time line
+    // right under it, since one without a note would be the event's instead. As a list, empty if it isn't found.
     /**
      * @param {string[]} visible
      * @param {number} at
      * @returns {number[]}
      */
-    freeEnds(visible, at) {
-        const report = plainday.TimeReport, { BULLET, END_LINE } = report.constructor;
-        /** @type {number[]} */
-        const out = [];
-        const width = report.indentWidth(visible[at]);
+    freeEnd(visible, at) {
+        const report = plainday.TimeReport, { BULLET, END_LINE } = report.constructor, width = report.indentWidth(visible[at]);
         for (let j = at + 1, least = Infinity; j < visible.length; j++) {
             if (!visible[j].trim()) continue;
             const w = report.indentWidth(visible[j]);
@@ -124,9 +129,9 @@ export default class ToggleNonBillable {
             // Deeper than a line before it: under that one, not right under the event
             if (w > least) continue;
             least = w;
-            if (/^🆓/u.test(visible[j].match(BULLET)?.[3].trim().match(END_LINE)?.[2] ?? "")) out.push(j);
+            if (/^🆓/u.test(visible[j].match(BULLET)?.[3].trim().match(END_LINE)?.[2] ?? "")) return [j];
         }
-        return out;
+        return [];
     }
 
     // A time entry's line (`kind` "entry", or "open" while it runs), or an event's end time ("end"), with a 🆓 right

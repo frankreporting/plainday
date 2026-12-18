@@ -163,14 +163,28 @@ test("an event with entries of its own and a 🆓 on its end time isn't marked, 
     for (const under of ["- 1:00pm - ", "- 1:00 - 1:20pm"]) {
         assert.equal(run(event("Call with Rafe", "- 1:30pm: 🆓 quick check-in", under), 0), event("Call with Rafe 🆓", "- 1:30pm: quick check-in", under));
     }
-    // Two end times: the one without a note is the event's
-    const two = run(event("Call with Rafe", "- 1:30pm: 🆓 quick check-in", "- 1:45pm"), 0);
-    assert.equal(two, event("Call with Rafe 🆓", "- 1:30pm: quick check-in", "- 1:45pm"));
-    assert.deepEqual(read(two), { free: [true], problems: [] });
     // An event with no start time has no end time either
     assert.equal(run("- [<] Printer call\n\t- 1:30pm: 🆓 maybe", 0), "- [<] Printer call 🆓\n\t- 1:30pm: 🆓 maybe");
     // One the report would no longer read as an event
     assert.equal(run("- [<] 1:00pm\t[[Kestrel Fall Catalog|⭕]]\n\t- 1:30pm", 0), command.constructor.BY_HAND);
+});
+
+test("two end times under an event: the one the report uses, so the event's time never changes", () => {
+    const event = (title, ...ends) => [`- [<] 1:00pm\t${title} [[Kestrel Fall Catalog|⭕]]`, ...ends.map((e) => `\t${e}`)].join("\n");
+    const end = (note) => report.parseNote(note, "2026-09-15").events[0].endText;
+    // The one without a note is the event's, or else the first. The other's 🆓 counts for nothing, and stays.
+    for (const ends of [["- 1:30pm: call notes", "- 1:45pm: 🆓"], ["- 1:45pm: 🆓", "- 1:30pm"], ["- 1:30pm: 🆓 quick check-in", "- 1:45pm"]]) {
+        const was = event("Call with Rafe", ...ends), on = event("Call with Rafe 🆓", ...ends);
+        both(was, 0, on);
+        assert.equal(end(on), end(was));
+        assert.deepEqual(read(on), { free: [true], problems: [] });
+    }
+    // Marked by its first end time: that one's comes off, and the second, ignored before, still is
+    const marked = event("Call with Rafe", "- 1:30pm: 🆓 quick check-in", "- 1:45pm: 🆓");
+    assert.equal(run(marked, 0), event("Call with Rafe", "- 1:30pm: quick check-in", "- 1:45pm: 🆓"));
+    assert.equal(end(run(marked, 0)), "1:30pm");
+    // An ℹ️ that would no longer count, so the event would
+    assert.equal(run("- [<] 1:00pm\tCall (🆓 ℹ️ [[Kestrel Fall Catalog|⭕]]\n\t- 1:30pm", 0), command.constructor.BY_HAND);
 });
 
 test("where it changes nothing, it says why", () => {
