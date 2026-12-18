@@ -76,12 +76,12 @@ In the tree, 🗃️ marks an area and ⭕ a project; the folders' names are pla
 
 1. Open today's daily note: the Daily notes plugin's *Open today's daily note*, or *Plainday: Jump to date* and type `today`.
 2. Make a project with *Plainday: New project*.
-3. Type a task, `- [ ] Draft the proposal`, and with the cursor on it run *Add project link* to put it in the project.
+3. Type a task, `- [ ] Draft the proposal`, and with the cursor on it run *Add to project* to put it in the project.
 4. Run *Toggle time entry* on the task to start a timer, and again to stop it. The time goes under the task.
 5. Run *Schedule* to move the task to another day: type `friday`.
 6. Run *Time report*: the project's note gets its totals, and the day's week, month and year theirs.
 
-Plainday sets no hotkeys. These are suggested (*Settings → Hotkeys*, search "Plainday"): *Toggle time entry* `⌘T` (in place of Obsidian's New tab), *Schedule* `⌘S`, *Due date* `⇧⌘D`, *Jump to date* `⌘J`, *Task menu* `⌘Y`, *Add project link* `⌥⌘P` and *Move to project* `⌥⌘M`.
+Plainday sets no hotkeys. These are suggested (*Settings → Hotkeys*, search "Plainday"): *Toggle time entry* `⌘T` (in place of Obsidian's New tab), *Schedule* `⌘S`, *Due date* `⇧⌘D`, *Jump to date* `⌘J`, *Task menu* `⌘Y`, *Add to project* `⌥⌘P` and *Move to project* `⌥⌘M`.
 
 ## Commands
 
@@ -93,7 +93,7 @@ All of them are in the command palette as "Plainday: …". [The manual's *Comman
 | Due date | Sets a task's 🚩 due date, on every line of the task and in its note |
 | Add note | Makes a task's own note, or an event's log, in its project or area |
 | New event log | Makes a log for an event you name, linked from its line |
-| Add project link | Says which project or area a task belongs to, on every line of the task |
+| Add to project | Says which project or area a task belongs to, on every line of the task |
 | Move to project | Moves the note you're on into a project or area, and its tasks follow |
 | New project, New area | Makes a project or an area: a folder with its note, in your projects folder |
 | New client | Makes a client's note, tagged `client`, in one of your client folders |
