@@ -723,7 +723,7 @@ test("build: a busy event with an end line counts from start to end, on its proj
     assert.deepEqual([t.count, t.billable, t.exact], [2, 30 + 30, 30 + 20]);
 });
 
-test("build: 🆓 on the end line, or on the event line, makes the event's time 🆓; both at once is a Problem", () => {
+test("build: 🆓 on the end line, or on the event line, makes the event's time 🆓; both at once is fine (OBS-12)", () => {
     const model = tr.build([note(D, [
         "- [<] 9:00am\tStandup [[Orchard Lane Web 2026|⭕]]",
         "\t- 9:20am: 🆓 not billing this one",
@@ -738,7 +738,6 @@ test("build: 🆓 on the end line, or on the event line, makes the event's time 
         [1, true, "not billing this one", "Standup"], [3, true, "", "Review"], [5, true, "", "Sync"], [7, false, "not billing 🆓", "Call"],
     ]);
     assert.deepEqual(plain(model.problems.map((p) => [p.line, p.kind, p.message])), [
-        [5, "free", "has 🆓 on the event line and on its end line; one is enough"],
         [7, "free", "has 🆓 after other text on its end line, so it doesn't count; put 🆓 right after the colon"],
     ]);
 });
@@ -782,7 +781,7 @@ test("build: zero-length events are silently nothing; long events are flagged bu
     assert.deepEqual(plain(model.problems.map((p) => [p.line, p.kind])), [[3, "long"]]);
 });
 
-test("🆓 on a task line frees every entry under it; on an entry only that one; both is a Problem", () => {
+test("🆓 on a task line frees every entry under it; on an entry only that one; both is fine (OBS-12)", () => {
     const { entries, problems } = entriesOf([
         "- [x] Rework 🆓 [[Orchard Lane Web 2026|⭕]]",
         "\t- 9:00am - 9:30am",
@@ -798,7 +797,6 @@ test("🆓 on a task line frees every entry under it; on an entry only that one;
         [2, true, ""], [3, true, "also here"], [5, false, ""], [7, true, ""], [9, false, ""],
     ]);
     assert.deepEqual(problems.map((p) => [p.line, p.kind, p.message]), [
-        [3, "free", "has 🆓 here and on the line above; one is enough"],
         [8, "free", "has a 🆓 that isn't on its own, so it doesn't count; put a space before it"],
     ]);
     // Said once, on the line that has it, however many entries sit under it
@@ -2715,11 +2713,11 @@ test("timesheet: an entry that overlaps billed time whose own entry is still the
 
 test("timesheet: its project's entry Problems come first, as its note has them, and mark the rows they name ⚠️ (OBS-132)", () => {
     const idx = orcIndex();
-    // 9/1: two entries overlap, and 1:00pm - 2:00pm was billed on 1001 as 1:00pm - 2:30pm; 9/2: 🆓 on the
-    // task line and on its entry; 9/3: a running clock, which has no row, and a 13-hour entry
+    // 9/1: two entries overlap, and 1:00pm - 2:00pm was billed on 1001 as 1:00pm - 2:30pm; 9/2: 🆓 after
+    // the entry's note; 9/3: a running clock, which has no row, and a 13-hour entry
     const notes = [
         note("2026-09-01", "- [x] Charts [[Orchard Lane Web 2026|⭕]]\n\t- 9:00am - 10:00am\n\t- 9:30am - 10:30am\n\t- 1:00pm - 2:00pm"),
-        note("2026-09-02", "- [x] Fix 🆓 [[Orchard Lane Web 2026|⭕]]\n\t- 3:00pm - 3:30pm: 🆓 twice"),
+        note("2026-09-02", "- [x] Fix [[Orchard Lane Web 2026|⭕]]\n\t- 3:00pm - 3:30pm: typo 🆓"),
         note("2026-09-03", "- [x] Charts [[Orchard Lane Web 2026|⭕]]\n\t- 4:00pm - \n- [x] Map [[Orchard Lane Web 2026|⭕]]\n\t- 6:00am - 7:00pm"),
     ];
     const inv = orcInvoice("1001-ORC", "sent", [["2026-09-01", "1:00pm", "2:30pm"]], { invoice_date: "2026-09-04" });
@@ -2728,7 +2726,7 @@ test("timesheet: its project's entry Problems come first, as its note has them, 
     const problems = section(block, "### Problems");
     assert.deepEqual(problems, [
         "- [[2026-09-01|9/1/26]] line 3: `- 9:30am - 10:30am` overlaps 9:00am - 10:00am (line 2)",
-        "- [[2026-09-02|9/2/26]] line 2: `- 3:00pm - 3:30pm: 🆓 twice` has 🆓 here and on the line above; one is enough",
+        "- [[2026-09-02|9/2/26]] line 2: `- 3:00pm - 3:30pm: typo 🆓` has 🆓 after other text, so it doesn't count; put 🆓 right after the colon",
         "- [[2026-09-03|9/3/26]] line 2: `- 4:00pm -` clock still running (no end time), so it isn't counted",
         "- [[2026-09-03|9/3/26]] line 4: `- 6:00am - 7:00pm` is 13.00 hours long",
         "- [[1001-ORC]] (sent 9/4): [[2026-09-01|9/1/26]] 1:00pm - 2:30pm was billed, now 1:00pm - 2:00pm",
