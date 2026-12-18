@@ -15,7 +15,7 @@ const TASK = "- [ ] Call the printer\n";
 // of the vault
 const NAVIGATOR_FRESH = { calendarIntegrationMode: "notebook-navigator", vaultProfiles: [{ periodicNotesFolder: "" }], calendarCustomFilePattern: "YYYY/YYYYMMDD" };
 
-test("OBS-128's repro: the Daily notes plugin chosen, then Navigator installed: today's note is still today's, and Add project link and Toggle time entry still work in it", async () => {
+test("OBS-128's repro: the Daily notes plugin chosen, then Navigator installed: today's note is still today's, and Add to project and Toggle time entry still work in it", async () => {
     const v = standIn({ notes: { [KES]: PROJECT, [TODAY]: TASK }, open: TODAY, at: 0, nn: null });
     assert.equal(v.plainday.Settings.periodicSource(), "daily-notes", "chosen");
     v.app.plugins.plugins["notebook-navigator"] = { settings: NAVIGATOR_FRESH };
@@ -23,7 +23,7 @@ test("OBS-128's repro: the Daily notes plugin chosen, then Navigator installed: 
     assert.equal(v.plainday.Settings.periodicSource(), "daily-notes", "installing Navigator changes nothing");
     assert.equal(v.plainday.Schedule.dailyNotePath(v.globals.moment()), TODAY);
     assert.equal(v.plainday.TaskIds.inSystem(today), true);
-    // Add project link offers the projects, instead of refusing the note
+    // Add to project offers the projects, instead of refusing the note
     await v.addProjectLink(null);
     assert.equal(v.menus.length, 1, "the menu opened");
     assert.deepEqual(v.notices, ["No project or area picked, so nothing changed"], "the menu's Esc, not a refusal of the note");

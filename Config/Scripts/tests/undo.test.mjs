@@ -304,14 +304,14 @@ test("a moved note's old place taken: ⌘Z leaves the whole move as it is, its l
     assert.deepEqual(plain(v.notices.filter((n) => /^Undo left/.test(n))), ["Undo left Move to project as it is: Projects/Old already has a note named Write copy"]);
 });
 
-test("Add project link on a day line: ⌘Z moves the task's note back, with its parent, and puts its lines back; ⇧⌘Z again", async () => {
+test("Add to project on a day line: ⌘Z moves the task's note back, with its parent, and puts its lines back; ⇧⌘Z again", async () => {
     const { v, U, last } = setUp({ notes: moving(), open: day("2026-09-11"), at: 0 });
     const was = v.notes();
     await run(U, "AddProjectLink", () => v.addProjectLink(NEW));
     const after = v.notes();
     assert.equal(after[NOTE], undefined);
     const rec = last();
-    assert.equal(rec.name, "Add project link");
+    assert.equal(rec.name, "Add to project");
     assert.deepEqual(plain(rec.moves), [{ from: NOTE, to: MOVED }]);
     // The day it ran from goes back through its own history on ⌘Z there; the rest by the record
     await U.takeBack(rec);

@@ -22,7 +22,7 @@ test("the system is where the folders are set: a note in Work or Waiting is in i
     assert.equal(TaskIds.inSystem(file("Projects/Kestrel/Kestrel.md")), false, "Projects is only a folder now");
     assert.equal(TimeReport.isArchived("Old/Marlowe/Marlowe.md"), true);
     assert.equal(TimeReport.isArchived("Archive/Marlowe/Marlowe.md"), false);
-    assert.equal(AddTaskNote.isLiveHome(file(KES)), true, "Move to project and Add project link list it");
+    assert.equal(AddTaskNote.isLiveHome(file(KES)), true, "Move to project and Add to project list it");
     assert.equal(AddTaskNote.isLiveHome(file("Projects/Kestrel/Kestrel.md")), false);
     assert.equal(AddTaskNote.stagingFolder(), "Waiting");
     assert.equal(TaskIds.outside(file("Projects/Kestrel/Kestrel.md")), "Plainday only acts on periodic notes or notes in the Work or Waiting folders. If you think you're seeing this message in error, check your periodic note and folder settings.");
