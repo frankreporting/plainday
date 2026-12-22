@@ -21,7 +21,7 @@ Before, 9/17:
 		- Imogen sent the tone guide
 		- [ ] Draft the outerwear blurb
 
-Add project link on "Pick a hero image for each category", picking Kestrel Fall Catalog.
+Add to project on "Pick a hero image for each category", picking Kestrel Fall Catalog.
 
 After, 9/17:
 - [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]]

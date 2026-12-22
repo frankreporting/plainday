@@ -54,6 +54,12 @@ const menu = async (v, path, at) => {
     const { stops } = await menuOf(v).stops(v.file(path), (n) => ls[n], at);
     return [...stops].map((s) => `${s.label} (${s.kind})${s.line === null ? "" : ` @${s.file.path}:${s.line}`}`);
 };
+// The name at the menu's top on line `at` of `path`
+const nameOf = async (v, path, at) => {
+    v.open(path, at);
+    const ls = lines(v, path);
+    return (await menuOf(v).stops(v.file(path), (n) => ls[n], at)).name;
+};
 // The real timer in the stand-in vault, which has none of its own, and a frame that comes at once
 const withTimer = (v) => {
     v.plainday.ToggleTimeEntry = new (loadClass("toggleTimeEntry.js", v.globals))();
@@ -158,10 +164,11 @@ test("lines with no ID list their own links: a task with its note, its nested ta
     const v = standIn({ notes: { ...NOTES, [day("2026-09-18")]: "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]\n" } });
     const renew = ["⋯ Renew car registration (note)", "🗃️ Household (area)", "🚩 Wed 9/30 (due)"];
     assert.deepEqual(await menu(v, day("2026-09-17"), 7), renew, "9/18's line shares the ⋯ but no ID, so it isn't listed");
-    assert.deepEqual(await menu(v, day("2026-09-17"), 8), renew, "the nested task has nothing of its own: its task's");
+    assert.deepEqual(await menu(v, day("2026-09-17"), 8), [], "the nested task has nothing of its own, and its task's are left out (OBS-376)");
     const pin = ["⭕ Pinecrest Library Brochure (project)", "🗃️ Freelance (area)"];
     assert.deepEqual(await menu(v, day("2026-09-17"), 0), pin, "an event: its own links, and its project's area");
-    assert.deepEqual(await menu(v, day("2026-09-17"), 2), pin, "a task nested under an event: its event's");
+    assert.deepEqual(await menu(v, day("2026-09-17"), 1), pin, "a time entry under the event: the event's");
+    assert.deepEqual(await menu(v, day("2026-09-17"), 2), [], "a task nested under an event: none of the event's (OBS-376)");
     assert.deepEqual(await menu(v, LOG, v.lineOf(LOG, "The printer wants")), []);
 });
 
@@ -174,35 +181,124 @@ test("the days it was worked on come last, after a nested line's own links too",
     assert.equal(got.filter((s) => s.includes("(worked)")).length, 1);
 });
 
-test("a nested line's own links come first, then those of the lines it's under, then its task's", async () => {
+test("a bullet's own links come first, then those of the nested task it's under, and none of the task's above that (OBS-376)", async () => {
     const v = standIn({ notes: { ...NOTES, [day("2026-09-17")]: D17.replace("\t\t- Imogen sent the tone guide", "\t\t- [[Rafe Oakes]] sent the tone guide [[2026-09-24|🚩 9/24]]").replace("\t- [ ] Write the category blurbs", "\t- [ ] Write the category blurbs [[Renew car registration|⋯]]") } });
     assert.deepEqual(await menu(v, day("2026-09-17"), 6), [
         "🚩 Thu 9/24 (due)",
         "🔗 Rafe Oakes (link)",
         "⋯ Renew car registration (note)",
-        "⭕ Kestrel Outfitters 2026 (project)",
-        "🗃️ Freelance (area)",
     ]);
+    assert.deepEqual(await menu(v, day("2026-09-17"), 5), ["⋯ Renew car registration (note)"], "on the nested task itself, its own only");
+    assert.deepEqual(await menu(v, day("2026-09-17"), 3), ["⭕ Kestrel Outfitters 2026 (project)", "🗃️ Freelance (area)"], "the task's own menu: as before, without what's under it");
 });
 
-test("a nested task sent on its own (OBS-254): its forward date first on its day's [>] line, and its day's [>] line as a day it was worked on", async () => {
+test("a nested task sent on its own (OBS-254) keeps what its own lines link to, and leaves out its task's ⋯ and days (OBS-376, test plan 4)", async () => {
     const v = standIn({ notes: NOTES, open: day("2026-09-17"), at: 4 });
     await v.schedule("2026-09-19");
     const d17 = lines(v, day("2026-09-17")), id = idOf(d17[4]);
     assert.equal(d17[4], `\t- [>] Pick a hero image for each category [[2026-09-19#^${id}|9/19]] ^${id}`);
+    const at19 = v.lineOf(day("2026-09-19"), "Pick a hero image");
     assert.deepEqual(await menu(v, day("2026-09-17"), 4), [
-        "🗓️ Sat 9/19 (scheduled)",
-        "⋯ Homepage build - category pages (note)",
+        `🗓️ Sat 9/19 (scheduled) @${day("2026-09-19")}:${at19}`,
+        `↗ Homepage build - category pages (parent) @${HOMEPAGE}:${v.lineOf(HOMEPAGE, "Pick a hero image")}`,
         "⭕ Kestrel Outfitters 2026 (project)",
         "🗃️ Freelance (area)",
-    ]);
-    const at19 = v.lineOf(day("2026-09-19"), "Pick a hero image");
+    ], "its ↗ is the note it was sent by way of, and the ⭕ is the one on its 9/19 line");
     assert.deepEqual(await menu(v, day("2026-09-19"), at19), [
         `↗ Homepage build - category pages (parent) @${HOMEPAGE}:${v.lineOf(HOMEPAGE, "Pick a hero image")}`,
         "⭕ Kestrel Outfitters 2026 (project)",
         "🗃️ Freelance (area)",
         `🗓️ Thu 9/17 (worked) @${day("2026-09-17")}:4`,
     ]);
+});
+
+test("a nested task open under its task on another day: that day is where it's scheduled, and with that line gone its own forward date still says so (OBS-376)", async () => {
+    const own = "\t- [>] Pick a hero image for each category [[2026-09-19#^h3r0im|9/19]] ^h3r0im";
+    const D19 = "- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]]\n\t- [ ] Pick a hero image for each category [[2026-09-25|🚩 9/25]] ^h3r0im\n";
+    const notes = { ...NOTES, [day("2026-09-17")]: D17.replace("\t- [ ] Pick a hero image for each category", own), [day("2026-09-19")]: D19 };
+    const v = standIn({ notes });
+    assert.deepEqual(await menu(v, day("2026-09-17"), 4), [`🗓️ Sat 9/19 (scheduled) @${day("2026-09-19")}:1`, "🚩 Fri 9/25 (due)"], "no ⭕: neither of its lines has one");
+    assert.deepEqual(await menu(v, day("2026-09-19"), 1), ["🚩 Fri 9/25 (due)", `🗓️ Thu 9/17 (worked) @${day("2026-09-17")}:4`]);
+    const gone = standIn({ notes: { ...notes, [day("2026-09-19")]: "- [ ] Something else\n" } });
+    assert.deepEqual(await menu(gone, day("2026-09-17"), 4), ["🗓️ Sat 9/19 (scheduled)"]);
+});
+
+test("a nested task's line its ID's search leaves out (no forward date, in a project note) still lists its own links first", async () => {
+    const v = standIn({ notes: {
+        ...NOTES,
+        [PIN]: "---\ntags: [project]\n---\n## To Do\n\n- [ ] Proof the cover\n\t- [ ] Call [[Rafe Oakes]] ^c4llra\n",
+        [day("2026-09-19")]: "- [>] Call him [[Pinecrest Library Brochure|⭕]] [[2026-09-21#^c4llra|9/21]] ^c4llra\n",
+        [day("2026-09-21")]: "- [ ] Call him [[Pinecrest Library Brochure|⭕]] ^c4llra\n",
+    } });
+    const got = await menu(v, PIN, v.lineOf(PIN, "Call [[Rafe"));
+    assert.deepEqual(got, ["🔗 Rafe Oakes (link)", `🗓️ Mon 9/21 (scheduled) @${day("2026-09-21")}:0`, "🗃️ Freelance (area)", `🗓️ Sat 9/19 (worked) @${day("2026-09-19")}:0`]);
+});
+
+// ---------------------------------------------------------------- the name at the top (OBS-376)
+
+test("the menu names the task it acts on: its own line's, a nested task's, an event's, and from a bullet or time entry the one it's under (test plan 1 to 3)", async () => {
+    const v = standIn({ notes: { ...NOTES, [day("2026-09-18")]: [
+        "- [x] Proof [[Rafe Oakes|Rafe]]'s cover for [[Household]] (🆓) [[Pinecrest Library Brochure|⭕]] [[2026-09-25|🚩 9/25]] [[2026-09-21#^pr00fc|9/21]] [[2026-09-18 Printer call#^pr00fc|↗]] ^pr00fc",
+        "- [>] [[2026-09-21|9/21]] 2:00pm\tPress check [[Pinecrest Library Brochure|⭕]]",
+        "- [<] All day\tLibrary closed",
+        "- [ ] ",
+        "- [ ] Read [the paper guide](https://example.com/paper?size=a4) first",
+        "",
+    ].join("\n") } });
+    const at = (d, i) => nameOf(v, day(d), i);
+    assert.equal(await at("2026-09-17", 3), "Homepage build: category pages");
+    assert.equal(await at("2026-09-17", 5), "Write the category blurbs");
+    assert.equal(await at("2026-09-17", 6), "Write the category blurbs", "a bullet under a nested task: the nested task");
+    assert.equal(await at("2026-09-17", 2), "Confirm the print run with Rafe", "under an event: its own");
+    assert.equal(await at("2026-09-17", 0), "Call with Rafe Oakes", "an event, without its time, ⭕ or ID");
+    assert.equal(await at("2026-09-17", 1), "Call with Rafe Oakes", "a time entry under the event");
+    assert.equal(await at("2026-09-17", 7), "Renew car registration", "no 🗃️, 🚩 or ⋯");
+    assert.equal(await at("2026-09-18", 0), "Proof Rafe's cover for Household", "links in the text as their words, and none of the links that end it");
+    assert.equal(await at("2026-09-18", 1), "Press check", "an event the calendar moved");
+    assert.equal(await at("2026-09-18", 2), "Library closed");
+    assert.equal(await at("2026-09-18", 3), "", "a task with no text yet has no name to show");
+    assert.equal(await at("2026-09-18", 4), "Read the paper guide first", "a web link as its words, not its address");
+});
+
+test("a line under no task is named itself, and a line that's no list item has no name", async () => {
+    const v = standIn({ notes: { ...NOTES, [RAFE]: "Prints with the library.\n\n## Notes\n\n- Met at the [[Household|house]] show\n\t- 9:00am - 10:00am\n" } });
+    assert.equal(await nameOf(v, LOG, v.lineOf(LOG, "The printer wants")), "The printer wants the final files by the 22nd: PDF/X-4, with bleed, one file per side.");
+    assert.equal(await nameOf(v, RAFE, 4), "Met at the house show");
+    assert.equal(await nameOf(v, RAFE, 5), "9:00am - 10:00am");
+    assert.deepEqual([await nameOf(v, RAFE, 0), await nameOf(v, RAFE, 2)], ["", ""]);
+});
+
+test("the name is drawn between the box and the list, outside the list Obsidian redraws, and not at all when there's none", async () => {
+    const v = standIn({ notes: NOTES });
+    let modal = null;
+    // Obsidian's prompt, as SuggestModal builds it: the box, then the results, then (setInstructions) the keys
+    const el = (cls, text = "") => ({ cls, text, children: [], value: "",
+        createDiv(o) { const d = el(o.cls, o.text); this.children.push(d); return d; },
+        // As the DOM's: takes `node` from where it is and puts it in front of this element
+        before(node) { const p = modal.modalEl; p.children = p.children.filter((c) => c !== node); p.children.splice(p.children.indexOf(this), 0, node); } });
+    v.globals.FuzzySuggestModal = class {
+        constructor() {
+            modal = this;
+            this.modalEl = el("prompt");
+            this.inputEl = this.modalEl.createDiv({ cls: "prompt-input-container" });
+            this.resultContainerEl = this.modalEl.createDiv({ cls: "prompt-results" });
+            this.scope = { register() {} };
+            this.chooser = {};
+        }
+        setPlaceholder() {}
+        setInstructions() { this.modalEl.createDiv({ cls: "prompt-instructions" }); }
+        open() {}
+    };
+    v.globals.window = { setTimeout: (fn) => fn() };
+    const drawn = async (name) => {
+        const picked = menuOf(v).pick([], "", name);
+        const got = modal.modalEl.children.map((c) => (c.text ? `${c.cls}: ${c.text}` : c.cls));
+        modal.onClose();
+        assert.equal(await picked, null);
+        return got;
+    };
+    assert.deepEqual(await drawn("Write the category blurbs"), ["prompt-input-container", "plainday-menu-task: Write the category blurbs", "prompt-results", "prompt-instructions"]);
+    assert.deepEqual(await drawn(""), ["prompt-input-container", "prompt-results", "prompt-instructions"]);
 });
 
 test("one entry per note: a project note holding the task's sent line, its parent, shows once, as the project, and opens at that line", async () => {
@@ -231,7 +327,7 @@ test("the command: a notice on a line with nothing to open or run, else the list
     const v = withTimer(standIn({ notes: NOTES, open: LOG, at: NOTES[LOG].split("\n").findIndex((l) => l.includes("The printer wants")) }));
     const m = menuOf(v);
     let shown = null, opened = null, ran = null;
-    m.pick = async (stops, placeholder) => { shown = { stops, placeholder }; return { item: stops[0], split: true }; };
+    m.pick = async (stops, placeholder, name) => { shown = { stops, placeholder, name }; return { item: stops[0], split: true }; };
     m.open = async (stop, split, from) => { opened = { label: stop.label, split, from: from.path }; };
     m.run = async (action) => { ran = action.name; };
     await m.invoke();
@@ -241,6 +337,7 @@ test("the command: a notice on a line with nothing to open or run, else the list
     v.open(day("2026-09-17"), 7);
     await m.invoke();
     assert.equal(shown.placeholder, "Open a link or edit task...");
+    assert.equal(shown.name, "Renew car registration");
     assert.deepEqual(opened, { label: "⋯ Renew car registration", split: true, from: day("2026-09-17") });
     assert.equal(ran, null);
 
@@ -327,7 +424,7 @@ test("test plan 2: the links, then the actions, then the days worked, each with 
         "actions: ⚡ Schedule",
         "actions: ⚡ Due date",
         "actions: ⚡ Add note",
-        "actions: ⚡ Add project link",
+        "actions: ⚡ Add to project",
         "actions: ⚡ Complete",
         "actions: ⚡ Cancel",
         "days: 🗓️ Sat 9/19",
@@ -339,17 +436,17 @@ test("each action's hotkey, as Settings → Hotkeys has it; Complete and Cancel 
     withTimer(v);
     const keys = { "plainday:schedule": "⌘ S", "plainday:due-date": "⇧ ⌘ D", "plainday:add-project-link": "⌥ ⌘ P" };
     v.app.hotkeyManager = { printHotkeyForCommand: (id) => keys[id] ?? "" };
-    assert.deepEqual(actions(v, day("2026-09-21"), at.d21), ["Schedule ⌘ S", "Due date ⇧ ⌘ D", "Add note", "Add project link ⌥ ⌘ P", "Complete", "Cancel"]);
+    assert.deepEqual(actions(v, day("2026-09-21"), at.d21), ["Schedule ⌘ S", "Due date ⇧ ⌘ D", "Add note", "Add to project ⌥ ⌘ P", "Complete", "Cancel"]);
 });
 
-test("test plan 5: an event gets Add note and Add project link; a task nested under it every task action; a task in a log no Add project link", () => {
+test("test plan 5: an event gets Add note and Add to project; a task nested under it every task action; a task in a log no Add to project", () => {
     const v = withTimer(standIn({ notes: NOTES }));
-    assert.deepEqual(actions(v, day("2026-09-17"), 0), ["Add note", "Add project link"]);
-    assert.deepEqual(actions(v, day("2026-09-17"), 1), ["Add note", "Add project link"], "a line under the event: the event's");
-    assert.deepEqual(actions(v, day("2026-09-17"), 2), ["Schedule", "Due date", "Add note", "Add project link", "Complete", "Cancel"]);
+    assert.deepEqual(actions(v, day("2026-09-17"), 0), ["Add note", "Add to project"]);
+    assert.deepEqual(actions(v, day("2026-09-17"), 1), ["Add note", "Add to project"], "a line under the event: the event's");
+    assert.deepEqual(actions(v, day("2026-09-17"), 2), ["Schedule", "Due date", "Add note", "Add to project", "Complete", "Cancel"]);
     assert.deepEqual(actions(v, LOG, v.lineOf(LOG, "Send the final files")), ["Schedule", "Due date", "Add note", "Complete", "Cancel"]);
     assert.deepEqual(actions(v, LOG, v.lineOf(LOG, "The printer wants")), [], "a plain bullet under no task");
-    assert.deepEqual(actions(v, day("2026-09-17"), 6), ["Schedule", "Due date", "Add note", "Add project link", "Complete", "Cancel"], "a plain bullet under a nested task: that task's");
+    assert.deepEqual(actions(v, day("2026-09-17"), 6), ["Schedule", "Due date", "Add note", "Add to project", "Complete", "Cancel"], "a plain bullet under a nested task: that task's");
 });
 
 test("a done task has no Complete, a canceled one no Cancel, an event the calendar moved or canceled no Add note or task actions", () => {
@@ -361,11 +458,11 @@ test("a done task has no Complete, a canceled one no Cancel, an event the calend
         "- [>] Worked on, then sent on",
         "",
     ].join("\n") } }));
-    assert.deepEqual(actions(v, day("2026-09-18"), 0), ["Schedule", "Due date", "Add note", "Add project link", "Cancel"]);
-    assert.deepEqual(actions(v, day("2026-09-18"), 1), ["Schedule", "Due date", "Add note", "Add project link", "Complete"]);
-    assert.deepEqual(actions(v, day("2026-09-18"), 2), ["Add project link"], "moved: its log is linked from its line on the new day");
-    assert.deepEqual(actions(v, day("2026-09-18"), 3), ["Add note", "Add project link"], "canceled in the calendar");
-    assert.deepEqual(actions(v, day("2026-09-18"), 4), ["Schedule", "Due date", "Add note", "Add project link", "Complete", "Cancel"], "a day's [>] line: finishing it finishes the task there (OBS-353)");
+    assert.deepEqual(actions(v, day("2026-09-18"), 0), ["Schedule", "Due date", "Add note", "Add to project", "Cancel"]);
+    assert.deepEqual(actions(v, day("2026-09-18"), 1), ["Schedule", "Due date", "Add note", "Add to project", "Complete"]);
+    assert.deepEqual(actions(v, day("2026-09-18"), 2), ["Add to project"], "moved: its log is linked from its line on the new day");
+    assert.deepEqual(actions(v, day("2026-09-18"), 3), ["Add note", "Add to project"], "canceled in the calendar");
+    assert.deepEqual(actions(v, day("2026-09-18"), 4), ["Schedule", "Due date", "Add note", "Add to project", "Complete", "Cancel"], "a day's [>] line: finishing it finishes the task there (OBS-353)");
 });
 
 test("no actions in a note outside Plainday's folders, or on a line in a code block", () => {
@@ -374,15 +471,15 @@ test("no actions in a note outside Plainday's folders, or on a line in a code bl
     assert.deepEqual(actions(v, day("2026-09-18"), 1), []);
 });
 
-test("test plan 7: the timer in today's note, Start timer after Add project link, then Stop timer once it runs; none on another day", () => {
+test("test plan 7: the timer in today's note, Start timer after Add to project, then Stop timer once it runs; none on another day", () => {
     const today = day("2026-09-16");
     const v = withTimer(standIn({ notes: { ...NOTES, [today]: "- [ ] Try the task menu's timer\n" } }));
-    assert.deepEqual(actions(v, today, 0), ["Schedule", "Due date", "Add note", "Add project link", "Start timer", "Complete", "Cancel"]);
+    assert.deepEqual(actions(v, today, 0), ["Schedule", "Due date", "Add note", "Add to project", "Start timer", "Complete", "Cancel"]);
     const started = v.plainday.TimeReport.toggleText(v.notes()[today], 0, "2:00pm", 0, true).content;
     const w = withTimer(standIn({ notes: { ...NOTES, [today]: started } }));
     assert.match(started, /^- \[\/\] Try the task menu's timer\n\t- 2:00pm - ?\n/);
-    assert.deepEqual(actions(w, today, 0), ["Schedule", "Due date", "Add note", "Add project link", "Stop timer", "Complete", "Cancel"]);
-    assert.deepEqual(actions(w, today, 1), ["Schedule", "Due date", "Add note", "Add project link", "Stop timer", "Complete", "Cancel"], "on the entry, its task's");
+    assert.deepEqual(actions(w, today, 0), ["Schedule", "Due date", "Add note", "Add to project", "Stop timer", "Complete", "Cancel"]);
+    assert.deepEqual(actions(w, today, 1), ["Schedule", "Due date", "Add note", "Add to project", "Stop timer", "Complete", "Cancel"], "on the entry, its task's");
     assert.ok(!actions(v, day("2026-09-17"), 2).some((a) => a.endsWith("timer")), "9/17 isn't today");
 });
 

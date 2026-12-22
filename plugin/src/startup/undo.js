@@ -109,7 +109,7 @@ export default class Undo {
     //     command back through its own history, the new note goes to the trash, and ⇧⌘Z there writes it all again
     //     and opens the new note again.
     //   - Which runs make a record: Schedule and Due date (COMMANDS), from your answer in their date box to their
-    //     last write, and Add note, Add project link, Move to project, Convert to project and New event log (OBS-391)
+    //     last write, and Add note, Add to project, Move to project, Convert to project and New event log (OBS-391)
     //     and New project, New area and New client (OBS-392) from the start, from the palette, a hotkey, the phone's
     //     toolbar or the Task menu; a tick CheckOff follows (a click, ⌘⏎, typing, Task Status's menu, the Task menu's
     //     Complete and Cancel), from the tick to the last job CheckOff runs for it; and the answer to a [>] box's
@@ -130,7 +130,7 @@ export default class Undo {
     /** @type {Record<string, string>} */
     static COMMANDS = {
         Schedule: "Schedule", DueDate: "Due date",
-        AddTaskNote: "Add note", AddProjectLink: "Add project link", MoveToProject: "Move to project", ConvertToProject: "Convert to project", NewEventLog: "New event log",
+        AddTaskNote: "Add note", AddProjectLink: "Add to project", MoveToProject: "Move to project", ConvertToProject: "Convert to project", NewEventLog: "New event log",
         NewProject: "New project", NewArea: "New area", NewClient: "New client",
     };
     // The ones whose record waits for their date box to be answered (answered); the others record from the start

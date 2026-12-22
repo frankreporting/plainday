@@ -43,10 +43,13 @@ export default class TaskMenu {
     //   3. the links in its text;
     //   4. the days it was worked on, its [>] lines in the periodic notes, newest first, always last (Brian, 11/28).
     // A task's lines are the ones ending in its ID (TaskIds.gather), and only when they're a task's
-    // (TaskIds.isTask): a line with no ID, or a block ID of your own, lists its own links. On a line nested
-    // under a task (a nested task, a plain bullet, a time entry), that line's own links come first, then
-    // those of the checklist lines it's nested under, nearest first, then the list of the line at the top
-    // of its nest. An event lists its own links: its log, its ⭕ and the links in its text.
+    // (TaskIds.isTask): a line with no ID, or a block ID of your own, lists its own links. From a plain bullet
+    // or a time entry, that line's own links come first, then the list of the task it's under. A nested task,
+    // or a task under an event, lists only what its own lines link to, never the links or days of the line it's
+    // under (OBS-376, Brian, 12/18). An event lists its own links: its log, its ⭕ and the links in its text.
+    // The task the menu acts on is named at the top, above the list, on every line: the task or event line the
+    // cursor is on, or the one its bullet or time entry is under. It's no entry, so it's never selected, and it
+    // stays while you type (OBS-376).
     // One entry per note, the first; the note you're in is left out, and so is a link to a note that
     // doesn't exist, except a due date's day. Enter opens the entry in this tab, ⌘ Enter in a split to the
     // right; a note holding one of the task's lines opens with the cursor on it, unfolded, and any other
@@ -54,7 +57,7 @@ export default class TaskMenu {
     // date makes one. Opening writes nothing, and the menu reads once, when the key is pressed.
     //
     // Its actions (OBS-356, Brian, 12/2) come between the links and the days worked: the commands that work on
-    // the line, as their hotkeys would (Schedule, Due date, Add note, Add project link, the timer), then Complete
+    // the line, as their hotkeys would (Schedule, Due date, Add note, Add to project, the timer), then Complete
     // and Cancel, which set the task line's box as a click on it does. Each entry starts with a mark: the line's
     // own (⋯ ↗ ⭕ 🗃 🚩), else 🗓️ for a day, week, month or year, 🔗 for another note, and ⚡ for an action. While
     // nothing is typed, a heading names each group (Links, Actions, Days worked), and ⌘↓ and ⌘↑ jump between them.
@@ -75,10 +78,10 @@ export default class TaskMenu {
         if (!plainday.TaskChange.ready()) return;
         const file = view.file;
         const lines = plainday.TimeReport.lines(editor.getValue()), at = editor.getCursor().line;
-        const { stops } = await this.stops(file, (n) => lines[n], at);
+        const { stops, name } = await this.stops(file, (n) => lines[n], at);
         const entries = this.entries(stops, this.actions(file, lines, at));
         if (!entries.length) { new Notice(TaskMenu.NOTHING); return; }
-        const choice = await this.pick(entries, TaskMenu.PLACEHOLDER);
+        const choice = await this.pick(entries, TaskMenu.PLACEHOLDER, name);
         if (!choice) return;
         const { item } = choice;
         try {
@@ -113,7 +116,7 @@ export default class TaskMenu {
     // plain bullet or time entry. One is left out where its command would only refuse or change nothing:
     //   Schedule, Due date: a task line, not an event (the calendar moves it, and it has no deadline);
     //   Add note: a task line or an event, but not one the calendar moved to another day;
-    //   Add project link: a task line or an event, in a day, week, month or year note;
+    //   Add to project: a task line or an event, in a day, week, month or year note;
     //   the timer: where ⌘T would start or stop one from this line, named for which;
     //   Complete, Cancel: a task line not already done, or canceled.
     // None in a note outside Plainday's folders, or on a line Obsidian doesn't show as text (in a code block or
@@ -140,7 +143,7 @@ export default class TaskMenu {
         if (task) command("Schedule", "Schedule", "schedule");
         if (task) command("Due date", "DueDate", "due-date");
         if ((task || event) && event !== "forwarded") command("Add note", "AddTaskNote", "add-note");
-        if ((task || event) && tasks.kindOf(file) !== "other") command("Add project link", "AddProjectLink", "add-project-link");
+        if ((task || event) && tasks.kindOf(file) !== "other") command("Add to project", "AddProjectLink", "add-project-link");
         const timer = this.timerName(file, lines, i);
         if (timer) command(timer, "ToggleTimeEntry", "toggle-time-entry");
         if (task && box !== "x" && box !== "X") mark("Complete", "x");
@@ -187,33 +190,35 @@ export default class TaskMenu {
         editor.replaceRange(/** @type {string} */ (action.mark), { line: action.line, ch }, { line: action.line, ch: ch + 1 });
     }
 
-    // The menu for line `i` of `file` (`lineAt(n)` gives line n, undefined past the end): { stops }, the
-    // entries in order
+    // The menu for line `i` of `file` (`lineAt(n)` gives line n, undefined past the end): { stops, name }, the
+    // entries in order and the name of the line it acts on (nameLine)
     /**
      * @param {TFile} file
      * @param {(n: number) => string | undefined} lineAt
      * @param {number} i
-     * @returns {Promise<{ stops: Stop[] }>}
+     * @returns {Promise<{ stops: Stop[], name: string }>}
      */
     async stops(file, lineAt, i) {
+        // The line it acts on, as its actions do: the task line the cursor is on, or the one it's under
+        const at = plainday.TimeReport.taskAt(lineAt, i), text = lineAt(at) ?? "";
+        // The cursor's line first, when it's a bullet or time entry under that line
+        const stops = at === i ? [] : this.own(lineAt(i) ?? "", file);
+        const lines = await this.taskLines(file, text);
+        // A nested line gather leaves out (one with an ID but no forward date, outside the periodic notes) is
+        // read all the same
+        if (lines && !lines.some((l) => l.file.path === file.path && l.line === at)) stops.push(...this.own(text, file));
+        stops.push(...(lines ? this.taskStops(lines, file, at) : this.own(text, file)));
+        return { stops: this.tidy(stops, file, lines ?? []), name: this.nameLine(text) };
+    }
+
+    // What the menu calls the line it acts on: a task's or an event's text, without its box, an event's time,
+    // the links that end it or its ID, as the notices name it (TimeReport.taskText), and a web link as its words;
+    // any other list item's text, such as a log's bullet; "" for a line that's neither. Pure.
+    /** @param {string} text @returns {string} */
+    nameLine(text) {
         const report = plainday.TimeReport;
-        const top = report.nestTop(lineAt, i);
-        // The line, then the checklist lines it's nested under, nearest first, up to the top of its nest
-        const chain = [i];
-        for (let at = i; at !== top;) {
-            const up = report.parentAt(lineAt, at);
-            if (up === null || up >= at) break;
-            chain.push(up);
-            at = up;
-        }
-        if (chain[chain.length - 1] !== top) chain.push(top);
-        /** @type {Stop[]} */
-        const stops = [];
-        for (const at of chain.slice(0, -1)) stops.push(...this.own(lineAt(at) ?? "", file));
-        const lines = await this.taskLines(file, lineAt(top) ?? "");
-        if (lines) stops.push(...this.taskStops(lines, file, top));
-        else stops.push(...this.own(lineAt(top) ?? "", file));
-        return { stops: this.tidy(stops, file, lines ?? []) };
+        if (plainday.TaskIds.constructor.CHECKBOX.test(text) || report.eventKind(text) !== null) return report.taskText(report.classify(text).body).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+        return /^\s*(?:[-*+]|\d+[.)])\s/.test(text) ? report.itemLabel(text) : "";
     }
 
     // The task's lines when `text`, a line of `file`, is a task's line (its ID is a task's), else null.
@@ -233,7 +238,9 @@ export default class TaskMenu {
     }
 
     // The entries for a task's lines, in the menu's order (invoke), before tidy. `file` and `at` are
-    // where the cursor's line is, whose links are read first.
+    // where the line the menu acts on is, whose links are read first. When that's a subtask's line under its
+    // task in a periodic note, the subtask's other lines like it count as where it's scheduled or done too, and
+    // with none of those its own forward date says where.
     /**
      * @param {TaskLine[]} lines
      * @param {TFile} file
@@ -253,12 +260,13 @@ export default class TaskMenu {
         const lineStop = (/** @type {TaskLine} */ l, /** @type {string} */ kind) => ({ label: `${TaskMenu.DAY} ${this.nameOf(l.file)}`, kind, file: l.file, line: l.line, link: null, day: null });
 
         // 1. Where it's scheduled
-        const open = lines.filter((l) => periodic(l) && !l.sub && this.isOpen(l));
-        const done = lines.filter((l) => periodic(l) && !l.sub && (l.task === "x" || l.task === "-"));
+        const nested = lines.some((l) => l.sub && here(l));
+        const open = lines.filter((l) => periodic(l) && (nested || !l.sub) && this.isOpen(l));
+        const done = lines.filter((l) => periodic(l) && (nested || !l.sub) && (l.task === "x" || l.task === "-"));
         if (open.length) out.push(...open.map((l) => lineStop(l, "scheduled")));
         else if (done.length) out.push(...done.map((l) => lineStop(l, l.task === "x" ? "done" : "canceled")));
         else {
-            for (const l of lines.filter((x) => !periodic(x))) {
+            for (const l of lines.filter((x) => !periodic(x) || (nested && here(x)))) {
                 const fwd = T.forwardOf(l.text, read);
                 if (fwd) out.push(...this.stopsOf([{ type: "ahead", link: `${fwd.linkpath}${fwd.id ? `#^${fwd.id}` : ""}`, name: fwd.linkpath, mark: "" }], l.file));
             }
@@ -438,14 +446,16 @@ export default class TaskMenu {
     // The type-to-filter list, its kind or an action's hotkey beside each entry, the kind read as you type
     // too. While nothing is typed, a heading above each group (OBS-356, Brian, 11/28); typing ranks the entries
     // by how well they match, so the groups break up and the headings go. A heading is drawn before its group's
-    // first entry, outside Obsidian's list of entries, so ↑ and ↓ pass over it. Resolves to { item, split }
-    // (split: chosen with ⌘ Enter), or null.
+    // first entry, outside Obsidian's list of entries, so ↑ and ↓ pass over it. `name` (nameLine), unless it's
+    // "", goes between the box and the list, outside the part Obsidian redraws as you type, so it stays.
+    // Resolves to { item, split } (split: chosen with ⌘ Enter), or null.
     /**
      * @param {Stop[]} stops
      * @param {string} placeholder
+     * @param {string} name
      * @returns {Promise<{ item: Stop, split: boolean } | null>}
      */
-    pick(stops, placeholder) {
+    pick(stops, placeholder, name) {
         // The modal's own methods have their own `this`
         const groupOf = (/** @type {Stop} */ s) => this.groupOf(s);
         const sectionStep = (/** @type {Stop[]} */ shown, /** @type {number} */ at, /** @type {boolean} */ down, /** @type {boolean} */ grouped) => this.sectionStep(shown, at, down, grouped);
@@ -487,6 +497,7 @@ export default class TaskMenu {
                 return false;
             };
             modal.setPlaceholder(placeholder);
+            if (name) modal.resultContainerEl.before(modal.modalEl.createDiv({ cls: "plainday-menu-task", text: name }));
             modal.setInstructions([{ command: "↵", purpose: "open or run" }, { command: "⌘ ↵", purpose: "open to the right" }, { command: "⌘ ↑↓", purpose: "sections" }]);
             modal.scope.register(["Mod"], "Enter", (evt) => { chooser.useSelectedItem(evt); return false; });
             modal.scope.register(["Mod"], "ArrowDown", step(true));

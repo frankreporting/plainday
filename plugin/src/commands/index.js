@@ -50,7 +50,7 @@ export const COMMANDS = [
     { id: "due-date", name: "Due date", script: "DueDate", icon: "flag", periodic: true },
     { id: "add-note", name: "Add note", script: "AddTaskNote", icon: "file-plus-corner", periodic: true },
     { id: "new-event-log", name: "New event log", script: "NewEventLog", icon: "notebook-pen", periodic: true },
-    { id: "add-project-link", name: "Add project link", script: "AddProjectLink", icon: "circle", periodic: true },
+    { id: "add-project-link", name: "Add to project", script: "AddProjectLink", icon: "circle", periodic: true },
     { id: "move-to-project", name: "Move to project", script: "MoveToProject", icon: "folder-input" },
     { id: "new-project", name: "New project", script: "NewProject", icon: "circle-plus" },
     { id: "new-area", name: "New area", script: "NewArea", icon: "package-plus" },
