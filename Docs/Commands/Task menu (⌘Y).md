@@ -19,6 +19,7 @@ Actions
 ⚡ Due date                     ⇧ ⌘ D
 ⚡ Add note
 ⚡ Add to project               ⌥ ⌘ P
+⚡ Toggle non-billable
 ⚡ Complete
 ⚡ Cancel
 Days worked
@@ -32,6 +33,8 @@ Days worked
 	- *Add note:* a task line or an event, but not an event the calendar moved to another day.
 	- *Add to project:* a task line or an event, in a day, week, month or year note. Elsewhere, *Move to project* does it.
 	- *Start timer* or *Stop timer:* where `⌘T` would start or stop a timer from that line: in today's daily note, or a timer still running on any day.
+	- *Toggle non-billable:* a time entry, or any line of a task or event. It adds a 🆓 or takes it off.
+	- ***(applies to parent)*** after the timer's name or *Toggle non-billable* means it works on the task or event at the top, not on the nested task you're on, since time counts only there.
 	- *Complete* and *Cancel:* a task line not already done, or canceled. They set the box to `[x]` or `[-]`, as a click on it does, so the task's other lines follow (see *Checking off a task*). Reopening stays a click on the box.
 	- A task nested under an event is a task line. A note outside Plainday's folders gets no actions.
 - **Running an action** runs its command as its hotkey does, on the same line: the same questions, date box and notices, and the cursor where it was. An action shows its hotkey on the right, as the command palette does, once you've given it one. Obsidian hides hotkeys on a phone.

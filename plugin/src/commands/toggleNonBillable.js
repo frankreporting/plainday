@@ -3,10 +3,10 @@ import { app, plainday } from "../host.js";
 /** @import { ReportEvent } from "./timeReport.js" */
 
 /**
- * What the command does from a line (toggled): each line it changes, whole, and whether it puts a 🆓 on
- * a time entry; or why it changes nothing.
- * @typedef {{ edits: { line: number, text: string }[], entry?: boolean, notice?: undefined }} Toggled
- * @typedef {{ notice: string, edits?: undefined, entry?: undefined }} Refused
+ * What the command does from a line (toggled): the line it marks (`at`), each line it changes, whole (for an
+ * event, its end time's may be the only one), and whether it puts a 🆓 on a time entry; or why it changes nothing.
+ * @typedef {{ at: number, edits: { line: number, text: string }[], entry?: boolean, notice?: undefined }} Toggled
+ * @typedef {{ notice: string, at?: undefined, edits?: undefined, entry?: undefined }} Refused
  */
 export default class ToggleNonBillable {
     // The "Toggle non-billable" command (OBS-12): puts a 🆓 where the time report counts it, or takes it off.
@@ -77,7 +77,7 @@ export default class ToggleNonBillable {
         const seen = report.scan(after).visible;
         if (edits.some((e) => e.text === null) || this.isFree(seen, at, this.event(after, at)) !== on || this.times(after) !== this.times(lines)
             || report.classify(seen[at]).kind !== kindAt || report.eventKind(seen[at]) !== report.eventKind(visible[at])) return { notice: ToggleNonBillable.BY_HAND };
-        return { edits: /** @type {{ line: number, text: string }[]} */ (edits).filter((e) => e.text !== lines[e.line]), entry: entry && on };
+        return { at, edits: /** @type {{ line: number, text: string }[]} */ (edits).filter((e) => e.text !== lines[e.line]), entry: entry && on };
     }
 
     // The timed event on line `at` as the report reads it, or nothing when it reads none there
