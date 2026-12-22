@@ -31,6 +31,7 @@ The manual's pages, in the order plainday.net shows them. A page indented under 
 	- [[Add project link (⌥⌘P)]]
 	- [[Move to project (⌥⌘M)]]
 	- [[Toggle time entry (⌘T)]]
+	- [[Toggle non-billable]]
 	- [[Plan]]
 	- [[Jump to date (⌘J)]]
 	- [[Task menu (⌘Y)]]

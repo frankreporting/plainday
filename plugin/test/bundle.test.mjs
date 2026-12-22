@@ -265,7 +265,7 @@ test("each command in the list is added with its id, name and icon, and runs its
     try {
         const shown = ({ id, name, icon }) => ({ id, name, icon });
         assert.deepEqual(plugin.commands.map(shown), COMMANDS.map(shown));
-        assert.equal(plugin.commands.length, 18);
+        assert.equal(plugin.commands.length, 19);
         for (const c of plugin.commands) {
             assert.match(c.id, /^[a-z]+(-[a-z]+)*$/, "ids are lower case with hyphens, without the plugin's id");
             // An icon name from Obsidian's set (OBS-263): without one, the phone's toolbar draws a question mark
@@ -273,7 +273,7 @@ test("each command in the list is added with its id, name and icon, and runs its
             // Sentence case: only the first word and proper names capitalized
             const [first, ...rest] = c.name.split(" ");
             assert.match(first, /^[A-Z][a-z]+$/, c.name);
-            for (const w of rest) assert.ok(/^[a-z]+$/.test(w) || ["Obsidian", "PM"].includes(w), `sentence case: ${c.name}`);
+            for (const w of rest) assert.ok(/^[a-z]+(-[a-z]+)*$/.test(w) || ["Obsidian", "PM"].includes(w), `sentence case: ${c.name}`);
         }
         const icons = plugin.commands.map((c) => c.icon);
         assert.deepEqual(icons.filter((icon, i) => icons.indexOf(icon) !== i), [], "no two commands share an icon");
@@ -293,7 +293,7 @@ test("each command in the list is added with its id, name and icon, and runs its
 });
 
 test("with no periodic notes source chosen, or the chosen one off, a command that needs them says so and doesn't run; the others run (OBS-336)", async () => {
-    const PERIODIC = ["Schedule", "DueDate", "AddTaskNote", "NewEventLog", "AddProjectLink", "ToggleTimeEntry", "JumpToDate", "TaskMenu", "Plan", "TimeReport", "Invoice", "CalendarSync"];
+    const PERIODIC = ["Schedule", "DueDate", "AddTaskNote", "NewEventLog", "AddProjectLink", "ToggleTimeEntry", "ToggleNonBillable", "JumpToDate", "TaskMenu", "Plan", "TimeReport", "Invoice", "CalendarSync"];
     assert.deepEqual(COMMANDS.filter((c) => c.periodic).map((c) => c.script), PERIODIC, "the commands that read or write periodic notes");
     // Notebook Navigator's calendar with no weekly pattern (OBS-339)
     const noWeeks = { calendarIntegrationMode: "notebook-navigator", vaultProfiles: [{ periodicNotesFolder: "" }], calendarCustomFilePattern: "YYYY/YYYYMMDD", calendarCustomWeekPattern: "", calendarCustomMonthPattern: "YYYY/YYYYMM", calendarCustomYearPattern: "YYYY" };
@@ -1838,7 +1838,7 @@ test("a worker that doesn't build stops the build, and names its files for npm r
 });
 
 test("every class file passes the checks, and comments about CustomJS are left alone", () => {
-    assert.equal(classFiles.length, 47);
+    assert.equal(classFiles.length, 48);
     for (const f of classFiles) {
         assert.deepEqual(check(f, read(f)), [], f);
         assert.deepEqual(shapeProblems(f, read(f)), [], f);
