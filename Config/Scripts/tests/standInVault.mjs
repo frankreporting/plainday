@@ -217,6 +217,11 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
             lines = (all.slice(0, offset(from)) + text + all.slice(offset(to))).split("\n");
             save();
         },
+        somethingSelected: () => !!selected,
+        // Every change is placed in the text as it was before any of them, as Obsidian does: the last goes first
+        transaction({ changes }) {
+            for (const c of [...changes].sort((x, y) => offset(y.from) - offset(x.from))) this.replaceRange(c.text, c.from, c.to);
+        },
     };
     const view = { editor, file: fileOf(open), currentMode: { getFoldInfo: () => null } };
     // Reading view (OBS-245), as CheckOff reads it: the note as drawn (its renderer's text, here the live text, since

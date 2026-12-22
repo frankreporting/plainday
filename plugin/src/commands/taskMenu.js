@@ -24,7 +24,7 @@ import { app, plainday } from "../host.js";
  * An action on the line (OBS-356): its name, and either the command it runs (its class, and its id for the
  * hotkey) or the mark it sets on the task line's box (`line`, read as `text`). `hotkey` is the command's, as
  * Settings → Hotkeys has it, or "" for none.
- * @typedef {"Schedule" | "DueDate" | "AddTaskNote" | "AddProjectLink" | "ToggleTimeEntry"} ActionClass
+ * @typedef {"Schedule" | "DueDate" | "AddTaskNote" | "AddProjectLink" | "ToggleTimeEntry" | "ToggleNonBillable"} ActionClass
  * @typedef {{ name: string, run: ActionClass | null, id: string | null, mark: string | null, line: number, text: string, hotkey: string }} Action
  *
  * The list in Obsidian's prompt, as the menu moves through it: the entries it shows, the one selected, and
@@ -57,12 +57,15 @@ export default class TaskMenu {
     // date makes one. Opening writes nothing, and the menu reads once, when the key is pressed.
     //
     // Its actions (OBS-356, Brian, 12/2) come between the links and the days worked: the commands that work on
-    // the line, as their hotkeys would (Schedule, Due date, Add note, Add to project, the timer), then Complete
-    // and Cancel, which set the task line's box as a click on it does. Each entry starts with a mark: the line's
-    // own (⋯ ↗ ⭕ 🗃 🚩), else 🗓️ for a day, week, month or year, 🔗 for another note, and ⚡ for an action. While
-    // nothing is typed, a heading names each group (Links, Actions, Days worked), and ⌘↓ and ⌘↑ jump between them.
+    // the line, as their hotkeys would (Schedule, Due date, Add note, Add to project, the timer, Toggle
+    // non-billable), then Complete and Cancel, which set the task line's box as a click on it does. Each entry
+    // starts with a mark: the line's own (⋯ ↗ ⭕ 🗃 🚩), else 🗓️ for a day, week, month or year, 🔗 for another
+    // note, and ⚡ for an action. While nothing is typed, a heading names each group (Links, Actions, Days
+    // worked), and ⌘↓ and ⌘↑ jump between them.
     static PLACEHOLDER = "Open a link or edit task...";
     static NOTHING = "Nothing to open or run from this line";
+    // Ends the name of an action that works on the line at the top of the nest, not the one the menu names (OBS-414)
+    static PARENT = " (applies to parent)";
     // The marks this menu adds: a periodic note's, another note's, and an action's
     static DAY = "🗓️";
     static LINK = "🔗";
@@ -118,7 +121,10 @@ export default class TaskMenu {
     //   Add note: a task line or an event, but not one the calendar moved to another day;
     //   Add to project: a task line or an event, in a day, week, month or year note;
     //   the timer: where ⌘T would start or stop one from this line, named for which;
+    //   Toggle non-billable: where it would put a 🆓 on or take it off;
     //   Complete, Cancel: a task line not already done, or canceled.
+    // Time counts only at the top of a nest, so from a nested task the timer and Toggle non-billable work on the
+    // task or event it's under, and their names say so (forLine; OBS-414, Brian, 12/18).
     // None in a note outside Plainday's folders, or on a line Obsidian doesn't show as text (in a code block or
     // a comment). Pure but for the reads of the note's kind, the clock and the hotkeys.
     /**
@@ -146,14 +152,30 @@ export default class TaskMenu {
         if ((task || event) && tasks.kindOf(file) !== "other") command("Add to project", "AddProjectLink", "add-project-link");
         const timer = this.timerName(file, lines, i);
         if (timer) command(timer, "ToggleTimeEntry", "toggle-time-entry");
+        const free = plainday.ToggleNonBillable.toggled(lines, i);
+        if (free.notice === undefined) command(this.forLine("Toggle non-billable", free.at, i, at), "ToggleNonBillable", "toggle-non-billable");
         if (task && box !== "x" && box !== "X") mark("Complete", "x");
         if (task && box !== "-") mark("Cancel", "-");
         return out;
     }
 
+    // An action's name, with PARENT when the line it works on (`on`) is neither the cursor's (`i`) nor the one the
+    // menu names (`at`)
+    /**
+     * @param {string} name
+     * @param {number} on
+     * @param {number} i
+     * @param {number} at
+     * @returns {string}
+     */
+    forLine(name, on, i, at) {
+        return on === i || on === at ? name : name + TaskMenu.PARENT;
+    }
+
     // What ⌘T would do from line `i`, worked out as it works it out and writing nothing: "Start timer",
     // "Stop timer" (a running one, or a question which), or null where it would open its list of today's tasks
-    // or say why it can't
+    // or say why it can't. It works on the running entry the cursor is on, else on the task or event at the top
+    // of the nest, as toggleEntry has it.
     /**
      * @param {TFile} file
      * @param {string[]} lines
@@ -161,12 +183,13 @@ export default class TaskMenu {
      * @returns {string | null}
      */
     timerName(file, lines, i) {
-        const timer = plainday.ToggleTimeEntry;
+        const timer = plainday.ToggleTimeEntry, report = plainday.TimeReport;
         const now = /** @type {MomentFn} */ (moment)().format("h:mma");
-        const r = plainday.TimeReport.toggleEntry(lines, i, now, timer.daysAgo(file), timer.canStart(file));
-        if (r.action === "start") return "Start timer";
-        if (r.action === "stop" || r.jump || r.choose) return "Stop timer";
-        return null;
+        const r = report.toggleEntry(lines, i, now, timer.daysAgo(file), timer.canStart(file));
+        const name = r.action === "start" ? "Start timer" : r.action === "stop" || r.jump || r.choose ? "Stop timer" : null;
+        if (!name) return null;
+        const on = report.openLines(lines).includes(i) ? i : report.anchorLine(lines, i);
+        return this.forLine(name, on, i, report.taskAt((n) => lines[n], i));
     }
 
     // Runs an action, a frame after the menu has closed, so the Enter that picked it can't reach a box its command

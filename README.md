@@ -101,7 +101,7 @@ All of them are in the command palette as "Plainday: …". [The manual's *Comman
 | Toggle time entry | Starts or stops a timer on the task or event you're on; anywhere else, picks one |
 | Toggle non-billable | Marks time you won't bill with a 🆓: the time entry you're on, or all the time under the task or event. Run again, it takes the 🆓 off |
 | Jump to date | Opens the note for a date in words: `friday`, `next week`, `oct 2` |
-| Task menu | Lists the task's note, parent, project and area, due date and links, the days it was worked on, and what you can do to it: opens the link you pick at the task's line, or schedules it, sets its due date, adds a note or a project link, starts or stops its timer, completes or cancels it. On a phone or tablet, tap ⋮ beside the line |
+| Task menu | Lists the task's note, parent, project and area, due date and links, the days it was worked on, and what you can do to it: opens the link you pick at the task's line, or schedules it, sets its due date, adds a note or a project link, starts or stops its timer, marks its time as not billed, completes or cancels it. On a phone or tablet, tap ⋮ beside the line |
 | Plan | Opens the next 2 to 5 daily notes side by side |
 | Sync calendars | Downloads your calendars and writes their events into your daily notes |
 | Time report | Writes time totals into project, area, weekly, monthly and yearly notes, and each project's timesheet |

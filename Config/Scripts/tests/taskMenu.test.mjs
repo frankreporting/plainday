@@ -60,8 +60,9 @@ const nameOf = async (v, path, at) => {
     const ls = lines(v, path);
     return (await menuOf(v).stops(v.file(path), (n) => ls[n], at)).name;
 };
-// The real timer in the stand-in vault, which has none of its own, and a frame that comes at once
+// The real timer and Toggle non-billable in the stand-in vault, which has neither, and a frame that comes at once
 const withTimer = (v) => {
+    v.plainday.ToggleNonBillable = new (loadClass("toggleNonBillable.js", v.globals))();
     v.plainday.ToggleTimeEntry = new (loadClass("toggleTimeEntry.js", v.globals))();
     v.globals.requestAnimationFrame = (fn) => { fn(); return 0; };
     return v;
@@ -344,7 +345,7 @@ test("the command: a notice on a line with nothing to open or run, else the list
     // A task with no links: only its actions, and the first one runs (before OBS-356, the notice)
     v.open(LOG, v.lineOf(LOG, "Send the final files"));
     await m.invoke();
-    assert.deepEqual([...shown.stops].map((s) => s.label), ["⚡ Schedule", "⚡ Due date", "⚡ Add note", "⚡ Complete", "⚡ Cancel"]);
+    assert.deepEqual([...shown.stops].map((s) => s.label), ["⚡ Schedule", "⚡ Due date", "⚡ Add note", "⚡ Toggle non-billable", "⚡ Complete", "⚡ Cancel"]);
     assert.equal(ran, "Schedule");
 
     const { v: w, at } = await spread();
@@ -425,6 +426,7 @@ test("test plan 2: the links, then the actions, then the days worked, each with 
         "actions: ⚡ Due date",
         "actions: ⚡ Add note",
         "actions: ⚡ Add to project",
+        "actions: ⚡ Toggle non-billable",
         "actions: ⚡ Complete",
         "actions: ⚡ Cancel",
         "days: 🗓️ Sat 9/19",
@@ -436,17 +438,17 @@ test("each action's hotkey, as Settings → Hotkeys has it; Complete and Cancel 
     withTimer(v);
     const keys = { "plainday:schedule": "⌘ S", "plainday:due-date": "⇧ ⌘ D", "plainday:add-project-link": "⌥ ⌘ P" };
     v.app.hotkeyManager = { printHotkeyForCommand: (id) => keys[id] ?? "" };
-    assert.deepEqual(actions(v, day("2026-09-21"), at.d21), ["Schedule ⌘ S", "Due date ⇧ ⌘ D", "Add note", "Add to project ⌥ ⌘ P", "Complete", "Cancel"]);
+    assert.deepEqual(actions(v, day("2026-09-21"), at.d21), ["Schedule ⌘ S", "Due date ⇧ ⌘ D", "Add note", "Add to project ⌥ ⌘ P", "Toggle non-billable", "Complete", "Cancel"]);
 });
 
-test("test plan 5: an event gets Add note and Add to project; a task nested under it every task action; a task in a log no Add to project", () => {
+test("test plan 5: an event gets Add note, Add to project and Toggle non-billable; a task nested under it every task action; a task in a log no Add to project", () => {
     const v = withTimer(standIn({ notes: NOTES }));
-    assert.deepEqual(actions(v, day("2026-09-17"), 0), ["Add note", "Add to project"]);
-    assert.deepEqual(actions(v, day("2026-09-17"), 1), ["Add note", "Add to project"], "a line under the event: the event's");
-    assert.deepEqual(actions(v, day("2026-09-17"), 2), ["Schedule", "Due date", "Add note", "Add to project", "Complete", "Cancel"]);
-    assert.deepEqual(actions(v, LOG, v.lineOf(LOG, "Send the final files")), ["Schedule", "Due date", "Add note", "Complete", "Cancel"]);
+    assert.deepEqual(actions(v, day("2026-09-17"), 0), ["Add note", "Add to project", "Toggle non-billable"]);
+    assert.deepEqual(actions(v, day("2026-09-17"), 1), ["Add note", "Add to project", "Toggle non-billable"], "a line under the event: the event's");
+    assert.deepEqual(actions(v, day("2026-09-17"), 2), ["Schedule", "Due date", "Add note", "Add to project", "Toggle non-billable (applies to parent)", "Complete", "Cancel"]);
+    assert.deepEqual(actions(v, LOG, v.lineOf(LOG, "Send the final files")), ["Schedule", "Due date", "Add note", "Toggle non-billable", "Complete", "Cancel"]);
     assert.deepEqual(actions(v, LOG, v.lineOf(LOG, "The printer wants")), [], "a plain bullet under no task");
-    assert.deepEqual(actions(v, day("2026-09-17"), 6), ["Schedule", "Due date", "Add note", "Add to project", "Complete", "Cancel"], "a plain bullet under a nested task: that task's");
+    assert.deepEqual(actions(v, day("2026-09-17"), 6), ["Schedule", "Due date", "Add note", "Add to project", "Toggle non-billable (applies to parent)", "Complete", "Cancel"], "a plain bullet under a nested task: that task's");
 });
 
 test("a done task has no Complete, a canceled one no Cancel, an event the calendar moved or canceled no Add note or task actions", () => {
@@ -458,11 +460,11 @@ test("a done task has no Complete, a canceled one no Cancel, an event the calend
         "- [>] Worked on, then sent on",
         "",
     ].join("\n") } }));
-    assert.deepEqual(actions(v, day("2026-09-18"), 0), ["Schedule", "Due date", "Add note", "Add to project", "Cancel"]);
-    assert.deepEqual(actions(v, day("2026-09-18"), 1), ["Schedule", "Due date", "Add note", "Add to project", "Complete"]);
-    assert.deepEqual(actions(v, day("2026-09-18"), 2), ["Add to project"], "moved: its log is linked from its line on the new day");
-    assert.deepEqual(actions(v, day("2026-09-18"), 3), ["Add note", "Add to project"], "canceled in the calendar");
-    assert.deepEqual(actions(v, day("2026-09-18"), 4), ["Schedule", "Due date", "Add note", "Add to project", "Complete", "Cancel"], "a day's [>] line: finishing it finishes the task there (OBS-353)");
+    assert.deepEqual(actions(v, day("2026-09-18"), 0), ["Schedule", "Due date", "Add note", "Add to project", "Toggle non-billable", "Cancel"]);
+    assert.deepEqual(actions(v, day("2026-09-18"), 1), ["Schedule", "Due date", "Add note", "Add to project", "Toggle non-billable", "Complete"]);
+    assert.deepEqual(actions(v, day("2026-09-18"), 2), ["Add to project", "Toggle non-billable"], "moved: its log is linked from its line on the new day");
+    assert.deepEqual(actions(v, day("2026-09-18"), 3), ["Add note", "Add to project", "Toggle non-billable"], "canceled in the calendar");
+    assert.deepEqual(actions(v, day("2026-09-18"), 4), ["Schedule", "Due date", "Add note", "Add to project", "Toggle non-billable", "Complete", "Cancel"], "a day's [>] line: finishing it finishes the task there (OBS-353)");
 });
 
 test("no actions in a note outside Plainday's folders, or on a line in a code block", () => {
@@ -474,13 +476,87 @@ test("no actions in a note outside Plainday's folders, or on a line in a code bl
 test("test plan 7: the timer in today's note, Start timer after Add to project, then Stop timer once it runs; none on another day", () => {
     const today = day("2026-09-16");
     const v = withTimer(standIn({ notes: { ...NOTES, [today]: "- [ ] Try the task menu's timer\n" } }));
-    assert.deepEqual(actions(v, today, 0), ["Schedule", "Due date", "Add note", "Add to project", "Start timer", "Complete", "Cancel"]);
+    assert.deepEqual(actions(v, today, 0), ["Schedule", "Due date", "Add note", "Add to project", "Start timer", "Toggle non-billable", "Complete", "Cancel"]);
     const started = v.plainday.TimeReport.toggleText(v.notes()[today], 0, "2:00pm", 0, true).content;
     const w = withTimer(standIn({ notes: { ...NOTES, [today]: started } }));
     assert.match(started, /^- \[\/\] Try the task menu's timer\n\t- 2:00pm - ?\n/);
-    assert.deepEqual(actions(w, today, 0), ["Schedule", "Due date", "Add note", "Add to project", "Stop timer", "Complete", "Cancel"]);
-    assert.deepEqual(actions(w, today, 1), ["Schedule", "Due date", "Add note", "Add to project", "Stop timer", "Complete", "Cancel"], "on the entry, its task's");
+    assert.deepEqual(actions(w, today, 0), ["Schedule", "Due date", "Add note", "Add to project", "Stop timer", "Toggle non-billable", "Complete", "Cancel"]);
+    assert.deepEqual(actions(w, today, 1), ["Schedule", "Due date", "Add note", "Add to project", "Stop timer", "Toggle non-billable", "Complete", "Cancel"], "on the entry, its task's");
     assert.ok(!actions(v, day("2026-09-17"), 2).some((a) => a.endsWith("timer")), "9/17 isn't today");
+});
+
+// The two actions on time, on line `at`: the timer's and Toggle non-billable's names, as the menu has them
+const onTime = (v, path, at) => actions(v, path, at).filter((a) => /timer|non-billable/.test(a));
+
+test("Toggle non-billable is listed where the command would change a line, and says when that's the line's parent (OBS-414)", () => {
+    const own = ["Toggle non-billable"], parent = ["Toggle non-billable (applies to parent)"], path = day("2026-09-18");
+    const cases = [
+        ["- [<] 9:00am\tStandup ^e-abc123", own],
+        ["\t- 9:20am", own],
+        ["- [<] 1:00pm\tCall with Rafe Oakes", own],
+        ["\t- 1:30pm: 🆓 quick check-in", own],
+        ["\t- [ ] Confirm the print run", parent],
+        ["- [ ] Homepage build", own],
+        ["\t- 9:30am - 10:00am: crops", own],
+        ["\t- 2:30 - 3:45pm", []],
+        ["\t- A note", own],
+        ["\t- [ ] Write the blurbs", parent],
+        ["\t\t- 11:00am - 11:30am", own],
+        ["\t\t- Imogen sent the tone guide", parent],
+        ["\t\t- [ ] Draft the outerwear blurb", parent],
+        ["", null],
+        ["- A bullet under no task", []],
+        ["\t- And one under it", []],
+    ];
+    const v = withTimer(standIn({ notes: { ...NOTES, [path]: cases.map(([l]) => l).join("\n") } }));
+    cases.forEach(([line, want], at) => { if (want) assert.deepEqual(onTime(v, path, at), want, line); });
+    // It's listed exactly where the command wouldn't refuse
+    const ls = cases.map(([l]) => l);
+    cases.forEach(([line, want], at) => { if (want) assert.equal(want.length > 0, v.plainday.ToggleNonBillable.toggled(ls, at).notice === undefined, line); });
+});
+
+test("a line the command leaves to you to mark by hand doesn't list it", () => {
+    const path = day("2026-09-18"), text = "- [ ] Plan the shoot\n\t- 9:00am %% about %% - 9:30am: sizes\n";
+    const v = withTimer(standIn({ notes: { ...NOTES, [path]: text } }));
+    assert.equal(v.plainday.ToggleNonBillable.toggled(text.split("\n"), 1).notice, v.plainday.ToggleNonBillable.constructor.BY_HAND);
+    assert.deepEqual(onTime(v, path, 1), []);
+});
+
+test("the timer says when it works on the line's parent, and starts and stops it there (OBS-414, test plan 4)", () => {
+    const today = day("2026-09-16"), free = "Toggle non-billable", to = " (applies to parent)";
+    const note = "- [ ] Homepage build\n\t- [ ] Write the blurbs\n\t\t- The tone guide\n\t\t- [ ] Draft the outerwear blurb\n\t\t- 9:00am - 9:30am\n- [<] 1:00pm\tCall\n\t- [ ] Confirm the print run\n";
+    const v = withTimer(standIn({ notes: { ...NOTES, [today]: note } }));
+    assert.deepEqual(onTime(v, today, 0), ["Start timer", free]);
+    for (const at of [1, 2, 3, 6]) assert.deepEqual(onTime(v, today, at), [`Start timer${to}`, `${free}${to}`], `line ${at}`);
+    assert.deepEqual(onTime(v, today, 4), [`Start timer${to}`, free], "a finished entry under a subtask: the entry is marked, the task timed");
+    const started = v.plainday.TimeReport.toggleText(note, 1, "2:00pm", 0, true).content;
+    const running = started.split("\n").findIndex((l) => l.includes("2:00pm"));
+    assert.match(started.split("\n")[running], /^\t- 2:00pm - ?$/, "right under the task");
+    const w = withTimer(standIn({ notes: { ...NOTES, [today]: started } }));
+    assert.deepEqual(onTime(w, today, 0), ["Stop timer", free]);
+    assert.deepEqual(onTime(w, today, w.lineOf(today, "Write the blurbs")), [`Stop timer${to}`, `${free}${to}`]);
+    assert.deepEqual(onTime(w, today, running), ["Stop timer", free], "on the running entry");
+    // A running entry moved under a subtask is the cursor's own line, so nothing is above it to name
+    const under = "- [/] Homepage build\n\t- [ ] Write the blurbs\n\t\t- 2:00pm - \n";
+    const x = withTimer(standIn({ notes: { ...NOTES, [today]: under } }));
+    assert.deepEqual(onTime(x, today, 2), ["Stop timer", free]);
+});
+
+test("picked from the menu, Toggle non-billable marks the entry or the parent, and again takes it off (OBS-414)", async () => {
+    const path = day("2026-09-17");
+    const pick = async (v, at) => {
+        v.open(path, at);
+        const m = menuOf(v), action = m.actions(v.file(path), lines(v, path), at).find((a) => a.name.startsWith("Toggle non-billable"));
+        await m.run(action, v.app.workspace.getActiveViewOfType().editor);
+    };
+    const v = withTimer(standIn({ notes: NOTES, open: path })), at = v.lineOf(path, "Write the category blurbs"), was = v.notes()[path];
+    await pick(v, at);
+    assert.equal(v.notes()[path], was.replace("category pages [[", "category pages 🆓 [["));
+    await pick(v, at);
+    assert.equal(v.notes()[path], was);
+    // The call's 🆓 is on its end time, so the end time's line is the only one that changes
+    await pick(v, 0);
+    assert.equal(v.notes()[path], was.replace("1:30pm: 🆓 quick", "1:30pm: quick"));
 });
 
 test("picking a command runs that command's own invoke, a frame after the menu closes, and nothing else", async () => {
@@ -489,11 +565,11 @@ test("picking a command runs that command's own invoke, a frame after the menu c
     const calls = [];
     let frames = 0;
     v.globals.requestAnimationFrame = (fn) => { frames++; calls.push("frame"); fn(); return 0; };
-    for (const name of ["Schedule", "DueDate", "AddTaskNote", "AddProjectLink", "ToggleTimeEntry"]) v.plainday[name].invoke = async () => { calls.push(name); };
+    for (const name of ["Schedule", "DueDate", "AddTaskNote", "AddProjectLink", "ToggleTimeEntry", "ToggleNonBillable"]) v.plainday[name].invoke = async () => { calls.push(name); };
     const before = JSON.stringify(v.notes());
     for (const a of m.actions(v.file(day("2026-09-17")), lines(v, day("2026-09-17")), 2)) if (a.run) await m.run(a, null);
-    assert.deepEqual(calls, ["frame", "Schedule", "frame", "DueDate", "frame", "AddTaskNote", "frame", "AddProjectLink"]);
-    assert.equal(frames, 4);
+    assert.deepEqual(calls, ["frame", "Schedule", "frame", "DueDate", "frame", "AddTaskNote", "frame", "AddProjectLink", "frame", "ToggleNonBillable"]);
+    assert.equal(frames, 5);
     assert.equal(JSON.stringify(v.notes()), before, "the menu itself writes nothing");
 });
 
