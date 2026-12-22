@@ -45,7 +45,7 @@ test("an event line's ID is passed by: the same entries, projects, free and 🆓
         "\t- 9:00am - 9:20am",
         "- [<] 10:00am\tDelivery window ℹ️ ^e-a1b2c3",
         "\t- 10:30am",
-        "- [<] 11:00am\tReview 🆓 [[Orchard Lane Web 2026|⭕]] [[2026-09-01 Review|⋯]] ^e-zz9yx8",
+        "- [<] 11:00am\tReview 🆓 [[Orchard Lane Web 2026|⭕]] [[2026-09-01 Review|📝]] ^e-zz9yx8",
         "\t- 11:00am - 11:45am",
         "- [-] 1:00pm\tCanceled call ^e-c4n5c6",
         "\t- 1:30pm",
@@ -83,7 +83,7 @@ const SPEC_EXAMPLE = [
     "---",
     "aliases: 9/1/26 Tuesday",
     "---",
-    "- [x] Finish launch checklist [[Finish launch checklist|⋯]] [[Orchard Lane Web 2026|⭕]]",
+    "- [x] Finish launch checklist [[Finish launch checklist|📝]] [[Orchard Lane Web 2026|⭕]]",
     "\t- 9:05am - 9:44am: prepping, sending the change list",
     "\t- 10:50am - 11:40am",
     "\t- 5:15pm - 7:15pm: 🆓 fixing my own mistake, not billing for this",
@@ -240,12 +240,12 @@ const readLine = (line, context, index) => {
 const projectFor = (line, context = []) => readLine(line, context, INDEX).project;
 
 test("resolve: a line's ⭕ is read wherever it is in the run that ends the line", () => {
-    assert.equal(projectFor("[x] Task [[2026-09-02 Launch wrapup|⋯]] [[Orchard Lane Web 2026|⭕]]"), ORCHARD_WEB);
-    assert.equal(projectFor("[x] Task [[Orchard Lane Web 2026|⭕]] [[2026-09-02 Launch wrapup|⋯]]"), ORCHARD_WEB, "⭕ before the ⋯ (OBS-90)");
-    assert.equal(projectFor("[x] Task [[2026-09-30|🚩 9/30]] [[Orchard Lane Web 2026|⭕]] [[2026-09-02 Launch wrapup|⋯]]"), ORCHARD_WEB, "after a due date");
+    assert.equal(projectFor("[x] Task [[2026-09-02 Launch wrapup|📝]] [[Orchard Lane Web 2026|⭕]]"), ORCHARD_WEB);
+    assert.equal(projectFor("[x] Task [[Orchard Lane Web 2026|⭕]] [[2026-09-02 Launch wrapup|📝]]"), ORCHARD_WEB, "⭕ before the 📝 (OBS-90)");
+    assert.equal(projectFor("[x] Task [[2026-09-30|🚩 9/30]] [[Orchard Lane Web 2026|⭕]] [[2026-09-02 Launch wrapup|📝]]"), ORCHARD_WEB, "after a due date");
     assert.equal(projectFor("[>] [[2024-12-10|12/10]] Newsletter [[Kestrel Newsletter|⭕]]"), KESTREL);
     // a sub-task's time is its task's, whatever is on the sub-task
-    assert.equal(projectFor("[x] Subtask [[2026-09-02 Launch wrapup|⋯]]", ["[ ] Parent [[Orchard Lane Web 2026|⭕]]"]), ORCHARD_WEB);
+    assert.equal(projectFor("[x] Subtask [[2026-09-02 Launch wrapup|📝]]", ["[ ] Parent [[Orchard Lane Web 2026|⭕]]"]), ORCHARD_WEB);
     // a ⭕ says where the time goes, ahead of a project mentioned earlier in the text (OBS-36)
     assert.equal(projectFor("[x] Send the [[Kestrel Newsletter]] invoice [[Orchard Lane Web 2026|⭕]]"), ORCHARD_WEB);
     assert.equal(projectFor("[x] Send the [[Kestrel Newsletter]] invoice [[Orchard Lane Web 2026|⭕️]]"), ORCHARD_WEB, "with U+FE0F");
@@ -254,19 +254,19 @@ test("resolve: a line's ⭕ is read wherever it is in the run that ends the line
     assert.equal(projectFor("[<] 4:00pm\tReview ℹ️ [[Orchard Lane Web 2026|⭕]]"), ORCHARD_WEB);
     assert.equal(projectFor("[x] Fix it [[Orchard Lane Web 2026|⭕]] 🆓"), ORCHARD_WEB);
     // An area's 🗃️ link is stripped from task text like the other suffixes, and (once areas count, OBS-51) outranks a prose link the same way
-    assert.equal(tr.taskText("[x] Water the beds [[Household|🗃️]] [[Water the beds|⋯]]"), "Water the beds");
+    assert.equal(tr.taskText("[x] Water the beds [[Household|🗃️]] [[Water the beds|📝]]"), "Water the beds");
 });
 
 test("resolve: only the links that end a line say where its time goes; a link in the text is part of the title (OBS-90)", () => {
     // A project linked in the text doesn't count, with or without a ⭕, and whatever its alias
-    assert.equal(projectFor("[>] Work on [[Orchard Lane Web 2026|⭕.Freelance.Orchard Lane Web 2026]] [[Work on|⋯]]"), null);
+    assert.equal(projectFor("[>] Work on [[Orchard Lane Web 2026|⭕.Freelance.Orchard Lane Web 2026]] [[Work on|📝]]"), null);
     assert.equal(projectFor("[x] Ask [[Orchard Lane Web 2026]] about dates"), null);
     assert.equal(projectFor("[x] Ask about dates [[Orchard Lane Web 2026]]"), null, "at the end, but not a ⭕");
     assert.equal(projectFor("[x] [[Orchard Lane Web 2026|⭕]] charts"), null, "a ⭕ before the text");
     assert.equal(projectFor("[x] Send the [[Kestrel Newsletter]] invoice [[Orchard Lane Web 2026|⭕ Orchard]]"), null, "⭕ with a name after it is an ordinary alias, as the report itself writes them");
     // and nor does a line's own note, which is read only to compare with its ⭕ (Brian, 2026-10-30)
-    assert.equal(projectFor("[x] Ask [[Orchard Lane Web 2026]] about [[2026-09-02 Launch wrapup|⋯]]"), null);
-    assert.equal(projectFor("[x] Subtask [[2026-09-02 Launch wrapup|⋯]]", ["[ ] Parent for [[Orchard Lane Web 2026]]"]), null, "on a parent line either");
+    assert.equal(projectFor("[x] Ask [[Orchard Lane Web 2026]] about [[2026-09-02 Launch wrapup|📝]]"), null);
+    assert.equal(projectFor("[x] Subtask [[2026-09-02 Launch wrapup|📝]]", ["[ ] Parent for [[Orchard Lane Web 2026]]"]), null, "on a parent line either");
     // A note linked in the text is part of it too
     assert.equal(projectFor("[x] Read [[Update chart data]] again"), null);
     // Text after a link means it doesn't end the line
@@ -275,7 +275,7 @@ test("resolve: only the links that end a line say where its time goes; a link in
     assert.equal(tr.freeEvent("[<] 4:00pm\tReview ℹ️ [[Orchard Lane Web 2026|⭕]] ^r1"), true);
     // but a block ID doesn't: Obsidian hides it, and Copy link to block adds one
     assert.equal(projectFor("[x] Charts [[Orchard Lane Web 2026|⭕]] ^e-a1b2c3"), ORCHARD_WEB);
-    assert.equal(projectFor("[x] Wrap up [[2026-09-02 Launch wrapup|⋯]] ^wrap-up"), null);
+    assert.equal(projectFor("[x] Wrap up [[2026-09-02 Launch wrapup|📝]] ^wrap-up"), null);
 });
 
 test("resolve: an event whose title is wrapped in a link, the way lines were written before OBS-57, has that note to compare with its ⭕, and no project through it", () => {
@@ -290,17 +290,17 @@ test("resolve: an event whose title is wrapped in a link, the way lines were wri
     assert.equal(readLine("[<] 5:00pm\t[[2026-04-02 Content Calendar Sync|Sync]] follow-up [[Pinecone Studio|⭕]]", [], INDEX).conflict, null);
 });
 
-test("taskText leaves a ⋯ or ↗ out, with or without U+FE0F; neither says where a line's time goes", () => {
-    for (const mark of ["⋯", "↗", "↗\uFE0F"]) {
+test("taskText leaves a 📝 or ↗ out, with or without U+FE0F; neither says where a line's time goes", () => {
+    for (const mark of ["📝", "↗", "↗\uFE0F"]) {
         assert.equal(projectFor(`[x] Update [[Update chart data]] then wrap up [[2026-09-02 Launch wrapup|${mark}]]`), null, mark);
         assert.equal(tr.taskText(`[x] Wrap up [[2026-09-02 Launch wrapup|${mark}]] [[Orchard Lane Web 2026|⭕]]`), "Wrap up", mark);
     }
-    assert.equal(tr.taskText("[<] 4:00pm\tKickoff [[2026-09-02 Launch wrapup|⋯]]"), "Kickoff", "an event's log link at the end (OBS-57)");
+    assert.equal(tr.taskText("[<] 4:00pm\tKickoff [[2026-09-02 Launch wrapup|📝]]"), "Kickoff", "an event's log link at the end (OBS-57)");
 });
 
-test("resolve: a ⋯ or a log says nothing about a line's project, wherever its note is filed (Brian, 2026-10-30)", () => {
-    for (const line of ["[x] Wrap up [[2026-09-02 Launch wrapup|⋯]]", "[x] Update [[Update chart data|⋯]]", "[x] Handoff [[Kestrel Handoff Report|⋯]]",
-        "[x] Queries [[Tidy up old queries|⋯]]", "[<] 5:00pm\t[[2026-04-02 Content Calendar Sync|Content Calendar Sync]]", "[<] 4:00pm\t[[2026-04-01 Meeting (1 hr) — Imogen Fenwick|Meeting]]"]) {
+test("resolve: a 📝 or a log says nothing about a line's project, wherever its note is filed (Brian, 2026-10-30)", () => {
+    for (const line of ["[x] Wrap up [[2026-09-02 Launch wrapup|📝]]", "[x] Update [[Update chart data|📝]]", "[x] Handoff [[Kestrel Handoff Report|📝]]",
+        "[x] Queries [[Tidy up old queries|📝]]", "[<] 5:00pm\t[[2026-04-02 Content Calendar Sync|Content Calendar Sync]]", "[<] 4:00pm\t[[2026-04-01 Meeting (1 hr) — Imogen Fenwick|Meeting]]"]) {
         assert.equal(projectFor(line), null, line);
     }
 });
@@ -309,7 +309,7 @@ test("resolve: date links, nested #project/ tags and plain text resolve to nothi
     assert.equal(projectFor("[x] Pay [[2026-09-14|🚩 9/14]]"), null);
     assert.equal(projectFor("[x] Something [[Nested tag]]"), null);
     assert.equal(projectFor("[x] Just a task"), null);
-    assert.equal(projectFor("[x] Setup [[System notes|⋯]]"), null);
+    assert.equal(projectFor("[x] Setup [[System notes|📝]]"), null);
 });
 
 test("parentProject: sub-projects by folder, archived projects too", () => {
@@ -337,7 +337,7 @@ test("OBS-51 resolve: time linked to an area on its line counts toward the area"
     assert.equal(areaFor("[x] Run [[Cycling|⭕]]"), CYCLING);
     assert.equal(areaFor("[x] Run [[Cycling|🗃️]]"), CYCLING, "the 🗃️ mark too");
     assert.equal(areaFor("[x] Run [[Cycling]]"), null, "a link that isn't a ⭕ or 🗃️ is part of the text (OBS-90)");
-    assert.equal(areaFor("[x] Stretch [[Tune the gears|⋯]]"), null, "a note filed under the area says nothing");
+    assert.equal(areaFor("[x] Stretch [[Tune the gears|📝]]"), null, "a note filed under the area says nothing");
     assert.equal(areaFor("[x] Subtask", ["[ ] Parent [[Cycling|⭕]]"]), CYCLING, "on a line it's nested under");
     // A ⭕ area beats a project merely mentioned, and a ⭕ project beats an area mentioned
     assert.equal(areaFor("[x] Rest day, no [[Pinecone Studio]] work [[Cycling|⭕]]"), CYCLING);
@@ -786,7 +786,7 @@ test("🆓 on a task line frees every entry under it; on an entry only that one;
         "- [x] Rework 🆓 [[Orchard Lane Web 2026|⭕]]",
         "\t- 9:00am - 9:30am",
         "\t- 10:00am - 10:30am: 🆓 also here",
-        "- [x] Fix [[Notes 🆓 Sweep|⋯]]",
+        "- [x] Fix [[Notes 🆓 Sweep|📝]]",
         "\t- 1:00pm - 1:30pm",
         "- [x] Mixed (🆓)",
         "\t- 2:00pm - 2:30pm",
@@ -1521,7 +1521,7 @@ test("startEntry: a task's own entry goes above its first sub-task, after its en
 });
 
 test("lineCursor: after the dash on a running entry, else the end of the line", () => {
-    const lines = ["- [ ] Task [[Note|⋯]]", "\t- 9:00am - ", "\t- 8:00am - 8:30am"];
+    const lines = ["- [ ] Task [[Note|📝]]", "\t- 9:00am - ", "\t- 8:00am - 8:30am"];
     assert.deepEqual(plain(tr.lineCursor(lines, 0)), { line: 0, ch: lines[0].length });
     assert.deepEqual(plain(tr.lineCursor(lines, 1)), { line: 1, ch: lines[1].length });
     assert.deepEqual(plain(tr.lineCursor(["\t- 9:00am -: x"], 0)), { line: 0, ch: "\t- 9:00am -".length });
@@ -1620,7 +1620,7 @@ test("review: ordinary lines with numbers aren't flagged", () => {
         "- [<] 9:00am\tTeam standup",
         "\t- 10:15am",
         "- [>] [[2026-09-20|9/20]] 1:00pm\tPlanning call 2-3pm",
-        "- [x] Pay the phone bill [[Pay the phone bill|⋯]] [[2026-09-14|🚩 9/14]]",
+        "- [x] Pay the phone bill [[Pay the phone bill|📝]] [[2026-09-14|🚩 9/14]]",
         "\t- 40 mins @ level 3",
         "\t- 3-4 ideas, v2.10 - 3.4 release",
         "- [x] Timed thing",
@@ -2092,7 +2092,7 @@ test("a canceled event line (marked [-] by the calendar sync) with a time range 
     assert.equal(problems.length, 1, "a task starting with a time is still flagged");
 });
 
-test("OBS-34: a task line's ⭕ project and its ⋯ task note's project disagree → a problem on both projects", () => {
+test("OBS-34: a task line's ⭕ project and its 📝 task note's project disagree → a problem on both projects", () => {
     const idx = tr.makeIndex([
         { path: "P/Hawk/Hawk.md", tags: ["project"] },
         { path: "P/Tin/Tin.md", tags: ["project"] },
@@ -2102,15 +2102,15 @@ test("OBS-34: a task line's ⭕ project and its ⋯ task note's project disagree
         { path: "Elsewhere/Filed by area.md", tags: ["task"], parent: "[[Hawk]]" },
     ]);
     const text = [
-        "- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|⋯]]",   // note under Hawk, line says Tin: conflict
+        "- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|📝]]",   // note under Hawk, line says Tin: conflict
         "\t- 9:00am - 10:00am",
-        "- [ ] Send the invoice again [[Tin|⭕]] [[Send the invoice|⋯]]", // same pair again: one problem, 2 entries
+        "- [ ] Send the invoice again [[Tin|⭕]] [[Send the invoice|📝]]", // same pair again: one problem, 2 entries
         "\t- 10:00am - 10:30am",
-        "- [ ] Draft the scope [[Tin|⭕]] [[Draft the scope|⋯]]",       // note under Tin too: agrees
+        "- [ ] Draft the scope [[Tin|⭕]] [[Draft the scope|📝]]",       // note under Tin too: agrees
         "\t- 11:00am - 11:30am",
-        "- [ ] Loose end [[Tin|⭕]] [[Loose end|⋯]]",                   // note waits in the Inbox: its time counts, and it's listed
+        "- [ ] Loose end [[Tin|⭕]] [[Loose end|📝]]",                   // note waits in the Inbox: its time counts, and it's listed
         "\t- 1:00pm - 1:15pm",
-        "- [ ] By area [[Tin|⭕]] [[Filed by area|⋯]]",                 // its `parent` says Hawk, but its folder is in no project
+        "- [ ] By area [[Tin|⭕]] [[Filed by area|📝]]",                 // its `parent` says Hawk, but its folder is in no project
         "\t- 2:00pm - 2:15pm",
     ].join("\n");
     const m = tr.build([note("2026-09-01", text)], idx);
@@ -2120,7 +2120,7 @@ test("OBS-34: a task line's ⭕ project and its ⋯ task note's project disagree
     assert.equal(conflicts.length, 4, "one record per line on each project");
 
     const tin = tr.render(m, { kind: "project", path: "P/Tin/Tin.md" }, "s");
-    assert.ok(tin.includes("line 1: `- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|⋯]]` links [[Tin]], but its task note [[P/Hawk/Send the invoice|Send the invoice]] is filed under [[Hawk]], so its time isn't counted on either; run AddProjectLink on the line, which moves the note too, or MoveToProject on the note"), tin);
+    assert.ok(tin.includes("line 1: `- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|📝]]` links [[Tin]], but its task note [[P/Hawk/Send the invoice|Send the invoice]] is filed under [[Hawk]], so its time isn't counted on either; run AddProjectLink on the line, which moves the note too, or MoveToProject on the note"), tin);
     assert.ok(tin.includes("line 3: `- [ ] Send the invoice again"), tin);
     const tinProblems = tin.slice(tin.indexOf(PROBLEMS), tin.indexOf("### Billable time"));
     assert.ok(!tinProblems.includes("Draft the scope"));
@@ -2131,7 +2131,7 @@ test("OBS-34: a task line's ⭕ project and its ⋯ task note's project disagree
     assert.ok(tr.projectTargets(m).has("P/Hawk/Hawk.md"));
     const hawk = tr.render(m, { kind: "project", path: "P/Hawk/Hawk.md" }, "s");
     assert.ok(hawk.includes("No time entries."), hawk);
-    assert.ok(hawk.includes("line 1: `- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|⋯]]` links [[Tin]], but its task note [[P/Hawk/Send the invoice|Send the invoice]] is filed under [[Hawk]], so its time isn't counted on either"), hawk);
+    assert.ok(hawk.includes("line 1: `- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|📝]]` links [[Tin]], but its task note [[P/Hawk/Send the invoice|Send the invoice]] is filed under [[Hawk]], so its time isn't counted on either"), hawk);
 });
 
 test("OBS-90: the conflict reads only the links that end a line, in either order", () => {
@@ -2142,15 +2142,15 @@ test("OBS-90: the conflict reads only the links that end a line, in either order
     ]);
     const conflictOf = (line) => plain(tr.resolve(() => `- ${line}`, 0, `${LOG}/2026-09-01.md`, idx, 0).conflict);
     const moved = { lineProject: "P/Tin/Tin.md", note: "P/Hawk/Send the invoice.md", noteProject: "P/Hawk/Hawk.md", event: false };
-    assert.deepEqual(conflictOf("[ ] Send the invoice [[Tin|⭕]] [[Send the invoice|⋯]]"), moved, "the ⭕ before the ⋯");
-    assert.deepEqual(conflictOf("[ ] Send the invoice [[Send the invoice|⋯]] [[Tin|⭕]]"), moved, "the older order");
-    assert.equal(conflictOf("[ ] Send the invoice [[Hawk|⭕]] [[Send the invoice|⋯]]"), null, "they agree");
+    assert.deepEqual(conflictOf("[ ] Send the invoice [[Tin|⭕]] [[Send the invoice|📝]]"), moved, "the ⭕ before the 📝");
+    assert.deepEqual(conflictOf("[ ] Send the invoice [[Send the invoice|📝]] [[Tin|⭕]]"), moved, "the older order");
+    assert.equal(conflictOf("[ ] Send the invoice [[Hawk|⭕]] [[Send the invoice|📝]]"), null, "they agree");
     // A project or a note linked in the text isn't the line's
-    assert.equal(conflictOf("[ ] Ask [[Tin|⭕]] about it [[Send the invoice|⋯]]"), null);
-    assert.equal(conflictOf("[ ] Read [[Send the invoice|⋯]] then [[Tin|⭕]]"), null);
+    assert.equal(conflictOf("[ ] Ask [[Tin|⭕]] about it [[Send the invoice|📝]]"), null);
+    assert.equal(conflictOf("[ ] Read [[Send the invoice|📝]] then [[Tin|⭕]]"), null);
 });
 
-test("OBS-34: no conflict without a ⋯ note, or when the ⋯ is on a sub-task; an archived note project conflicts like any (OBS-213)", () => {
+test("OBS-34: no conflict without a 📝 note, or when the 📝 is on a sub-task; an archived note project conflicts like any (OBS-213)", () => {
     const idx = tr.makeIndex([
         { path: "P/Hawk/Hawk.md", tags: ["project"] },
         { path: "P/Tin/Tin.md", tags: ["project"] },
@@ -2160,8 +2160,8 @@ test("OBS-34: no conflict without a ⋯ note, or when the ⋯ is on a sub-task; 
     ]);
     const text = [
         "- [ ] Plain [[Tin|⭕]]", "\t- 9:00am - 9:30am",
-        "- [ ] Old [[Tin|⭕]] [[Old task|⋯]]", "\t- 10:00am - 10:30am",
-        "- [ ] Parent [[Tin|⭕]]", "\t- [ ] Child [[Nested task|⋯]]", "\t\t- 11:00am - 11:30am",
+        "- [ ] Old [[Tin|⭕]] [[Old task|📝]]", "\t- 10:00am - 10:30am",
+        "- [ ] Parent [[Tin|⭕]]", "\t- [ ] Child [[Nested task|📝]]", "\t\t- 11:00am - 11:30am",
     ].join("\n");
     const m = tr.build([note("2026-09-01", text)], idx);
     assert.deepEqual(plain(m.projectProblems.filter((p) => p.conflict).map((p) => [p.project, p.conflict.side, p.conflict.note, p.conflict.noteProject])), [
@@ -2215,9 +2215,9 @@ test("OBS-29: a weekly, monthly or yearly note lists the project problems of the
             "- [x] Kid [[Kid|⭕]]", "\t- 9:00am - 10:00am",
             "- [x] Bare [[Bare|⭕]]", "\t- 10:00am - 11:00am",
             "- [x] Loop [[A|⭕]]", "\t- 11:00am - 12:00pm",
-            "- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|⋯]]", "\t- 1:00pm - 2:00pm",
+            "- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|📝]]", "\t- 1:00pm - 2:00pm",
         ].join("\n")),
-        note("2026-09-08", "- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|⋯]]\n\t- 1:00pm - 2:00pm"),
+        note("2026-09-08", "- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|📝]]\n\t- 1:00pm - 2:00pm"),
         note("2026-10-05", "- [x] Late [[Late|⭕]]\n\t- 9:00am - 10:00am"),
     ], idx);
     const problems = (block) => block.slice(block.indexOf(PROBLEMS)).split("\n").filter((l) => l.startsWith("> - ")).map((l) => l.slice(2));
@@ -2226,7 +2226,7 @@ test("OBS-29: a weekly, monthly or yearly note lists the project problems of the
     assert.deepEqual(plain(week), [
         "- [[B]] and [[A]] are each inside the other (check their folders and `parent`); [[B]] is counted as top-level",
         // A conflict is said once, in the period the line is in
-        "- [[2026-09-01|9/1/26]] line 7: `- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|⋯]]` links [[Tin]], but its task note [[P/Hawk/Send the invoice|Send the invoice]] is filed under [[Hawk]], so its time isn't counted on either; run AddProjectLink on the line, which moves the note too, or MoveToProject on the note",
+        "- [[2026-09-01|9/1/26]] line 7: `- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|📝]]` links [[Tin]], but its task note [[P/Hawk/Send the invoice|Send the invoice]] is filed under [[Hawk]], so its time isn't counted on either; run AddProjectLink on the line, which moves the note too, or MoveToProject on the note",
         // A parent's problem reaches the period through its sub-project's time
         "- [[Par]] has a `rate` that isn't a positive number (TBD), so it has no Earned",
         "- [[Bare]] has no `rate_type`, so its time counts as billable; set one (`hourly`, `flat`, `non-billable`)",
@@ -2251,7 +2251,7 @@ test("OBS-29: a weekly, monthly or yearly note lists the project problems of the
     for (const path of ["P/Hawk/Hawk.md", "P/Tin/Tin.md"]) assert.ok(tr.render(m, { kind: "project", path }, "s").includes("so its time isn't counted on either"), path);
 });
 
-test("OBS-57, OBS-87: an event whose ⭕ and ⋯ log disagree is a problem worded for an event and its log; a ⋯ task note conflicts like ⋯", () => {
+test("OBS-57, OBS-87: an event whose ⭕ and 📝 log disagree is a problem worded for an event and its log; a 📝 task note conflicts like 📝", () => {
     const idx = tr.makeIndex([
         { path: "P/Hawk/Hawk.md", tags: ["project"] },
         { path: "P/Tin/Tin.md", tags: ["project"] },
@@ -2259,9 +2259,9 @@ test("OBS-57, OBS-87: an event whose ⭕ and ⋯ log disagree is a problem worde
         { path: "P/Hawk/logs/2026-09-01 Kickoff.md", tags: ["log"] },
     ]);
     const text = [
-        "- [<] 9:00am\tKickoff [[2026-09-01 Kickoff|⋯]] [[Tin|⭕]]",
+        "- [<] 9:00am\tKickoff [[2026-09-01 Kickoff|📝]] [[Tin|⭕]]",
         "\t- 9:30am",
-        "- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|⋯]]",
+        "- [ ] Send the invoice [[Tin|⭕]] [[Send the invoice|📝]]",
         "\t- 10:00am - 10:30am",
     ].join("\n");
     const m = tr.build([note("2026-09-01", text)], idx);
@@ -2739,7 +2739,7 @@ test("timesheet: its project's entry Problems come first, as its note has them, 
         "**[[2026-09-01\\|Tue 9/1]]**", "9:00am - 10:00am", "9:30am - 10:30am", "1:00pm - 2:00pm"]);
 });
 
-test("timesheet: a Problem on a task or event line, or a ⭕ and ⋯ that disagree, marks the entries under it ⚠️ (OBS-132)", () => {
+test("timesheet: a Problem on a task or event line, or a ⭕ and 📝 that disagree, marks the entries under it ⚠️ (OBS-132)", () => {
     const HAWK = "20 Projects/Freelance/Hawk/Hawk.md";
     const idx = tr.makeIndex([
         { path: ORCHARD, tags: ["project"], props: { rate: "80", rate_type: "hourly" } },
@@ -2752,7 +2752,7 @@ test("timesheet: a Problem on a task or event line, or a ⭕ and ⋯ that disagr
     const notes = [
         note("2026-09-01", "- [x] Fix my typo🆓 [[Orchard Lane Web 2026|⭕]]\n\t- 9:00am - 9:30am\n\t- 10:00am - 10:30am\n- [x] Charts [[Orchard Lane Web 2026|⭕]]\n\t- 11:00am - 11:30am"),
         note("2026-09-02", "- [<] 9:00am\tReview call [[Orchard Lane Web 2026|⭕]]\n\t- 9:00am - 9:30am\n\t- 10:00am: 🆓"),
-        note("2026-09-03", "- [x] Send the invoice [[Orchard Lane Web 2026|⭕]] [[Send the invoice|⋯]]\n\t- 9:00am - 10:00am"),
+        note("2026-09-03", "- [x] Send the invoice [[Orchard Lane Web 2026|⭕]] [[Send the invoice|📝]]\n\t- 9:00am - 10:00am"),
     ];
     const m = tr.attachBilling(tr.build(notes, idx), [], idx, billing);
     const block = tr.render(m, { kind: "timesheet", path: ORCHARD_WEB }, "s");
@@ -3064,7 +3064,7 @@ test("makeIndex: parentLink reads a note's `parent`, else an older `area`; neith
 });
 
 test("taskText and itemLabel leave out a task's ID and its forward date (OBS-185)", () => {
-    const body = "[x] Draft homepage wireframes [[2026-09-18|🚩 9/18]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|⋯]] ^w2h5nf";
+    const body = "[x] Draft homepage wireframes [[2026-09-18|🚩 9/18]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|📝]] ^w2h5nf";
     assert.equal(tr.taskText(body), "Draft homepage wireframes");
     assert.equal(tr.taskText("[>] Book it [[2026-10-08#^k3x9m2|10/8]] ^k3x9m2"), "Book it");
     assert.equal(tr.itemLabel("- [ ] Book the photographer [[Kestrel|⭕]] ^k3x9m2"), "Book the photographer ⭕");
@@ -3200,7 +3200,7 @@ test("OBS-185: a task Problem on no day and no project is listed too, dated by i
         [IN]: "- [>] Return the library books [[2026-09-17#^abc123|9/17]] ^abc123\n",
         [`${PLANNER}/days/2026-09-17.md`]: "- [ ] Something else\n",
         // Copied by hand in a week note
-        [W]: "- [ ] Water the plants [[Errands|⋯]] ^def456\n- [ ] Water the plants [[Errands|⋯]] ^def456\n",
+        [W]: "- [ ] Water the plants [[Errands|📝]] ^def456\n- [ ] Water the plants [[Errands|📝]] ^def456\n",
         [CH]: "- [>] Water the plants [[2026w38#^def456|Wk of 9/13]] ^def456\n",
     };
     const v = standIn({ notes });

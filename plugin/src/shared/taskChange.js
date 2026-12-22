@@ -23,7 +23,7 @@ import { app, plainday } from "../host.js";
  * What a change covers (find): the notes that move with it, own notes it doesn't move, its lines, the
  * notes the start's task's lines link (null from a note), the one task ID the start's task's lines carry, as
  * written, or null for none or more than one, and its lines without it that take it when a command writes them:
- * those whose ⋯ links only task notes (OBS-188).
+ * those whose 📝 links only task notes (OBS-188).
  * @typedef {{ notes: TFile[], stays: TFile[], lines: ChangeLine[], own?: TFile[] | null, taskId?: string | null, joins?: Set<ChangeLine> }} Found
  *
  * Where a change starts (find): a line ({ file, at }) or a note ({ note }).
@@ -106,7 +106,7 @@ export default class TaskChange {
         return plainday.MoveToProject.isFolderNote(file) ? "home" : "other";
     }
 
-    // Whether a change moves `note` when a line's ⋯ links it: a task note, log or plain note in the system.
+    // Whether a change moves `note` when a line's 📝 links it: a task note, log or plain note in the system.
     // A project or area note moves only by MoveToProject, as its folder (rule 8).
     /**
      * @param {TFile} note
@@ -135,7 +135,7 @@ export default class TaskChange {
         return memo.get(file.path);
     }
 
-    // The notes a line's ⋯ links, or the log its title is wrapped in, in the order they're written
+    // The notes a line's 📝 links, or the log its title is wrapped in, in the order they're written
     /**
      * @param {string} text
      * @param {string} from
@@ -148,7 +148,7 @@ export default class TaskChange {
             .map((l) => app.metadataCache.getFirstLinkpathDest(l.target, from)).filter(Boolean);
     }
 
-    // The task and event lines in the system whose ⋯ links `note`, or whose title is wrapped in a link to it:
+    // The task and event lines in the system whose 📝 links `note`, or whose title is wrapped in a link to it:
     // [{ file, at }], through its backlinks and the notes whose own links name it (OBS-387), and every note the
     // cache may be behind on. A nested task's line counts like one at the left edge: its note is its own
     // (OBS-194). With `self`, a line in `note` itself that links it counts too (DueDate's search, OBS-229).
@@ -192,7 +192,7 @@ export default class TaskChange {
         return top === at || tr.indentWidth(visible[top]) === 0;
     }
 
-    // The notes the nested tasks under line `at` link with their ⋯, a change can move (ours): a nested task's note
+    // The notes the nested tasks under line `at` link with their 📝, a change can move (ours): a nested task's note
     // is filed in its task's project, and goes where its task goes (OBS-194)
     /**
      * @param {TFile} file
@@ -298,10 +298,10 @@ export default class TaskChange {
     // said so, lines: [{ file, at, raw, seen, task }], own: the notes the start's task's lines link, null from a
     // note }. `task`: the line is one of the start's task's, the lines AddTaskNote and DueDate write. A note that
     // moves and isn't the start's own is a parent it sits under, which the question names as one.
-    //   The start's task: from a line ({ file, at }), its lines by ID and by ⋯, with every line that links the
-    //   same note (`note` too, AddTaskNote's for a line with no ⋯ yet), until nothing new turns up. From a note
+    //   The start's task: from a line ({ file, at }), its lines by ID and by 📝, with every line that links the
+    //   same note (`note` too, AddTaskNote's for a line with no 📝 yet), until nothing new turns up. From a note
     //   ({ note }), the note.
-    //   Then everything tied to it, until nothing new turns up: the note a line's ⋯ (or wrapped title) links,
+    //   Then everything tied to it, until nothing new turns up: the note a line's 📝 (or wrapped title) links,
     //   in the system, with every line that links it; the task note or log a line sits in, its parent, with
     //   every line that links it; and each task in a note that moves, with its lines by ID.
     //   The start's task ties nothing above it (Brian, 2026-11-09, OBS-256): the task note or log one of its lines
@@ -309,15 +309,15 @@ export default class TaskChange {
     //   of it when it goes to another project. Those lines are `mine`: from a line, the start's task's; from a
     //   note, the lines that link it and their lines by ID. A change started from the parent still takes
     //   everything under it.
-    //   And downward (OBS-194): the note a nested task under any of those lines links with its ⋯ moves too, with
+    //   And downward (OBS-194): the note a nested task under any of those lines links with its 📝 moves too, with
     //   every line that links it. Such a nested line ties nothing above it: its parent is the line it's under.
     //   So does a nested task Schedule sent on its own from under any of those lines (sentUnder, OBS-357): its
     //   lines by ID take the project, `beneath`, and tie nothing above them either.
-    //   Nothing else ties: a ↗ alone, a link in a line's text, a nested line with neither a ⋯ nor a forward date
+    //   Nothing else ties: a ↗ alone, a link in a line's text, a nested line with neither a 📝 nor a forward date
     //   and an ID, or a plain, project or periodic note as a parent. A note in Archive or outside the system, or an invoice or timesheet, never moves.
     //   With `family: false`, it stops at the start's task: its lines, `own` and `stays` are all DueDate reads,
     //   since a deadline is the task's alone and a subtask keeps its own (OBS-229). Its lines then include
-    //   those whose ⋯ links a task note no change moves (in Archive or outside the system), which share that
+    //   those whose 📝 links a task note no change moves (in Archive or outside the system), which share that
     //   deadline though they can't share a project, and they don't depend on which line it starts from.
     //   `map`: TaskIds.map() already made, for a caller that finds many tasks at once (TaskBackfill).
     /**
@@ -398,7 +398,7 @@ export default class TaskChange {
                 // A line of a task sent from under one the change takes ties nothing above it: its task is that line's
                 if (!beneath && await this.holds(file, memo)) {
                     if (mine) line.up = file;
-                    // A nested line found by its ⋯ ties nothing above it: its parent is the line it's under (OBS-194).
+                    // A nested line found by its 📝 ties nothing above it: its parent is the line it's under (OBS-194).
                     // One Schedule sent, found by its subtask's ID, ties its note as before.
                     else if (!sub || T.idOf(visible[at])) addNote(file);
                 }
@@ -417,7 +417,7 @@ export default class TaskChange {
             if (note && !found.own.includes(note)) found.own.push(note);
         }
         // The one task ID among the start's task's lines, and its lines without it that a command gives it (OBS-188): a
-        // line tied to the task by a ⋯ to a task note. A log's follow-ups, and the lines citing a plain note, are tasks
+        // line tied to the task by a 📝 to a task note. A log's follow-ups, and the lines citing a plain note, are tasks
         // of their own, and an event line never has a task's ID.
         const settle = async () => {
             const mine = found.lines.filter((l) => (l.task || l.mine) && !l.sub);
@@ -430,7 +430,7 @@ export default class TaskChange {
             const held = new Set(found.lines.filter((l) => (l.task || l.mine) && taskId && T.idOf(l.seen)?.toLowerCase() === taskId.toLowerCase()).map((l) => l.file.path));
             for (const l of taskId ? mine : []) {
                 if (T.idOf(l.seen) || held.has(l.file.path) || plainday.TimeReport.eventKind(l.seen) !== null) continue;
-                // One ⋯, to a task note
+                // One 📝, to a task note
                 const notes = this.linked(l.seen, l.file.path);
                 if (notes.length === 1 && await this.isTaskNote(notes[0], memo)) joins.add(l);
             }
@@ -451,7 +451,7 @@ export default class TaskChange {
     }
 
     // `text`, line `l` of a change, with the task's ID (`found.taskId`) when it's one of the start's task's lines that
-    // find says take it (`found.joins`): a line typed by hand with a ⋯ to the task's note joins the task's ID the
+    // find says take it (`found.joins`): a line typed by hand with a 📝 to the task's note joins the task's ID the
     // first time a command writes it (OBS-188).
     /**
      * @param {string} text
@@ -581,7 +581,7 @@ export default class TaskChange {
     // the billed-time check reads for each, toDo: the lines in a project note that go to `home`'s To Do, out:
     // the nested lines that move out of their nest where they are, left: the parents the start's task leaves,
     // parents: the notes its lines are taken out of, for the question }.
-    // With no `home`, nothing changes project: only AddTaskNote's ⋯ is written.
+    // With no `home`, nothing changes project: only AddTaskNote's 📝 is written.
     //   A subtask shares its parent's project (Brian, 2026-11-09, OBS-256): when the change gives one of the
     //   start's task's lines (`mine`) another project than its parent's, the subtask leaves its parent first
     //   (leaves). Its line at the left edge of a task note or log that stays, and its nested [>] line in a
@@ -932,7 +932,7 @@ export default class TaskChange {
     // parent moves out of its nest (outdent); then each line, read again, the start's task's day lines losing a
     // ↗ to a parent it left; a line in a project note goes into the new To Do before it's taken out of the old
     // note, so a failed write can't lose it. `each(text, l)`, when given, changes a line further, such as
-    // AddTaskNote's ⋯. With no `home`, only `each` is written. Resolves to { moved: notes, wrote: lines in
+    // AddTaskNote's 📝. With no `home`, only `each` is written. Resolves to { moved: notes, wrote: lines in
     // periodic notes, toDo: lines moved, failed: notes not written, written: the lines whose text it changed,
     // rehomed: the lines in periodic notes it gave `home`'s ⭕, outdented: the nested lines moved out }.
     /**
@@ -1156,7 +1156,7 @@ export default class TaskChange {
         return parts.join(". ");
     }
 
-    // One change to `home`, or with no `home`, AddTaskNote's ⋯ alone. Every write a command makes comes through
+    // One change to `home`, or with no `home`, AddTaskNote's 📝 alone. Every write a command makes comes through
     // here, so the question, the refusal and the warning can't be skipped: find's `found`, weighed, asked,
     // checked and written. Options: `leave`, the project
     // the note stays in on *Leave it* (AddTaskNote); `stale()`, whether the line changed meanwhile; `ready()`,

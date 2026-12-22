@@ -1,4 +1,4 @@
-// OBS-208: the two marks (⋯ a line's own note, ↗ the note Schedule sent it from), the three folders the
+// OBS-208: the two marks (📝 a line's own note, ↗ the note Schedule sent it from), the three folders the
 // system works in, and the one-time conversion of 🗒️ and 🔗. Every note here is invented. Run from the
 // vault root:
 //   node --test "Config/Scripts/tests/*.test.mjs"
@@ -55,15 +55,15 @@ test("the search for a task's lines reads only the system; the task checks read 
 
 // ---------------------------------------------------------------- reopening (rule 13)
 
-test("keepLinks: a reopened line keeps its ⋯ when the moving line has none, before the ↗ it takes from the moving line", () => {
+test("keepLinks: a reopened line keeps its 📝 when the moving line has none, before the ↗ it takes from the moving line", () => {
     const v = standIn({ notes: {} });
     const keep = (line, old) => v.plainday.Schedule.constructor.keepLinks(line, old);
-    assert.equal(keep("- [ ] Pick fonts [[Kestrel|⭕]] [[Brand guide|↗]] ^abc123", "- [>] Pick fonts [[Kestrel|⭕]] [[2026-09-19#^abc123|9/19]] [[Pick fonts|⋯]] ^abc123"),
-        "- [ ] Pick fonts [[Kestrel|⭕]] [[Pick fonts|⋯]] [[Brand guide|↗]] ^abc123");
+    assert.equal(keep("- [ ] Pick fonts [[Kestrel|⭕]] [[Brand guide|↗]] ^abc123", "- [>] Pick fonts [[Kestrel|⭕]] [[2026-09-19#^abc123|9/19]] [[Pick fonts|📝]] ^abc123"),
+        "- [ ] Pick fonts [[Kestrel|⭕]] [[Pick fonts|📝]] [[Brand guide|↗]] ^abc123");
     assert.equal(keep("- [ ] Pick fonts [[Kestrel|⭕]] ^abc123", "- [x] Pick fonts [[Kestrel|⭕]] [[Brand guide|↗]] ^abc123"),
         "- [ ] Pick fonts [[Kestrel|⭕]] ^abc123", "the ↗ is the moving line's: one only the old line had goes");
-    assert.equal(keep("- [ ] Pick fonts [[Kestrel|⭕]] [[New note|⋯]] ^abc123", "- [-] Pick fonts [[Pick fonts|⋯]] ^abc123"),
-        "- [ ] Pick fonts [[Kestrel|⭕]] [[New note|⋯]] ^abc123", "the moving line's own ⋯ wins");
+    assert.equal(keep("- [ ] Pick fonts [[Kestrel|⭕]] [[New note|📝]] ^abc123", "- [-] Pick fonts [[Pick fonts|📝]] ^abc123"),
+        "- [ ] Pick fonts [[Kestrel|⭕]] [[New note|📝]] ^abc123", "the moving line's own 📝 wins");
 });
 
 // ---------------------------------------------------------------- the one-time conversion
@@ -90,17 +90,17 @@ const CONVERT = () => ({
     [RAFE]: "- [ ] Ask for the list [[Book it|🗒️]]\n",                          // outside the system: left alone
 });
 
-test("linkBackPass: a link back becomes ↗, every other 🗒️ or 🔗 ⋯; a top-level day line reading its project only through it gets that ⭕", async () => {
+test("linkBackPass: a link back becomes ↗, every other 🗒️ or 🔗 📝; a top-level day line reading its project only through it gets that ⭕", async () => {
     const v = standIn({ notes: CONVERT() });
     const { changes } = await v.plainday.TaskIds.linkBackPass();
     assert.deepEqual(plain(changes.map((c) => [c.path.split("/").pop(), c.line, c.mark, c.byText, c.after])), [
         // Text matches first, for you to check before anything is written
         ["2026-09-17.md", 7, "↗", true, "\t- [ ] Packs: loaded and empty [[Shot list|↗]]"],
         ["2026-09-18.md", 1, "↗", true, "- [x] Packs: loaded and empty [[Kestrel|⭕]] [[Shot list|↗]]"],
-        ["Kestrel.md", 6, "⋯", false, "- [x] Shot list [[Shot list|⋯]]"],
+        ["Kestrel.md", 6, "📝", false, "- [x] Shot list [[Shot list|📝]]"],
         ["2026-09-17.md", 1, "↗", false, "- [ ] Confirm the products [[Kestrel|⭕]] [[Shot list#^p7d2qe|↗]] ^p7d2qe"],
-        ["2026-09-17.md", 2, "⋯", false, "- [ ] Book it [[Kestrel|⭕]] [[Book it|⋯]]"],
-        ["2026-09-17.md", 3, "⋯", false, "- [ ] Book it again [[Kestrel|⭕]] [[Book it|⋯]]"],
+        ["2026-09-17.md", 2, "📝", false, "- [ ] Book it [[Kestrel|⭕]] [[Book it|📝]]"],
+        ["2026-09-17.md", 3, "📝", false, "- [ ] Book it again [[Kestrel|⭕]] [[Book it|📝]]"],
         ["2026-09-17.md", 4, "↗", false, "- [ ] Send the files [[Done Job|⭕]] [[Wrap up#^wr4pup|↗]] ^wr4pup"],
         ["2026-09-17.md", 5, "↗", false, "- [ ] Return the samples [[Old|⭕]] [[Old note#^ar1chv|↗]] ^ar1chv"],
     ]);
@@ -132,13 +132,13 @@ const counted = (v) => {
     return plain({ projects: model.entries.map((e) => e.project), conflicts: model.disputed.length });
 };
 
-test("a line's own note is its ⋯ and nothing else: a ↗ is read by nobody (OBS-196)", () => {
-    // ⋯ in Kestrel, ↗ to a event log in Pinecrest, ⭕ Kestrel: Kestrel's, and nothing disagrees
-    assert.deepEqual(counted(standIn({ notes: TIMED("- [x] Pick fonts [[Kestrel|⭕]] [[Pick fonts|⋯]] [[2026-09-15 Pinecrest kickoff|↗]]") })), { projects: [KES], conflicts: 0 });
+test("a line's own note is its 📝 and nothing else: a ↗ is read by nobody (OBS-196)", () => {
+    // 📝 in Kestrel, ↗ to a event log in Pinecrest, ⭕ Kestrel: Kestrel's, and nothing disagrees
+    assert.deepEqual(counted(standIn({ notes: TIMED("- [x] Pick fonts [[Kestrel|⭕]] [[Pick fonts|📝]] [[2026-09-15 Pinecrest kickoff|↗]]") })), { projects: [KES], conflicts: 0 });
     // Only a ↗: Unassigned, like any line with no ⭕
     assert.deepEqual(counted(standIn({ notes: TIMED("- [x] Pick fonts [[2026-09-15 Pinecrest kickoff|↗]]") })), { projects: [null], conflicts: 0 });
-    // ⭕ Pinecrest with its own ⋯ in Kestrel: they disagree, so it counts toward neither (OBS-213)
-    assert.deepEqual(counted(standIn({ notes: TIMED("- [x] Pick fonts [[Pinecrest|⭕]] [[Pick fonts|⋯]] [[2026-09-15 Pinecrest kickoff|↗]]") })), { projects: [], conflicts: 1 });
+    // ⭕ Pinecrest with its own 📝 in Kestrel: they disagree, so it counts toward neither (OBS-213)
+    assert.deepEqual(counted(standIn({ notes: TIMED("- [x] Pick fonts [[Pinecrest|⭕]] [[Pick fonts|📝]] [[2026-09-15 Pinecrest kickoff|↗]]") })), { projects: [], conflicts: 1 });
     // ⭕ Kestrel and only a ↗ to a log in Pinecrest: nothing disagrees, and the ⭕ says where it goes
     assert.deepEqual(counted(standIn({ notes: TIMED("- [x] Pick fonts [[Kestrel|⭕]] [[2026-09-15 Pinecrest kickoff|↗]]") })), { projects: [KES], conflicts: 0 });
 });
@@ -158,7 +158,7 @@ test("OBS-41: an index a run began with answers what a note is once `plainday` h
 test("taskNotes finds a note by its links: a mark on a sub-task in a project note, and a day with no time, reach the checks", async () => {
     const v = standIn({ notes: {
         [KES]: `${PROJECT}- [ ] Shoot\n\t- [ ] Charge batteries [[2026-09-23|🚩 9/23]]\n`,
-        [day("2026-09-17")]: "- [x] No time here [[Kestrel|⭕]] [[Pick fonts|⋯]]\n",
+        [day("2026-09-17")]: "- [x] No time here [[Kestrel|⭕]] [[Pick fonts|📝]]\n",
         [OWN]: "---\ntags: [task]\n---\nNo marks here.\n",
         "Reference/People/Someone.md": "- [ ] Outside the system [[Kestrel|⭕]]\n",
         "Archive/Old/Old note.md": "- [ ] Archived [[Kestrel|⭕]]\n",
@@ -196,7 +196,7 @@ test("until the one-time conversion runs, the time report and invoices write not
         "a list line and an old meeting line whose run ends in one; not prose, nor a link before more text");
     await assert.rejects(tr.currentModel());
     assert.match(v.notices.at(-1), /^1 line in the daily notes still end/);
-    const after = standIn({ notes: { [KES]: PROJECT, [day("2026-09-17")]: "- [ ] Book it [[Kestrel|⭕]] [[Book it|⋯]]\n" } });
+    const after = standIn({ notes: { [KES]: PROJECT, [day("2026-09-17")]: "- [ ] Book it [[Kestrel|⭕]] [[Book it|📝]]\n" } });
     assert.equal(after.plainday.TimeReport.oldMarksNotice([{ text: after.notes()[day("2026-09-17")] }]), false);
 });
 
@@ -215,8 +215,8 @@ test("linkBackPass: an old meeting line is converted; a link back by an ID on a 
     const { changes } = await v.plainday.TaskIds.linkBackPass();
     assert.deepEqual(plain(changes.map((c) => [c.path.split("/").pop(), c.line, c.mark, c.review, c.home, c.after])), [
         ["2026-09-17.md", 1, "↗", true, PIN, "- [ ] Copy edits [[Pinecrest|⭕]] [[Copy#^cp3dit|↗]] ^cp3dit"],
-        ["Old tasks.md", 1, "⋯", false, null, "- [>] Draft [[2026-09-17#^dr4ft1|9/17]] [[Draft|⋯]] ^dr4ft1"],
-        ["2026-09-17.md", 2, "⋯", false, null, "10:00am\tStandup [[2026-09-15 Pinecrest kickoff|⋯]]"],
+        ["Old tasks.md", 1, "📝", false, null, "- [>] Draft [[2026-09-17#^dr4ft1|9/17]] [[Draft|📝]] ^dr4ft1"],
+        ["2026-09-17.md", 2, "📝", false, null, "10:00am\tStandup [[2026-09-15 Pinecrest kickoff|📝]]"],
     ]);
     const { old } = await v.plainday.TaskIds.linkBackPass({ write: true });
     assert.equal(old, 0);
@@ -224,7 +224,7 @@ test("linkBackPass: an old meeting line is converted; a link back by an ID on a 
 
 test("linkBackPass: a line whose time the report would count differently afterwards is listed first, with its minutes", async () => {
     // A line typed with two old marks: its own note in Kestrel, and a link back to a log in Pinecrest. Main
-    // compares both with the ⭕ and counts the half hour toward neither; afterwards only the ⋯ is the line's
+    // compares both with the ⭕ and counts the half hour toward neither; afterwards only the 📝 is the line's
     // note, so it counts toward Kestrel, and the dry run says so. A line with one mark reads as before.
     const v = standIn({ notes: {
         [KES]: PROJECT, [PIN]: PROJECT, [OWN]: "---\ntags: [task]\n---\n",
@@ -234,13 +234,13 @@ test("linkBackPass: a line whose time the report would count differently afterwa
     const { changes } = await v.plainday.TaskIds.linkBackPass();
     assert.deepEqual(plain(changes.map((c) => [c.line, c.mark, c.review, c.moves])), [
         [3, "↗", true, [{ minutes: 30, from: null, to: KES }]],
-        [1, "⋯", false, []],
+        [1, "📝", false, []],
     ]);
 });
 
 // ---------------------------------------------------------------- Schedule's sent line (review round 1)
 
-test("sentLine: a source tagged with a subtag names itself; a ⭕ in the title stays; the ↗ links the task's line by its ID, after the ⋯, replacing one the line had, by path when names clash", async () => {
+test("sentLine: a source tagged with a subtag names itself; a ⭕ in the title stays; the ↗ links the task's line by its ID, after the 📝, replacing one the line had, by path when names clash", async () => {
     const SUBTAG = "Projects/Freelance/Retainer/Retainer.md";
     const NOTE = "Projects/Freelance/Kestrel/Draft.md";
     const sent = async (notes, from, line) => {
@@ -250,10 +250,10 @@ test("sentLine: a source tagged with a subtag names itself; a ⭕ in the title s
     };
     assert.equal(await sent({ [SUBTAG]: "---\ntags: [project/retainer]\n---\n" }, SUBTAG, "- [ ] Send the report"), "- [ ] Send the report [[Retainer#^hzt03c|⭕]]");
     assert.equal(await sent({ [NOTE]: "---\ntags: [task]\n---\n" }, NOTE, "- [ ] Ask [[Pinecrest|⭕]] about it [[Pinecrest|⭕]]"), "- [ ] Ask [[Pinecrest|⭕]] about it [[Kestrel|⭕]] [[Draft#^hzt03c|↗]]");
-    assert.equal(await sent({ [NOTE]: "---\ntags: [task]\n---\n" }, NOTE, "- [ ] Pick fonts [[Pick fonts|⋯]] 🆓 [[Old source|↗]]"), "- [ ] Pick fonts [[Kestrel|⭕]] [[Pick fonts|⋯]] [[Draft#^hzt03c|↗]] 🆓");
+    assert.equal(await sent({ [NOTE]: "---\ntags: [task]\n---\n" }, NOTE, "- [ ] Pick fonts [[Pick fonts|📝]] 🆓 [[Old source|↗]]"), "- [ ] Pick fonts [[Kestrel|⭕]] [[Pick fonts|📝]] [[Draft#^hzt03c|↗]] 🆓");
     assert.equal(await sent({ [NOTE]: "---\ntags: [task]\n---\n", "Projects/Freelance/Pinecrest/Draft.md": "" }, NOTE, "- [ ] Mobile layout"), "- [ ] Mobile layout [[Kestrel|⭕]] [[Projects/Freelance/Kestrel/Draft#^hzt03c|↗]]");
-    // Its own ⋯ note in the Inbox, in no project: the source's project, as before OBS-208
-    assert.equal(await sent({ [MEET]: "---\ntags: [log]\n---\n", "Inbox/Idea.md": "" }, MEET, "- [ ] Follow up [[Idea|⋯]]"), "- [ ] Follow up [[Pinecrest|⭕]] [[Idea|⋯]] [[2026-09-15 Pinecrest kickoff#^hzt03c|↗]]");
+    // Its own 📝 note in the Inbox, in no project: the source's project, as before OBS-208
+    assert.equal(await sent({ [MEET]: "---\ntags: [log]\n---\n", "Inbox/Idea.md": "" }, MEET, "- [ ] Follow up [[Idea|📝]]"), "- [ ] Follow up [[Pinecrest|⭕]] [[Idea|📝]] [[2026-09-15 Pinecrest kickoff#^hzt03c|↗]]");
 });
 
 // ---------------------------------------------------------------- waiting for the conversion (review round 3)
@@ -269,21 +269,21 @@ test("until the one-time conversion runs, the calendar sync changes nothing, and
 });
 
 test("oldMarksLeft counts every daily note, one with no times included, as the calendar sync and the Log template read them", async () => {
-    const v = standIn({ notes: { [day("2026-09-17")]: "- [<] Planning [[2026-09-17 Planning|🗒️]]\n- Prose [[Note|🗒️]] then more\n", [day("2026-09-18")]: "- [<] Retro [[2026-09-18 Retro|⋯]]\n" } });
+    const v = standIn({ notes: { [day("2026-09-17")]: "- [<] Planning [[2026-09-17 Planning|🗒️]]\n- Prose [[Note|🗒️]] then more\n", [day("2026-09-18")]: "- [<] Retro [[2026-09-18 Retro|📝]]\n" } });
     const tr = v.plainday.TimeReport;
     assert.equal(await tr.oldMarksLeft(), 1);
     assert.equal(tr.oldMarkLines(await tr.readDailyNotes(v.plainday.Schedule)), 0, "the report reads only days with times");
 });
 
-test("a change reads only a line's ⋯ for its own note; its ↗ joins nothing, and a line whose links moved is still found", () => {
+test("a change reads only a line's 📝 for its own note; its ↗ joins nothing, and a line whose links moved is still found", () => {
     const v = standIn({ notes: {} });
     const at = (lines, raw, n = 0) => v.plainday.TaskChange.locate(lines, { raw, at: n });
-    assert.equal(at(["- [ ] A [[P/Own|⋯]] [[Src|↗]]"], "- [ ] A [[Own|⋯]] [[Src|↗]]"), 0);
-    assert.equal(at(["- [ ] B", "- [ ] A [[Own|⋯]]"], "- [ ] A [[Own|⋯]]"), 1, "a line that shifted");
+    assert.equal(at(["- [ ] A [[P/Own|📝]] [[Src|↗]]"], "- [ ] A [[Own|📝]] [[Src|↗]]"), 0);
+    assert.equal(at(["- [ ] B", "- [ ] A [[Own|📝]]"], "- [ ] A [[Own|📝]]"), 1, "a line that shifted");
     assert.equal(at(["- [ ] A [[X|⭕]]", "- [ ] A [[Y|⭕]]"], "- [ ] A [[Y|⭕]]"), 1, "the line as it was read, before one that differs only in a link");
     assert.equal(at(["- [ ] B"], "- [ ] A"), -1);
     const own = (text) => [...v.plainday.TimeReport.lineLinks(v.plainday.TimeReport.classify(text).body).notes].map((l) => l.target);
-    assert.deepEqual(own("- [ ] A [[B|⭕]] [[Own|⋯]] [[Src|↗]]"), ["Own"]);
+    assert.deepEqual(own("- [ ] A [[B|⭕]] [[Own|📝]] [[Src|↗]]"), ["Own"]);
     assert.deepEqual(own("- [ ] A [[B|⭕]] [[Src|↗]]"), []);
 });
 

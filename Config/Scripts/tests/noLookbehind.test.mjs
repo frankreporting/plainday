@@ -83,10 +83,10 @@ test("trailItem: an item takes all the spaces before it, and a long run of them 
     }
 });
 
-test("Add note's walk over Draft homepage wireframes on 2026-09-14 finds its 🚩, ⭕ and ⋯, in that order", () => {
+test("Add note's walk over Draft homepage wireframes on 2026-09-14 finds its 🚩, ⭕ and 📝, in that order", () => {
     // As the line is in Reference/Planner/days/2026-09-14.md
-    const line = "- [>] Draft homepage wireframes [[2026-09-18|🚩 9/18]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|⋯]] ^w2h5nf";
-    const run = ["[[2026-09-18|🚩 9/18]]", "[[Kestrel Outfitters 2026|⭕]]", "[[Draft homepage wireframes|⋯]]"];
+    const line = "- [>] Draft homepage wireframes [[2026-09-18|🚩 9/18]] [[Kestrel Outfitters 2026|⭕]] [[Draft homepage wireframes|📝]] ^w2h5nf";
+    const run = ["[[2026-09-18|🚩 9/18]]", "[[Kestrel Outfitters 2026|⭕]]", "[[Draft homepage wireframes|📝]]"];
     for (const [who, walkOf] of Object.entries(walkers)) {
         assert.deepEqual(walkOf(line), { text: "- [>] Draft homepage wireframes", items: run }, who);
     }

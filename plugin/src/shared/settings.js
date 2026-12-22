@@ -34,6 +34,9 @@ export default class Settings {
     //     one Dates.parse takes, or "") while `custom` is on, else the daily notes' names'. A data file
     //     saved before OBS-309 has none, and loads as { custom: true, format: "M/D/YY" } (upgraded), so a
     //     vault that already used Plainday keeps writing what it did.
+    //   - marks (OBS-412): the mark Plainday writes and reads for a line's own note (`note`), 📝 in a new
+    //     vault. A data file saved before OBS-412 has none: its vault's lines have ⋯, so it loads as
+    //     { note: "⋯" } (upgraded), the next save keeps it, and nothing in its notes changes. A copy without one gives ⋯ too.
     //   - calendars (OBS-282): how far ahead Sync calendars writes events (`range`), and the calendars
     //     added by their private links, each { id, name, account, address, on }: `address` is your email
     //     address on that calendar, by which the calendar reader leaves out an invitation you declined. A calendar's link is never here: it's in this device's secret storage, under
@@ -101,6 +104,11 @@ export default class Settings {
     // How far ahead Sync calendars writes events: the choices, and the days each means (OBS-282)
     static RANGES = [["1 week", 7], ["2 weeks", 14], ["3 weeks", 21], ["1 month", 31], ["2 months", 62], ["3 months", 92], ["6 months", 183]];
     static DEFAULT_RANGE = "2 months";
+    // The mark for a line's own note: a new vault's, and the one every vault had before OBS-412
+    static NOTE_MARK = "📝";
+    static NOTE_MARK_BEFORE = "⋯";
+    // What a mark can't hold and still be a link's label by itself
+    static NOT_A_MARK = /[\s[\]|]/;
     // A calendar's ID, which also names its link in secret storage: lowercase letters and digits, as
     // secret storage's names must be
     static ID = /^[a-z0-9]{1,32}$/;
@@ -172,6 +180,8 @@ export default class Settings {
         this.calendarsSaved = false;
         // Whether the saved settings have folders (settings saved before OBS-283 have none)
         this.foldersSaved = false;
+        // Whether the saved settings have the marks (settings saved before OBS-412 have none)
+        this.marksSaved = false;
     }
 
     // ---------------------------------------------------------------- pure
@@ -184,6 +194,7 @@ export default class Settings {
      *   invoices: { name: string, address: string[], terms: string, paymentNote: string, folder: string, firstNumber: number, lastNumber: number },
      *   editor: { listCursor: boolean, taskMarkers: boolean },
      *   dates: { custom: boolean, format: string },
+     *   marks: { note: string },
      *   calendars: { range: string, list: Calendar[], recurring: Recurring[] | null },
      *   folders: { projects: string, inbox: string, archive: string, clients: Client[], periodic: string, week: string, month: string, year: string, errorLog: string, patterns: boolean },
      *   templates: { week: string, month: string, year: string, task: string, log: string, project: string, area: string },
@@ -196,6 +207,7 @@ export default class Settings {
             invoices: { name: "", address: [], terms: "", paymentNote: "", folder: "", firstNumber: Settings.FIRST_NUMBER, lastNumber: Settings.FIRST_LAST_NUMBER },
             editor: { listCursor: true, taskMarkers: true },
             dates: { custom: false, format: "" },
+            marks: { note: Settings.NOTE_MARK },
             calendars: { range: Settings.DEFAULT_RANGE, list: [], recurring: null },
             folders: { ...Settings.FOLDERS, clients: Settings.CLIENTS.map((folder) => ({ folder, template: "" })), periodic: "", week: "", month: "", year: "", errorLog: "", patterns: true },
             templates: { week: "", month: "", year: "", task: "", log: "", project: "", area: "" },
@@ -320,6 +332,8 @@ export default class Settings {
         if (typeof dates.custom === "boolean") out.dates.custom = dates.custom;
         // Only a format Dates takes (without Dates loaded, as in a test, Dates.format() checks it again)
         out.dates.format = format && (!parse || parse(format)) ? format : "";
+        const note = this.text(obj(r.marks).note);
+        if (note && !Settings.NOT_A_MARK.test(note)) out.marks.note = note;
         const calendars = obj(r.calendars);
         out.calendars.range = this.rangeOf(calendars.range) ?? Settings.DEFAULT_RANGE;
         // Each calendar with an ID that can name its link, once; only the keys a calendar has, so no
@@ -1204,6 +1218,8 @@ export default class Settings {
             : this.foldersDropped(raw, settings, billing) ? this.normalize(this.withFolders(raw, this.folders()), billing) : settings;
         // A copy from before the date format (OBS-309) leaves this device's as it is
         if (!this.hasDates(raw)) read.dates = { ...this.data.dates };
+        // One from before the marks (OBS-412) was made where every line had ⋯
+        if (!this.hasMarks(raw)) read.marks = { note: Settings.NOTE_MARK_BEFORE };
         return { settings: read, links, withCalendars: this.hasCalendars(raw) };
     }
 
@@ -1232,6 +1248,7 @@ export default class Settings {
         this.saved = raw !== null;
         this.calendarsSaved = this.hasCalendars(raw);
         this.foldersSaved = this.hasFolders(raw);
+        this.marksSaved = this.hasMarks(raw);
         this.data = this.normalize(this.upgraded(raw) ?? {});
         if (this.foldersDropped(raw, this.data)) new Notice(this.droppedNotice(), 0);
         const clients = this.clientsDropped(raw, this.data);
@@ -1308,17 +1325,30 @@ export default class Settings {
         return typeof raw === "object" && raw !== null && typeof raw.dates === "object" && raw.dates !== null;
     }
 
+    // Whether a data file or a copy has the marks (one from before OBS-412 has none)
+    /**
+     * @param {Raw} raw
+     * @returns {boolean}
+     */
+    hasMarks(raw) {
+        return typeof raw === "object" && raw !== null && typeof raw.marks === "object" && raw.marks !== null;
+    }
+
     // A data file as loaded, with a date format given when it was saved before OBS-309 had one: the
-    // switch on with "M/D/YY", which is what Plainday wrote then. No file (null) or one that doesn't
-    // read (undefined) stays as it is, so a new install starts with the switch off. load() and the demo
+    // switch on with "M/D/YY", which is what Plainday wrote then; and with ⋯ for a line's own note when it
+    // was saved before OBS-412, for the same reason. No file (null) or one that doesn't
+    // read (undefined) stays as it is, so a new install starts with the switch off and 📝. load() and the demo
     // render (renderReports.mjs) both read a file through this.
     /**
      * @param {Raw} raw
      * @returns {Raw}
      */
     upgraded(raw) {
-        if (typeof raw !== "object" || raw === null || Array.isArray(raw) || this.hasDates(raw)) return raw;
-        return { ...raw, dates: { custom: true, format: "M/D/YY" } };
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+        const out = { ...raw };
+        if (!this.hasDates(raw)) out.dates = { custom: true, format: "M/D/YY" };
+        if (!this.hasMarks(raw)) out.marks = { note: Settings.NOTE_MARK_BEFORE };
+        return out;
     }
 
     // Whether a data file or a copy has folders (one from before OBS-283 has none), or doesn't read
@@ -1339,6 +1369,7 @@ export default class Settings {
         this.saved = true;
         this.calendarsSaved = true;
         this.foldersSaved = true;
+        this.marksSaved = true;
         this.unreadable = false;
     }
 
@@ -1464,14 +1495,20 @@ export default class Settings {
         if (keepRecurring) kept.calendars.recurring = this.data.calendars.recurring;
         // And the date format, from a device on a release before it (OBS-309), kept in memory until a save
         if (raw !== null && !this.hasDates(raw)) kept.dates = { ...this.data.dates };
+        // And the marks (OBS-412): this device's when it has them saved, and ⋯ when it doesn't, since such a
+        // file comes from a vault whose lines have it
+        const keepMarks = raw !== null && !this.hasMarks(raw);
+        if (keepMarks) kept.marks = this.marksSaved ? { ...this.data.marks } : { note: Settings.NOTE_MARK_BEFORE };
+        // Saved when they were, or the next start would read such a file as ⋯
+        const saveMarks = keepMarks && this.marksSaved;
         this.data = kept;
         if (dropped) new Notice(Settings.DROPPED_SYNC, 0);
         const clients = this.clientsDropped(given, kept);
         if (clients) new Notice(clients, 0);
         // save() sets both flags once the write lands; until then they stay as they were, so a write
         // that fails can't let the next reload take the defaults over this device's (OBS-283)
-        if (keep || keepFolders || dropped || keepRecurring) await this.save();
-        else { this.calendarsSaved = nowCalendars; this.foldersSaved = nowFolders; }
+        if (keep || keepFolders || dropped || keepRecurring || saveMarks) await this.save();
+        else { this.calendarsSaved = nowCalendars; this.foldersSaved = nowFolders; this.marksSaved = this.hasMarks(raw); }
         await plainday.ListCursor?.invoke();
         await plainday.TaskMarkers?.invoke();
     }

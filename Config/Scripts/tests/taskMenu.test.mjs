@@ -25,7 +25,7 @@ const D17 = [
     "\t- [ ] Pick a hero image for each category",
     "\t- [ ] Write the category blurbs",
     "\t\t- Imogen sent the tone guide",
-    "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]",
+    "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|📝]]",
     "\t- [ ] Find the insurance card",
     "",
 ].join("\n");
@@ -162,9 +162,9 @@ test("with no open or done line left, the sent line's forward date says where it
 });
 
 test("lines with no ID list their own links: a task with its note, its nested task, an event, and a line with nothing (test plan 7)", async () => {
-    const v = standIn({ notes: { ...NOTES, [day("2026-09-18")]: "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]\n" } });
-    const renew = ["⋯ Renew car registration (note)", "🗃️ Household (area)", "🚩 Wed 9/30 (due)"];
-    assert.deepEqual(await menu(v, day("2026-09-17"), 7), renew, "9/18's line shares the ⋯ but no ID, so it isn't listed");
+    const v = standIn({ notes: { ...NOTES, [day("2026-09-18")]: "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|📝]]\n" } });
+    const renew = ["📝 Renew car registration (note)", "🗃️ Household (area)", "🚩 Wed 9/30 (due)"];
+    assert.deepEqual(await menu(v, day("2026-09-17"), 7), renew, "9/18's line shares the 📝 but no ID, so it isn't listed");
     assert.deepEqual(await menu(v, day("2026-09-17"), 8), [], "the nested task has nothing of its own, and its task's are left out (OBS-376)");
     const pin = ["⭕ Pinecrest Library Brochure (project)", "🗃️ Freelance (area)"];
     assert.deepEqual(await menu(v, day("2026-09-17"), 0), pin, "an event: its own links, and its project's area");
@@ -183,17 +183,17 @@ test("the days it was worked on come last, after a nested line's own links too",
 });
 
 test("a bullet's own links come first, then those of the nested task it's under, and none of the task's above that (OBS-376)", async () => {
-    const v = standIn({ notes: { ...NOTES, [day("2026-09-17")]: D17.replace("\t\t- Imogen sent the tone guide", "\t\t- [[Rafe Oakes]] sent the tone guide [[2026-09-24|🚩 9/24]]").replace("\t- [ ] Write the category blurbs", "\t- [ ] Write the category blurbs [[Renew car registration|⋯]]") } });
+    const v = standIn({ notes: { ...NOTES, [day("2026-09-17")]: D17.replace("\t\t- Imogen sent the tone guide", "\t\t- [[Rafe Oakes]] sent the tone guide [[2026-09-24|🚩 9/24]]").replace("\t- [ ] Write the category blurbs", "\t- [ ] Write the category blurbs [[Renew car registration|📝]]") } });
     assert.deepEqual(await menu(v, day("2026-09-17"), 6), [
         "🚩 Thu 9/24 (due)",
         "🔗 Rafe Oakes (link)",
-        "⋯ Renew car registration (note)",
+        "📝 Renew car registration (note)",
     ]);
-    assert.deepEqual(await menu(v, day("2026-09-17"), 5), ["⋯ Renew car registration (note)"], "on the nested task itself, its own only");
+    assert.deepEqual(await menu(v, day("2026-09-17"), 5), ["📝 Renew car registration (note)"], "on the nested task itself, its own only");
     assert.deepEqual(await menu(v, day("2026-09-17"), 3), ["⭕ Kestrel Outfitters 2026 (project)", "🗃️ Freelance (area)"], "the task's own menu: as before, without what's under it");
 });
 
-test("a nested task sent on its own (OBS-254) keeps what its own lines link to, and leaves out its task's ⋯ and days (OBS-376, test plan 4)", async () => {
+test("a nested task sent on its own (OBS-254) keeps what its own lines link to, and leaves out its task's 📝 and days (OBS-376, test plan 4)", async () => {
     const v = standIn({ notes: NOTES, open: day("2026-09-17"), at: 4 });
     await v.schedule("2026-09-19");
     const d17 = lines(v, day("2026-09-17")), id = idOf(d17[4]);
@@ -253,7 +253,7 @@ test("the menu names the task it acts on: its own line's, a nested task's, an ev
     assert.equal(await at("2026-09-17", 2), "Confirm the print run with Rafe", "under an event: its own");
     assert.equal(await at("2026-09-17", 0), "Call with Rafe Oakes", "an event, without its time, ⭕ or ID");
     assert.equal(await at("2026-09-17", 1), "Call with Rafe Oakes", "a time entry under the event");
-    assert.equal(await at("2026-09-17", 7), "Renew car registration", "no 🗃️, 🚩 or ⋯");
+    assert.equal(await at("2026-09-17", 7), "Renew car registration", "no 🗃️, 🚩 or 📝");
     assert.equal(await at("2026-09-18", 0), "Proof Rafe's cover for Household", "links in the text as their words, and none of the links that end it");
     assert.equal(await at("2026-09-18", 1), "Press check", "an event the calendar moved");
     assert.equal(await at("2026-09-18", 2), "Library closed");
@@ -339,7 +339,7 @@ test("the command: a notice on a line with nothing to open or run, else the list
     await m.invoke();
     assert.equal(shown.placeholder, "Open a link or edit task...");
     assert.equal(shown.name, "Renew car registration");
-    assert.deepEqual(opened, { label: "⋯ Renew car registration", split: true, from: day("2026-09-17") });
+    assert.deepEqual(opened, { label: "📝 Renew car registration", split: true, from: day("2026-09-17") });
     assert.equal(ran, null);
 
     // A task with no links: only its actions, and the first one runs (before OBS-356, the notice)

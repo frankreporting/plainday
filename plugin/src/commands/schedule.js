@@ -56,10 +56,10 @@ import { app, plainday } from "../host.js";
  */
 
 export default class Schedule {
-    // A task's link to its own note: ⋯ (OBS-208). Schedule reads a line's note link through AddTaskNote
-    // (trailingNote), whose NOTE_LINK reads its ⋯, else its ↗.
-    static NOTE_MARK = "⋯";
-    // The link to the note a line was sent from (rule 13, OBS-208), after the line's own ⋯
+    // A task's link to its own note: 📝 (OBS-208). Schedule reads a line's note link through AddTaskNote
+    // (trailingNote), whose NOTE_LINK reads its 📝, else its ↗.
+    static get NOTE_MARK() { return plainday?.Settings?.get?.()?.marks?.note ?? "📝"; }
+    // The link to the note a line was sent from (rule 13, OBS-208), after the line's own 📝
     static FROM_MARK = "↗";
     // The tag on every write the system makes through an editor (CodeMirror's userEvent), so CheckOff tells it
     // from your own edits and leaves it alone (OBS-232). A write through the vault reaches an editor as "set".
@@ -92,7 +92,7 @@ export default class Schedule {
             return;
         }
         const lineNum = top.at;
-        // The line as it was read; Add note's ⋯ changes it when its notes need a note made (OBS-211)
+        // The line as it was read; Add note's 📝 changes it when its notes need a note made (OBS-211)
         let lineText = top.line;
         const box = lineText.match(/^(\s*)([-*+]\s+)\[(.)\]\s*(.*)$/);
         if (!box) { new Notice("Not on a checklist item"); return; }
@@ -208,7 +208,7 @@ export default class Schedule {
                 modal.close();
                 const note = await plainday.AddTaskNote.noteFor(editor, srcFile, lineNum);
                 if (!note) return;
-                // Its line has the note's ⋯ now
+                // Its line has the note's 📝 now
                 lineText = editor.getLine(lineNum);
                 now = Schedule.editorLines(editor);
                 // The note Add note linked may be one Schedule doesn't write in: its notes stay then
@@ -373,9 +373,9 @@ export default class Schedule {
     }
 
     // A task that has moved shows its deadline (OBS-66): when `lineText`, one of its lines, read from `from`, links a
-    // task note with its ⋯ and that note has a `due`, every line of the task without a 🚩 gets one (DueDate.fill),
+    // task note with its 📝 and that note has a `due`, every line of the task without a 🚩 gets one (DueDate.fill),
     // the line on its new day and the days before it. A line with a 🚩 keeps it; a subtask sent from its task's
-    // note (↗, no ⋯ of its own) gets none, since that `due` is the task's. No notice.
+    // note (↗, no 📝 of its own) gets none, since that `due` is the task's. No notice.
     /**
      * @param {string | null | undefined} lineText
      * @param {TFile} from
@@ -402,7 +402,7 @@ export default class Schedule {
     //     under its parent, as [>] with the forward date and its ID, and the new day gets it as any line sent from
     //     that note: the note's ⭕ (or 🗃️) and a ↗ to its line there, or for a project or area note a ⭕ (or 🗃️)
     //     that links its line. No note is made (Brian, 11/28).
-    //   - In a periodic note, it goes by way of its parent's note (a nested task's own note, OBS-194, with the ⋯ on
+    //   - In a periodic note, it goes by way of its parent's note (a nested task's own note, OBS-194, with the 📝 on
     //     that line only), found, or made the way Add note makes one (asking what it asks, and stopping where it
     //     stops), after the date is asked: the note gets it at the left edge,
     //     already sent ([>], the forward date, its ID), and the new day gets it as a line sent from that note. From
@@ -489,7 +489,7 @@ export default class Schedule {
             const staying = under.filter((k) => !go.has(k) || split.has(k));
             const outgoing = [this.sentLine(`- [${status === "/" ? "/" : " "}] ${body} ^${taskId}`, note ?? srcFile), ...under.filter((k) => go.has(k)).map((k) => out(now[k]))];
             const stays = daily || !periodic;
-            // From a day, the notes under it leave the day (OBS-211): into its own note when it has one (its ⋯),
+            // From a day, the notes under it leave the day (OBS-211): into its own note when it has one (its 📝),
             // else under its [>] line in its parent's note. Its time, and its finished nested tasks, stay.
             const mine = daily && note ? Schedule.notesOf(now, line, end) : null;
             const own = mine?.text.length && helper.constructor.OWN_NOTE_LINK.test(lineText) ? this.notesPlace(lineText, srcFile, []) : null;
@@ -572,7 +572,7 @@ export default class Schedule {
     }
 
     // Where the notes under a task go when its line, `lineText` in `from`, stays on its day as [>] (OBS-211):
-    //   - its own note, when the line has a ⋯: at the end of that note's `## Notes`. A note Schedule doesn't write in
+    //   - its own note, when the line has a 📝: at the end of that note's `## Notes`. A note Schedule doesn't write in
     //     (whyNot), or one that isn't there yet, takes none: they stay on the day (`stays`, why);
     //   - else, for a task sent from a note, or a nested task sent through its parent's note (`sources`, its sent
     //     lines outside the periodic notes, from whereIs): under its line there;
@@ -917,7 +917,7 @@ export default class Schedule {
 
     // An older sent line (its date in front): its open line on that day is the one checklist line there,
     // with no ID, with the same title, that names this note (a ⭕ or 🗃️ for a project or area note,
-    // else a ⋯). With exactly one, both get the task's ID (`own`, the line's own block ID, else a fresh
+    // else a 📝). With exactly one, both get the task's ID (`own`, the line's own block ID, else a fresh
     // one) and this line its forward date at the end, and the ID comes back. With none open there, the one [>] line
     // there of that title naming this note, when it ends in an ID already (it was worked on and forwarded
     // since), gives this line its ID instead, unless this line has another of its own, and the forward date points
@@ -1151,7 +1151,7 @@ export default class Schedule {
                 if (place.make) {
                     const note = await plainday.AddTaskNote.noteForLine(current.file, plan.at);
                     if (!note) return { ...refuse(""), said: true };
-                    // Its line has the note's ⋯ now; the note Add note linked may be one Schedule doesn't write in
+                    // Its line has the note's 📝 now; the note Add note linked may be one Schedule doesn't write in
                     const again = taken(await tasks.readNow(current.file));
                     place = again ? this.notesPlace(again.before[again.at].replace(/\r$/, ""), current.file, []) : null;
                     if (!place || place.make || (place.note && place.note.path !== note.path)) return refuse("The task's line changed before it could be moved, so it wasn't");
@@ -1501,8 +1501,8 @@ export default class Schedule {
     /** @param {string} line @param {string} old @returns {string} */
     static keepLinks(line, old) {
         const T = plainday.TaskIds.constructor;
-        // Its own note (its ⋯) stays when the moving line has none; the ↗ is the moving line's (OBS-208)
-        const note = (/** @type {string} */ i) => /\|\s*⋯\s*\]\]$/u.test(i);
+        // Its own note (its 📝) stays when the moving line has none; the ↗ is the moving line's (OBS-208)
+        const note = (/** @type {string} */ i) => T.OWN_NOTE.test(i);
         const from = (/** @type {string} */ i) => /\|\s*↗\uFE0F?\s*\]\]$/u.test(i);
         const { text, items } = T.splitRun(line);
         const oldNote = T.splitRun(old).items.find(note);
@@ -1668,12 +1668,12 @@ export default class Schedule {
     }
 
     // A line sent here from `src`, a note that isn't a daily, weekly, monthly or yearly note (rule 13,
-    // OBS-208): its ⭕ (or 🗃️) is its own note's project when it has a ⋯ filed in one, else the project
+    // OBS-208): its ⭕ (or 🗃️) is its own note's project when it has a 📝 filed in one, else the project
     // of the note it came from, finished or not; a project or area note names itself, its ⭕ (or 🗃️) linking the
     // task's line there by its ID, `[[Project#^id|⭕]]` (Brian, 11/28). A ⭕ it had in that
     // note gives way, since a line outside a periodic note has no project of its own (rule 4), and from a
     // note in no project (the Inbox) nothing takes its place. Then a ↗ to the note it came
-    // from, after its own ⋯, unless that note is a project or area note, which its ⭕ already names. The
+    // from, after its own 📝, unless that note is a project or area note, which its ⭕ already names. The
     // ↗ links the task's own line there by its ID, `Source#^id`, the line that keeps the same ID (Brian,
     // 2026-10-28).
     /** @param {string} line @param {TFile} src @returns {string} */
@@ -1967,7 +1967,7 @@ export default class Schedule {
     }
 
     // `line`, a subtask's line at a day's left edge, as it sits under its task there (OBS-373): with `indent`, and
-    // without its ⭕, 🗃️ and ↗, which count for nothing on a nested line; its 🚩, ⋯, 🆓 and ID stay
+    // without its ⭕, 🗃️ and ↗, which count for nothing on a nested line; its 🚩, 📝, 🆓 and ID stay
     /** @param {string} line @param {string} indent @returns {string} */
     static asNested(line, indent) {
         const T = plainday.TaskIds.constructor;
@@ -1985,7 +1985,7 @@ export default class Schedule {
     /** @param {{ lines: string[], at: number, kind: string | null, path: string }[]} nests @returns {Promise<Map<string, TaskLine[]>>} */
     async subtasksOf(nests) {
         const tasks = plainday.TaskIds, T = tasks.constructor, tr = plainday.TimeReport, helper = plainday.AddTaskNote;
-        // Each ID, with the notes the lines it's nested under link with their ⋯
+        // Each ID, with the notes the lines it's nested under link with their 📝
         /** @type {Map<string, Set<string>>} */
         const ids = new Map();
         for (const { lines, at, kind, path } of nests) {
@@ -2009,7 +2009,7 @@ export default class Schedule {
 
     // Whether a task's lines (from gather) are a subtask's, one Schedule sent on its own as a nested task (OBS-373): one
     // of them is a nested line it sent, with its forward date (TaskIds.isNestedSent, in a note or on a day), or its line
-    // at the left edge of the note its task's ⋯ links (`notes`, their paths), where it goes from a day (OBS-254). A
+    // at the left edge of the note its task's 📝 links (`notes`, their paths), where it goes from a day (OBS-254). A
     // task's line nested under another by hand isn't one: its ID counts for nothing there (rule 5).
     /** @param {TaskLine[]} lines @param {Set<string>} [notes] @returns {boolean} */
     static isSubtask(lines, notes = new Set()) {

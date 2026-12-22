@@ -33,7 +33,7 @@ Before, 9/17:
 Schedule on "Pick a hero image for each category", to 9/19.
 
 After, 9/17:
-- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|⋯]]
+- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|📝]]
 	- [>] Pick a hero image for each category [[2026-09-19#^h3r0im|9/19]] ^h3r0im
 	- [ ] Write the category blurbs
 
@@ -44,7 +44,7 @@ The new task note "Homepage build - category pages", in Kestrel Outfitters 2026:
 - [ ] Pick a hero image for each category [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^h3r0im|↗]] ^h3r0im
 ```
 
-- **The task's note** is the one its ⋯ links, or one *Add note* makes for it, asking what *Add note* asks. If that stops, or you cancel, nothing moves. Under an event it's the event's log. A note *Schedule* can't add to (outside `Projects` and the `Inbox`, in `Archive`, a project's own note, an invoice or a timesheet) stops it, named in the notice.
+- **The task's note** is the one its 📝 links, or one *Add note* makes for it, asking what *Add note* asks. If that stops, or you cancel, nothing moves. Under an event it's the event's log. A note *Schedule* can't add to (outside `Projects` and the `Inbox`, in `Archive`, a project's own note, an invoice or a timesheet) stops it, named in the notice.
 - **In the note,** the line goes at the end of its first checklist, or in a log at the end of its `## Follow-ups` (made when it has none). From then on it's a subtask sent from a task note, like any other.
 - **On the day, its line stays under its task** as a `[>]` line, with its time and finished nested tasks. Its notes go under its `[>]` line in its task's note, or into its own note when it has one. It gets no ⭕: its project is its task's. When the subtask is ticked where it's open, it stays `[>]`; *Mark done* or *Cancel it* on this line finishes it here instead (see *Checking off a task*).
 - **That line is the subtask's line on that day, whatever its box.** It ends in the subtask's ID, and never leaves its task:
@@ -59,7 +59,7 @@ The new task note "Homepage build - category pages", in Kestrel Outfitters 2026:
 
 - **Its open nested tasks go along**, as with any task.
 - **Scheduling the task afterwards** from a day forwards it, rather than moving it: its day `[>]` lines keep it on its day, as time does, and its open nested tasks go on.
-- **Nested two deep or more,** it goes the same way, by way of the note of the task it's nested under. That's the nested task's own note, made if it has none, with the ⋯ on that nested task only. In a note that isn't a periodic note it stays where it is, as one deep. On 9/17 in the demo:
+- **Nested two deep or more,** it goes the same way, by way of the note of the task it's nested under. That's the nested task's own note, made if it has none, with the 📝 on that nested task only. In a note that isn't a periodic note it stays where it is, as one deep. On 9/17 in the demo:
 
 ```
 Before, 9/17:
@@ -74,7 +74,7 @@ Schedule on "Draft the outerwear blurb", to 9/19.
 After, 9/17:
 - [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]]
 	- [ ] Pick a hero image for each category
-	- [ ] Write the category blurbs [[Write the category blurbs|⋯]]
+	- [ ] Write the category blurbs [[Write the category blurbs|📝]]
 		- Imogen sent the tone guide
 		- [>] Draft the outerwear blurb [[2026-09-19#^d7ob1b|9/19]] ^d7ob1b
 
@@ -85,7 +85,7 @@ The new task note "Write the category blurbs", in Kestrel Outfitters 2026:
 - [ ] Draft the outerwear blurb [[Kestrel Outfitters 2026|⭕]] [[Write the category blurbs#^d7ob1b|↗]] ^d7ob1b
 ```
 
-- **Scheduling a task above it afterwards** forwards the nested task in between, like its task. *Schedule* on *Homepage build: category pages* then leaves *Write the category blurbs* on 9/17 as `[>]`, with its bullet and the `[>]` line still under it, and an open copy of it, with its ⋯, goes on under the task. In a note, a nested task with a sent line under it is forwarded the same way when its task is sent.
+- **Scheduling a task above it afterwards** forwards the nested task in between, like its task. *Schedule* on *Homepage build: category pages* then leaves *Write the category blurbs* on 9/17 as `[>]`, with its bullet and the `[>]` line still under it, and an open copy of it, with its 📝, goes on under the task. In a note, a nested task with a sent line under it is forwarded the same way when its task is sent.
 - **Under an event nested under a task** (which the rules don't allow), Schedule still moves the whole task.
 
 **A task and its subtask on the same day** are one task there, whichever went first: the subtask's line goes under its task, after what's under it. In *Kestrel Fall Catalog*'s `## To Do`, *Schedule* on *Book two store staff to model the jackets* to 9/18, then on *Shoot day on the 24th* to 9/18:
@@ -100,7 +100,7 @@ Kestrel Fall Catalog:
 	- [>] Book two store staff to model the jackets [[2026-09-18#^b2s7ff|9/18]] ^b2s7ff
 ```
 
-- **Its line loses its ⭕ and ↗,** which its task's line has, and keeps its ID, 🚩 and ⋯: it's the subtask's line on that day (above).
+- **Its line loses its ⭕ and ↗,** which its task's line has, and keeps its ID, 🚩 and 📝: it's the subtask's line on that day (above).
 - **The other way round,** a subtask sent to a day its task is open on goes under it there.
 - **A `[>]`, done or canceled line of the subtask already on that day,** under its task or at the left edge, opens again where it is, whichever arrives, rather than a second line beside it.
 - **From a day** it's the same: the subtask sent by way of its task's note, then the task to the same day.

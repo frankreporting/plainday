@@ -8,7 +8,7 @@ import { app, plainday } from "../host.js";
  * A link on a line (linksOf): what kind it is, the link as written (with any heading or block after its
  * name), its name alone, and its mark (⭕ or 🗃️ for a project or area).
  *   ahead: its forward date, where it's scheduled
- *   note:  its own note (⋯), or for an event its log (⋯, or the link an older event's title is wrapped in)
+ *   note:  its own note (📝), or for an event its log (📝, or the link an older event's title is wrapped in)
  *   from:  the note it was sent from, its parent (↗)
  *   home:  its project or area (⭕ or 🗃️); a project's area follows it
  *   due:   its due date's day (🚩)
@@ -37,7 +37,7 @@ export default class TaskMenu {
     // connects to, in this order (Brian, 11/28):
     //   1. where it's scheduled: the day, week, month or year holding its open line, else the one it was done
     //      or canceled on, else where its sent line's forward date points;
-    //   2. upward from the task: its own note (⋯), its parent (the note it was sent from, and any ↗), its
+    //   2. upward from the task: its own note (📝), its parent (the note it was sent from, and any ↗), its
     //      project or area (⭕ or 🗃️) and a project's area, then its due date's day (🚩), read from every line
     //      of the task;
     //   3. the links in its text;
@@ -59,7 +59,7 @@ export default class TaskMenu {
     // Its actions (OBS-356, Brian, 12/2) come between the links and the days worked: the commands that work on
     // the line, as their hotkeys would (Schedule, Due date, Add note, Add to project, the timer, Toggle
     // non-billable), then Complete and Cancel, which set the task line's box as a click on it does. Each entry
-    // starts with a mark: the line's own (⋯ ↗ ⭕ 🗃 🚩), else 🗓️ for a day, week, month or year, 🔗 for another
+    // starts with a mark: the line's own (📝 ↗ ⭕ 🗃 🚩), else 🗓️ for a day, week, month or year, 🔗 for another
     // note, and ⚡ for an action. While nothing is typed, a heading names each group (Links, Actions, Days
     // worked), and ⌘↓ and ⌘↑ jump between them.
     static PLACEHOLDER = "Open a link or edit task...";
@@ -380,7 +380,7 @@ export default class TaskMenu {
             if (!file && !(l.type === "due" && period?.unit === "day")) continue;
             const name = file ? this.nameOf(file) : this.dayName(/** @type {string} */ (period?.date));
             const stop = (/** @type {string} */ label, /** @type {string} */ kind) => ({ label, kind, file, line: null, link: file ? l.link : null, day: file ? null : period?.date ?? null });
-            if (l.type === "note") out.push(stop(`⋯ ${name}`, l.mark === "log" ? "log" : "note"));
+            if (l.type === "note") out.push(stop(`${plainday.AddTaskNote.constructor.NOTE_MARK} ${name}`, l.mark === "log" ? "log" : "note"));
             else if (l.type === "home" && l.mark === "🗃") out.push(stop(`🗃️ ${name}`, "area"));
             else if (l.type === "home") {
                 out.push(stop(`⭕ ${name}`, "project"));

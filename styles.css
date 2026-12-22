@@ -88,7 +88,7 @@
     user-select: text;
 }
 
-/* Trailing links (TrailingLinks): in Live Preview, a task line's ⭕, 🚩 date, forward date, ⋯ and ↗ drawn
+/* Trailing links (TrailingLinks): in Live Preview, a task line's ⭕, 🚩 date, forward date, 📝 and ↗ drawn
    small at the right edge of its last row, keyed to the classes the editor extension puts on a line:
    - .pm-trail-line: the line, with --pm-run-w, the links' measured width, set on each line by the extension;
      .pm-trail-folded while it's folded, and .pm-trail-open while a link in it shows its brackets
@@ -157,7 +157,7 @@
         display: block;
     }
 
-    /* On screen: the project, the due date, the forward date, then the notes at the edge, the ⋯ and then
+    /* On screen: the project, the due date, the forward date, then the notes at the edge, the 📝 and then
        the ↗ to the note it was sent from, as in the line's text: the last mark names where the task came
        from (Brian, 2026-10-28) */
     & .pm-trail-run > :is(.pm-trail-project, .pm-trail-area) { order: 1; }

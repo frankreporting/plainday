@@ -19,7 +19,7 @@ import { app, plainday } from "../host.js";
  * what's left open at the end.
  * @typedef {{ visible: string[], hidden: boolean[], frontmatterEnd: number, starts: number[], ends: number[], blocks: { start: number, end: number }[], unclosed: { line: number, what: string }[] }} Scan
  *
- * The links that end a line (lineLinks): ⭕ and 🗃️, ⋯, ↗ and 🚩, each { target, alias }, and the
+ * The links that end a line (lineLinks): ⭕ and 🗃️, 📝, ↗ and 🚩, each { target, alias }, and the
  * link an old event's title is wrapped in.
  * @typedef {{ target: string, alias: string }} LineLink
  * @typedef {{ marks: LineLink[], notes: LineLink[], from: LineLink[], due: LineLink[], title: LineLink | null }} LineLinks
@@ -241,7 +241,7 @@ export default class TimeReport {
     //
     // The project an entry belongs to is the ⭕ or 🗃️ on its top-level line, or Unassigned (rule 4,
     // resolve). Only the links that end a line count (OBS-90): a link in the text is part of the title,
-    // even a link to a project. Nothing else says where time goes: not a ⋯, a ↗ or a log, not `parent`,
+    // even a link to a project. Nothing else says where time goes: not a 📝, a ↗ or a log, not `parent`,
     // not another line. A line that disagrees with itself (two project links, or a ⭕ against the project
     // its own note is filed in) counts toward neither, and is listed on both. A project folder note inside
     // another project's folder is a sub-project: its hours also count toward the parent. An archived
@@ -344,20 +344,40 @@ export default class TimeReport {
     static LINK = /\[\[[^\]]*\]\]/g;
     // The free mark at the end of an event's title; a phone may leave out the U+FE0F
     static FREE_MARK = /(?:^|\s)ℹ️?$/u;
-    // ⋯, ↗, ⭕, 🗃️ and 🚩 links, which say nothing about what a line is; a sent line's forward date
+    // What reads the mark for a line's own note, made from the one in Plainday's settings (`marks.note`,
+    // OBS-412) and made again only when that changes; without Plainday's settings it's a new vault's, 📝. A
+    // phone may add or drop the U+FE0F. The classes that read it each have a copy (noteLink.test.mjs).
+    /** @type {{ mark: string, sign: string, SYMBOL_LINK: RegExp, TRAIL_LINK: RegExp, NOTE: RegExp, SHOWN: RegExp } | null} */
+    static made = null;
+    static marked() {
+        const mark = plainday?.Settings?.get?.()?.marks?.note ?? "📝";
+        if (TimeReport.made?.mark === mark) return TimeReport.made;
+        const note = [...mark.replace(/\uFE0F/g, "")].map((c) => `\\u{${c.codePointAt(0).toString(16)}}\\uFE0F?`).join("");
+        TimeReport.made = {
+            mark,
+            // Its first character: a line without it has no note link, so a check can leave it unread
+            sign: String.fromCodePoint(mark.codePointAt(0)),
+            SYMBOL_LINK: new RegExp(String.raw`\[\[[^\]|]*\|\s*(?:${note}|↗|⭕|🗃|🚩|➡)[^\]]*\]\]`, "gu"),
+            TRAIL_LINK: new RegExp(String.raw`\[\[([^\]|]+)\|\s*(🚩️?\s*\d{1,2}[./-]\d{1,2}\.?|➡️?[^\]]*|${note}|↗️?|⭕️?|🗃️?|(\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4}))\s*\]\]$`, "u"),
+            NOTE: new RegExp(String.raw`^${note}$`, "u"),
+            SHOWN: new RegExp(String.raw`^\s*(?:⭕|🗃|🚩|${note}|↗)`, "u"),
+        };
+        return TimeReport.made;
+    }
+    // 📝, ↗, ⭕, 🗃️ and 🚩 links, which say nothing about what a line is; a sent line's forward date
     // doesn't either, and comes off by its name (withoutForwardDates)
-    static SYMBOL_LINK = /\[\[[^\]|]*\|\s*(?:⋯|↗|⭕|🗃|🚩|➡)[^\]]*\]\]/gu;
+    static get SYMBOL_LINK() { return TimeReport.marked().SYMBOL_LINK; }
     // A sent line's forward date (OBS-181) by its shape: a link to a note's line with a date for its label,
     // `[[2026-10-08#^k3x9m2|10/8]]` (TaskIds.FORWARD), its name in group 1; or one written with a ➡️ before
     // its date. Whether the name is a periodic note's is the reader's to say (withoutForwardDates); the
     // Raycast timer's dropdown, which has no reader, drops it by its shape alone (itemLabel).
     static FORWARD_LINK = /\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]|\[\[[^\]|]*\|\s*➡[^\]]*\]\]/gu;
     // One of the links that end a line (OBS-90), as TrailingLinks draws them: a due date's 🚩 M/D, a
-    // note's ⋯ or ↗, a project's ⭕ or an area's 🗃️, alone in its alias; or a forward date (OBS-181),
+    // note's 📝 or ↗, a project's ⭕ or an area's 🗃️, alone in its alias; or a forward date (OBS-181),
     // a periodic note's line with a date for its label (TaskIds.FORWARD), or one with a ➡️ in front of
     // its date. A phone may add or drop the U+FE0F. A date label (group 3) counts only on a link to a
     // periodic note's line, which trailLink checks: read the links with it.
-    static TRAIL_LINK = /\[\[([^\]|]+)\|\s*(🚩️?\s*\d{1,2}[./-]\d{1,2}\.?|➡️?[^\]]*|⋯|↗️?|⭕️?|🗃️?|(\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4}))\s*\]\]$/u;
+    static get TRAIL_LINK() { return TimeReport.marked().TRAIL_LINK; }
     // A link's text when it's a periodic note's line: a name or path, then `#^` and an ID,
     // `2026-09-17#^p7d2qe`; periodicLine reads the name
     static PERIODIC_LINE = /^([^#]+)#\^[A-Za-z0-9-]+$/;
@@ -1026,7 +1046,7 @@ export default class TimeReport {
         return this.nearestProjectFolder(dir, path, index) ?? (this.isArchived(path) ? this.areaProject(path, index) : null);
     }
 
-    // The links that end a line (OBS-90): { marks: its ⭕ and 🗃️ links, notes: its ⋯ links, from: its ↗
+    // The links that end a line (OBS-90): { marks: its ⭕ and 🗃️ links, notes: its 📝 links, from: its ↗
     // links, due: its 🚩 links, title: the link an old event's title is wrapped in, or null }, each
     // { target, alias }. Only the run of links that ends the line counts, stepping over the free mark
     // and 🆓 among them, and a block ID after them; a link in the text is part of the title.
@@ -1044,7 +1064,7 @@ export default class TimeReport {
                 const target = link[1].split(/[#^]/)[0].trim();
                 const symbol = link[2].replace(/[️\s]/g, "");
                 if (/^(?:⭕|🗃)$/u.test(symbol)) marks.unshift({ target, alias: link[2] });
-                else if (symbol === "⋯") own.unshift({ target, alias: link[2] });
+                else if (TimeReport.marked().NOTE.test(symbol)) own.unshift({ target, alias: link[2] });
                 else if (symbol === "↗") from.unshift({ target, alias: link[2] });
                 else if (symbol.startsWith("🚩")) due.unshift({ target, alias: link[2] });
                 rest = rest.slice(0, link.index).trimEnd();
@@ -1150,8 +1170,8 @@ export default class TimeReport {
         return [...new Set(links.marks.map(dest))].filter((d) => d && this.counts(d, index));
     }
 
-    // A line's own notes, as `links` (lineLinks) gives them: what its ⋯ links, and the log an older
-    // event's title is wrapped in, when that note is in the system or in Archive. A ⋯ to any other note
+    // A line's own notes, as `links` (lineLinks) gives them: what its 📝 links, and the log an older
+    // event's title is wrapped in, when that note is in the system or in Archive. A 📝 to any other note
     // is a reference, which nothing compares, and a ↗ is read by nobody (rule 4, *Words*).
     /**
      * @param {LineLinks} links
@@ -1245,7 +1265,7 @@ export default class TimeReport {
     }
 
     // Every mark on a nested task that counts for nothing (rules 5 and 15): a ⭕, 🗃️, ↗ or task ID on a checklist
-    // line nested under a task or event at the left edge. Its 🚩 and ⋯ are its own (OBS-194). [{ path, line, text, message }], line counted from 0. A block
+    // line nested under a task or event at the left edge. Its 🚩 and 📝 are its own (OBS-194). [{ path, line, text, message }], line counted from 0. A block
     // ID counts only when it's a task's, which a sent line ([>], or one with a forward date) makes it.
     /**
      * @param {ReadNote[]} notes
@@ -1553,11 +1573,11 @@ export default class TimeReport {
         return top !== i && this.indentWidth(lines[top]) === 0;
     }
 
-    // Every nested task whose own note, the one its ⋯ links, is filed in another project than its task (OBS-194): a
+    // Every nested task whose own note, the one its 📝 links, is filed in another project than its task (OBS-194): a
     // nested task shares its task's project, and so does its note. Its task's project is what the line at the top of
     // its nest says (resolve), or outside the periodic notes, its note's. Listed when its note is filed in another
     // project, or waits in the Inbox, while its task has a project; with none, it's like a line at the left edge
-    // with a ⋯ and no project, which nothing lists (rule 4). A note is one a change could move, in the system or in
+    // with a 📝 and no project, which nothing lists (rule 4). A note is one a change could move, in the system or in
     // Archive. A nested line Schedule sent on its own (OBS-254) is its subtask's line, compared as one.
     // [{ path, line, text, note, taskProject, noteProject }], line counted from 0.
     /**
@@ -1567,14 +1587,14 @@ export default class TimeReport {
      * @returns {NestedNote[]}
      */
     nestedNoteProblems(notes, index, T) {
-        const read = this.reader();
+        const read = this.reader(), { sign } = TimeReport.marked();
         /** @type {NestedNote[]} */
         const out = [];
         for (const note of notes) {
-            if (!note.text.includes("⋯")) continue;
+            if (!note.text.includes(sign)) continue;
             const lines = this.shown(note), kind = index.kind(note.path);
             lines.forEach((text, i) => {
-                if (!text.includes("⋯") || !this.isNestedTask(lines, i)) return;
+                if (!text.includes(sign) || !this.isNestedTask(lines, i)) return;
                 if (kind === "other" ? T.isNestedSent(lines, i, read) : T.isDayLine(lines, i, read)) return;
                 const taskProject = this.lineProject(note, i, lines, index, false);
                 if (!taskProject) return;
@@ -1635,13 +1655,13 @@ export default class TimeReport {
 
     // Every task whose deadlines differ (OBS-233): the day each 🚩 at the end of its lines links (a link to a
     // day's note, as DueDate writes it, read by its name; its label isn't read), done, forwarded and canceled lines included, and
-    // the `due` of each task note its ⋯ links, in the system or Archive, when it reads as a date. A task's lines
+    // the `due` of each task note its 📝 links, in the system or Archive, when it reads as a date. A task's lines
     // are the ones DueDate writes (TaskChange.find with `family: false`): the top-level checklist lines joined
-    // by a task's ID (isTask) and by the note their ⋯ links, until nothing new turns up. A note joins its lines
+    // by a task's ID (isTask) and by the note their 📝 links, until nothing new turns up. A note joins its lines
     // when a change could move it (a task note, log or plain note in the system), or when it's a task note
     // anywhere else. A subtask keeps its own deadline, so its lines are a task of their own, and so is a line
-    // with neither an ID nor a ⋯, which can hold two 🚩. A nested task keeps its own too (OBS-194): its line is
-    // read when it has a 🚩 or a ⋯, and joins other lines by its ⋯ alone, or, for one Schedule sent on its own
+    // with neither an ID nor a 📝, which can hold two 🚩. A nested task keeps its own too (OBS-194): its line is
+    // read when it has a 🚩 or a 📝, and joins other lines by its 📝 alone, or, for one Schedule sent on its own
     // (OBS-254), by its subtask's ID as well.
     // [{ key, lines, at, dates: [{ date, where: [{ path, line } | { path, due: true }] }], projects }]: `lines` the
     // task's lines with a 🚩, `at` the first of them in each note, where the Problem goes.
@@ -1652,17 +1672,17 @@ export default class TimeReport {
      * @returns {Deadline[]}
      */
     deadlineProblems(notes, index, T) {
-        const read = this.reader();
-        // Only a line with a ⋯ or a 🚩 can date a task or join it to a note, or one whose title is wrapped in a link,
+        const read = this.reader(), { sign } = TimeReport.marked();
+        // Only a line with a 📝 or a 🚩 can date a task or join it to a note, or one whose title is wrapped in a link,
         // which follows a time. A line with only an ID joins nothing its ID doesn't, so it's only kept by its ID.
         // The rest are left before anything is read: a report reads every line of the vault.
-        const marked = (/** @type {string} */ text) => text.includes("🚩") || text.includes("⋯") || /all day|\d:\d\d\s?[ap]m/i.test(text);
+        const marked = (/** @type {string} */ text) => text.includes("🚩") || text.includes(sign) || /all day|\d:\d\d\s?[ap]m/i.test(text);
         const hits = /** @type {DeadlineHit[]} */ ([]), byId = /** @type {Map<string, DeadlineHit[]>} */ (new Map());
         for (const note of notes) {
             const lines = this.shown(note), kind = index.kind(note.path);
             lines.forEach((text, i) => {
                 const nested = !this.isTaskLine(text);
-                if (nested && !((text.includes("🚩") || text.includes("⋯")) && this.isNestedTask(lines, i))) return;
+                if (nested && !((text.includes("🚩") || text.includes(sign)) && this.isNestedTask(lines, i))) return;
                 const sent = nested && (kind === "other" ? T.isNestedSent(lines, i, read) : T.isDayLine(lines, i, read));
                 const flagged = marked(text), id = text.includes("^") && (!nested || sent) ? T.idOf(text)?.toLowerCase() ?? null : null;
                 if ((!flagged && !id) || this.eventKind(text) !== null) return;
@@ -1671,7 +1691,7 @@ export default class TimeReport {
                 if (flagged) hits.push(h);
             });
         }
-        // The task's lines, joined until nothing new turns up: a line with its task's ID, and with each note its ⋯
+        // The task's lines, joined until nothing new turns up: a line with its task's ID, and with each note its 📝
         // links (or its title's link) when a change could move that note, or it's a task note anywhere else
         const up = /** @type {Map<DeadlineHit | string, DeadlineHit | string>} */ (new Map());
         /** @param {DeadlineHit | string} k */
@@ -4793,7 +4813,7 @@ export default class TimeReport {
     // The notes the report's checks read (OBS-181, OBS-196): the daily notes the report already read
     // (`daily`, [{ date, path, text }]), every other note holding a task ID, the periodic notes a task
     // line's forward date points at, which the cache may not have read again since a command wrote them,
-    // every note whose links in the cache include a ⭕, 🗃️, 🚩, ⋯ or ↗, and every note just written or open in
+    // every note whose links in the cache include a ⭕, 🗃️, 🚩, 📝 or ↗, and every note just written or open in
     // an editor (TaskIds.nowFiles). Each is read once, as it is now
     // (textOf: from its editor when it's open in one), as the daily notes are.
     /**
@@ -4819,8 +4839,9 @@ export default class TimeReport {
                 if (to && tasks.kindOf(to) !== "other") await add(to);
             }
         }
+        const shown = TimeReport.marked().SHOWN;
         for (const file of tasks.ownNotes()) {
-            if (app.metadataCache.getFileCache(file)?.links?.some((l) => /^\s*(?:⭕|🗃|🚩|⋯|↗)/u.test(l.displayText ?? ""))) await add(file);
+            if (app.metadataCache.getFileCache(file)?.links?.some((l) => shown.test(l.displayText ?? ""))) await add(file);
         }
         // The notes the cache may be a moment behind on: one a command just wrote, or one open in an editor
         // (OBS-233: DueDate's `due` in an open task note reaches the cache when Obsidian saves it)
@@ -5022,7 +5043,7 @@ export default class TimeReport {
             }
             case "twice": return `has the ID ^${v.id}, which another line in this note has too (${others})`;
             case "notes": return `is also at ${others}, with the same ID (^${v.id}). A task lives in one note, apart from the periodic notes. Delete the line that's in the wrong place, or, if they're really two tasks, take the ID off one`;
-            case "ownNotes": return `is the same task as ${others}, and they link different notes with ⋯; take one ⋯ off`;
+            case "ownNotes": return `is the same task as ${others}, and they link different notes with ${TimeReport.marked().mark}; take one ${TimeReport.marked().mark} off`;
             default: return `has text after its ID ^${v.id}, so Obsidian no longer reads it; move the text before the ID`;
         }
     }

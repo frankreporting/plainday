@@ -1,4 +1,4 @@
-// Event logs made in code (EventLog, OBS-122): Add note on an event line, New event log, a ⋯ link clicked to a
+// Event logs made in code (EventLog, OBS-122): Add note on an event line, New event log, a 📝 link clicked to a
 // log not made yet (FinishLinkedLogs), and CalNav's Open Log Note (openLog), on a stand-in vault with the real
 // classes. Run from the vault root:
 //   node --test "Config/Scripts/tests/*.test.mjs"
@@ -37,7 +37,7 @@ test("Add note on an event line makes its log without Templater: in its project'
     const v = standIn({ notes: NOTES, open: day("2026-09-17"), at: 0 });
     await v.addTaskNote();
     const notes = v.notes();
-    assert.equal(notes[day("2026-09-17")].split("\n")[0], "- [<] 9:00am\tKestrel standup [[Kestrel|⭕]] [[2026-09-17 Kestrel standup|⋯]] ^e-q7m2xk");
+    assert.equal(notes[day("2026-09-17")].split("\n")[0], "- [<] 9:00am\tKestrel standup [[Kestrel|⭕]] [[2026-09-17 Kestrel standup|📝]] ^e-q7m2xk");
     assert.equal(notes[`${LOGS}/2026-09-17 Kestrel standup.md`],
         logText({ alias: "9/17/26 Kestrel standup", parent: "[[Kestrel|Kestrel Outfitters]]", date: "2026-09-17", time: "9:00am", endTime: "9:20am" }));
     assert.equal(v.app.workspace.getActiveFile().path, day("2026-09-17"), "you stay in the daily note");
@@ -54,11 +54,11 @@ test("make: an event line of that title gets the log's link; with none, a line i
     const linked = await log.make({ date: "2026-09-17", title: "Call with Rafe" });
     assert.equal(linked.made, true);
     assert.equal(linked.file.path, `${LOGS}/2026-09-17 Call with Rafe.md`);
-    assert.equal(v.notes()[day("2026-09-17")].split("\n")[2], "- [<] 1:00pm\tCall with Rafe [[Kestrel|⭕]] [[2026-09-17 Call with Rafe|⋯]]");
+    assert.equal(v.notes()[day("2026-09-17")].split("\n")[2], "- [<] 1:00pm\tCall with Rafe [[Kestrel|⭕]] [[2026-09-17 Call with Rafe|📝]]");
     assert.match(v.notes()[linked.file.path], /\ntime: 1:00pm\nendTime: 1:30pm\n/);
     const added = await log.make({ date: "2026-09-17", title: "Coffee with Odile" });
     const lines = v.notes()[day("2026-09-17")].split("\n");
-    assert.equal(lines[6], "- [<] Coffee with Odile [[2026-09-17 Coffee with Odile|⋯]]", "after the events, above the tasks");
+    assert.equal(lines[6], "- [<] Coffee with Odile [[2026-09-17 Coffee with Odile|📝]]", "after the events, above the tasks");
     assert.equal(lines[7], "- [ ] Send the invoice");
     assert.equal(v.notes()[added.file.path], logText({ alias: "9/17/26 Coffee with Odile", date: "2026-09-17" }));
     assert.equal(added.file.path, "Inbox/2026-09-17 Coffee with Odile.md");
@@ -71,7 +71,7 @@ test("make: an event line of that title gets the log's link; with none, a line i
     // A day with no note yet: the note is made, then the line goes in it
     const fresh = await log.make({ date: "2026-09-19", title: "Kickoff" });
     assert.equal(fresh.file.path, "Inbox/2026-09-19 Kickoff.md");
-    assert.match(v.notes()[day("2026-09-19")], /- \[<\] Kickoff \[\[2026-09-19 Kickoff\|⋯\]\]\n$/);
+    assert.match(v.notes()[day("2026-09-19")], /- \[<\] Kickoff \[\[2026-09-19 Kickoff\|📝\]\]\n$/);
 });
 
 test("the Log template, when there is one: without Templater a plain one is filled in, its properties combined and Plainday's kept; one with Templater code is skipped (OBS-122)", async () => {
@@ -130,8 +130,8 @@ test("a Log template's id goes first, before the log's alias: through Templater,
     assert.match(w.notes()[path], /\nwho:\ntopic: Planning\n---\n$/);
 });
 
-test("finish: a blank note an event line's ⋯ links becomes its log, filed where the line says; any other blank dated note is left alone (OBS-122)", async () => {
-    const notes = { ...NOTES, [day("2026-09-18")]: "- [<] 10:30am\tWireframe sign-off [[Kestrel|⭕]] [[2026-09-18 Wireframe sign-off|⋯]]\n\t- 11:00am\n" };
+test("finish: a blank note an event line's 📝 links becomes its log, filed where the line says; any other blank dated note is left alone (OBS-122)", async () => {
+    const notes = { ...NOTES, [day("2026-09-18")]: "- [<] 10:30am\tWireframe sign-off [[Kestrel|⭕]] [[2026-09-18 Wireframe sign-off|📝]]\n\t- 11:00am\n" };
     const v = standIn({ notes: { ...notes, "2026-09-18 Wireframe sign-off.md": "", "2026-09-19 Kickoff.md": "" } });
     const log = v.plainday.EventLog;
     assert.equal(await log.finish(v.app.vault.getFileByPath("2026-09-18 Wireframe sign-off.md")), "finished");
@@ -191,7 +191,7 @@ test("openLog, for CalNav: finds the event's line as CalNav did, links it before
     const r = plain(await v.plainday.EventLog.openLog({ date: "2026-09-17", title: "Kestrel standup", start: "2026-09-17T09:00:00", allDay: false }));
     const path = `${LOGS}/2026-09-17 Kestrel standup.md`;
     assert.deepEqual(r, { status: "created", name: "2026-09-17 Kestrel standup", path, linked: true, dailyNote: true });
-    assert.equal(v.notes()[day("2026-09-17")].split("\n")[0], "- [<] 9:00am\tKestrel standup [[Kestrel|⭕]] [[2026-09-17 Kestrel standup|⋯]] ^e-q7m2xk");
+    assert.equal(v.notes()[day("2026-09-17")].split("\n")[0], "- [<] 9:00am\tKestrel standup [[Kestrel|⭕]] [[2026-09-17 Kestrel standup|📝]] ^e-q7m2xk");
     assert.match(v.notes()[path], /\ntime: 9:00am\nendTime: 9:20am\n/);
     const again = plain(await v.plainday.EventLog.openLog({ date: "2026-09-17", title: "Kestrel standup", start: "2026-09-17T09:00:00" }));
     assert.equal(again.status, "opened");
@@ -229,12 +229,12 @@ test("in a vault whose daily notes are named DD-MM-YYYY, a log is named with the
     const dd = (d) => `${PLANNER}/days/${d}.md`;
     const notes = {
         [KES]: NOTES[KES], [dd("17-09-2026")]: NOTES[day("2026-09-17")],
-        [dd("18-09-2026")]: "- [<] 10:30am\tWireframe sign-off [[Kestrel|⭕]] [[18-09-2026 Wireframe sign-off|⋯]]\n\t- 11:00am\n",
+        [dd("18-09-2026")]: "- [<] 10:30am\tWireframe sign-off [[Kestrel|⭕]] [[18-09-2026 Wireframe sign-off|📝]]\n\t- 11:00am\n",
         "18-09-2026 Wireframe sign-off.md": "",
     };
     const v = standIn({ nn: DD, notes, open: dd("17-09-2026"), at: 0 });
     await v.addTaskNote();
-    assert.equal(v.notes()[dd("17-09-2026")].split("\n")[0], "- [<] 9:00am\tKestrel standup [[Kestrel|⭕]] [[17-09-2026 Kestrel standup|⋯]] ^e-q7m2xk");
+    assert.equal(v.notes()[dd("17-09-2026")].split("\n")[0], "- [<] 9:00am\tKestrel standup [[Kestrel|⭕]] [[17-09-2026 Kestrel standup|📝]] ^e-q7m2xk");
     assert.equal(v.notes()[`${LOGS}/17-09-2026 Kestrel standup.md`],
         logText({ alias: "9/17/26 Kestrel standup", parent: "[[Kestrel|Kestrel Outfitters]]", date: "2026-09-17", time: "9:00am", endTime: "9:20am" }));
     // New event log takes the day from the daily note's name, read the same way
@@ -243,9 +243,9 @@ test("in a vault whose daily notes are named DD-MM-YYYY, a log is named with the
     v.plainday.EventLog.open = async () => {};
     cmd.ask = async () => "Coffee with Odile";
     await cmd.invoke();
-    assert.equal(v.notes()[dd("17-09-2026")].split("\n")[6], "- [<] Coffee with Odile [[17-09-2026 Coffee with Odile|⋯]]");
+    assert.equal(v.notes()[dd("17-09-2026")].split("\n")[6], "- [<] Coffee with Odile [[17-09-2026 Coffee with Odile|📝]]");
     assert.equal(v.notes()["Inbox/17-09-2026 Coffee with Odile.md"], logText({ alias: "9/17/26 Coffee with Odile", date: "2026-09-17" }));
-    // A clicked ⋯ to a log named the day's way becomes that log
+    // A clicked 📝 to a log named the day's way becomes that log
     const log = v.plainday.EventLog;
     assert.equal(await log.finish(v.app.vault.getFileByPath("18-09-2026 Wireframe sign-off.md")), "finished");
     assert.equal(v.notes()[`${LOGS}/18-09-2026 Wireframe sign-off.md`],

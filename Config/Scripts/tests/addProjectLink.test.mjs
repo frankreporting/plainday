@@ -21,7 +21,7 @@ const AddProjectLink = load("addProjectLink.js", "AddProjectLink");
 const cmd = new AddProjectLink();
 const P = "[[Hawk Ledger|⭕]]";
 
-test("placed: the ⭕ ends a line that has no ⋯, with no trailing space", () => {
+test("placed: the ⭕ ends a line that has no 📝, with no trailing space", () => {
     assert.equal(cmd.placed("- [ ] Order toner", P), "- [ ] Order toner [[Hawk Ledger|⭕]]");
     assert.equal(cmd.placed("- [ ] Order toner   ", P), "- [ ] Order toner [[Hawk Ledger|⭕]]", "trailing spaces closed up");
     assert.equal(cmd.placed("\t- [/] Order toner [[2026-09-30|🚩 9/30]]", P), "\t- [/] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]]", "ahead of a due date, indent kept (OBS-382)");
@@ -38,22 +38,22 @@ test("placed: on an event line the ⭕ ends the line, after the title, a log lin
 });
 
 test("placed: with a note link at the end the ⭕ goes before it, so the note link stays last (OBS-90)", () => {
-    assert.equal(cmd.placed("- [ ] Order toner [[Order toner|⋯]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]");
-    assert.equal(cmd.placed("- [ ] Order toner [[Tin Works|⭕]] [[Order toner|⋯]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]");
-    assert.equal(cmd.placed("- [ ] Order toner [[Order toner|⋯]] [[Tin Works|⭕]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]", "the older order comes out in the new one");
-    assert.equal(cmd.placed("- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Order toner|⋯]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]] [[Order toner|⋯]]", "ahead of a due date (OBS-382)");
-    assert.equal(cmd.placed("- [<] 1:30pm\tKickoff call ℹ️ [[2026-09-15 Kickoff call|⋯]]", P), "- [<] 1:30pm\tKickoff call ℹ️ [[Hawk Ledger|⭕]] [[2026-09-15 Kickoff call|⋯]]", "an event's log");
-    const same = "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]";
+    assert.equal(cmd.placed("- [ ] Order toner [[Order toner|📝]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|📝]]");
+    assert.equal(cmd.placed("- [ ] Order toner [[Tin Works|⭕]] [[Order toner|📝]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|📝]]");
+    assert.equal(cmd.placed("- [ ] Order toner [[Order toner|📝]] [[Tin Works|⭕]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|📝]]", "the older order comes out in the new one");
+    assert.equal(cmd.placed("- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Order toner|📝]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]] [[Order toner|📝]]", "ahead of a due date (OBS-382)");
+    assert.equal(cmd.placed("- [<] 1:30pm\tKickoff call ℹ️ [[2026-09-15 Kickoff call|📝]]", P), "- [<] 1:30pm\tKickoff call ℹ️ [[Hawk Ledger|⭕]] [[2026-09-15 Kickoff call|📝]]", "an event's log");
+    const same = "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|📝]]";
     assert.equal(cmd.placed(same, P), same, "already so: unchanged");
 });
 
-test("placed: the ⭕ or 🗃️ goes first among the links that end the line, ahead of the 🚩, the forward date, the ⋯ and the ↗: the order Plainday shows them in (OBS-382)", () => {
-    const F = "[[2026-10-08#^k3x9m2|10/8]]", rest = `[[2026-09-30|🚩 9/30]] ${F} [[Order toner|⋯]] [[Plan#^k3x9m2|↗]] ^k3x9m2`;
+test("placed: the ⭕ or 🗃️ goes first among the links that end the line, ahead of the 🚩, the forward date, the 📝 and the ↗: the order Plainday shows them in (OBS-382)", () => {
+    const F = "[[2026-10-08#^k3x9m2|10/8]]", rest = `[[2026-09-30|🚩 9/30]] ${F} [[Order toner|📝]] [[Plan#^k3x9m2|↗]] ^k3x9m2`;
     assert.equal(cmd.placed(`- [>] Order toner ${rest}`, P), `- [>] Order toner [[Hawk Ledger|⭕]] ${rest}`);
-    assert.equal(cmd.placed(`- [>] Order toner ${F} [[Tin Works|⭕]] [[Order toner|⋯]] ^k3x9m2`, P), `- [>] Order toner [[Hawk Ledger|⭕]] ${F} [[Order toner|⋯]] ^k3x9m2`, "one after the dates is replaced at the front");
+    assert.equal(cmd.placed(`- [>] Order toner ${F} [[Tin Works|⭕]] [[Order toner|📝]] ^k3x9m2`, P), `- [>] Order toner [[Hawk Ledger|⭕]] ${F} [[Order toner|📝]] ^k3x9m2`, "one after the dates is replaced at the front");
     assert.equal(cmd.placed(`- [>] Order toner ${F} ^k3x9m2`, "[[Household|🗃️]]"), `- [>] Order toner [[Household|🗃️]] ${F} ^k3x9m2`, "an area, ahead of a forward date");
     assert.equal(cmd.placed("- [ ] Order toner [[2026-10-08#^k3x9m2|➡️ 10/8]]", P), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-10-08#^k3x9m2|➡️ 10/8]]", "a forward date written with a ➡️");
-    assert.equal(cmd.placed("- [<] 1:30pm\tKickoff call ℹ️ 🆓 [[2026-09-15 Kickoff call|⋯]]", P), "- [<] 1:30pm\tKickoff call ℹ️ 🆓 [[Hawk Ledger|⭕]] [[2026-09-15 Kickoff call|⋯]]", "an event's marks stay ahead of it");
+    assert.equal(cmd.placed("- [<] 1:30pm\tKickoff call ℹ️ 🆓 [[2026-09-15 Kickoff call|📝]]", P), "- [<] 1:30pm\tKickoff call ℹ️ 🆓 [[Hawk Ledger|⭕]] [[2026-09-15 Kickoff call|📝]]", "an event's marks stay ahead of it");
 });
 
 test("placed: a ⭕ in the run that ends the line is replaced, and several become one", () => {
@@ -78,7 +78,7 @@ test("placed: an area gets its own suffix, 🗃️, and either kind replaces the
 });
 
 test("label: the line's text for the menu, without checkbox, event time or symbol links", () => {
-    assert.equal(cmd.label("- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]] [[2026-09-30|🚩 9/30]]"), "Order toner");
+    assert.equal(cmd.label("- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|📝]] [[2026-09-30|🚩 9/30]]"), "Order toner");
     assert.equal(cmd.label("\t- [/] Order toner"), "Order toner");
     assert.equal(cmd.label("- [<] 9:00am\tTeam standup [[Hawk Ledger|⭕]]"), "Team standup");
     assert.equal(cmd.label("- [<] All day\tConference"), "Conference");
@@ -95,11 +95,11 @@ test("AddProjectLink is registered as a command, and goes through the shared cha
     assert.doesNotMatch(source, /renameFile|replaceRange/, "and it writes nothing itself");
 });
 
-test("⋯ and ↗ (OBS-208), with or without a phone's U+FE0F, stay out of the menu's label; an event's log at the end is its note (OBS-57)", () => {
-    for (const mark of ["⋯", "↗", "↗\uFE0F"]) {
+test("📝 and ↗ (OBS-208), with or without a phone's U+FE0F, stay out of the menu's label; an event's log at the end is its note (OBS-57)", () => {
+    for (const mark of ["📝", "↗", "↗\uFE0F"]) {
         assert.equal(cmd.label(`- [ ] Order toner [[Order toner|${mark}]] [[Hawk Ledger|⭕]]`), "Order toner", mark);
     }
-    const ev = "- [<] 1:30pm\tKickoff call [[2026-09-15 Kickoff call|⋯]] [[Hawk Ledger|⭕]]";
+    const ev = "- [<] 1:30pm\tKickoff call [[2026-09-15 Kickoff call|📝]] [[Hawk Ledger|⭕]]";
     assert.equal(cmd.label(ev), "Kickoff call");
-    assert.equal(cmd.placed("- [<] 1:30pm\tKickoff call [[2026-09-15 Kickoff call|⋯]]", P), `- [<] 1:30pm\tKickoff call ${P} [[2026-09-15 Kickoff call|⋯]]`, "a log not made yet: the ⭕ goes before its link");
+    assert.equal(cmd.placed("- [<] 1:30pm\tKickoff call [[2026-09-15 Kickoff call|📝]]", P), `- [<] 1:30pm\tKickoff call ${P} [[2026-09-15 Kickoff call|📝]]`, "a log not made yet: the ⭕ goes before its link");
 });

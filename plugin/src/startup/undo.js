@@ -593,7 +593,7 @@ export default class Undo {
     // note leaves the tab's back and forward history. Then ⌘Z is pressed there for you: that note takes the command
     // back through its own history, as the walker (reach), the new note goes to the trash with the rest, and its
     // ⇧⌘Z writes it all again (putBack, which opens the new note again). The press goes through the command's own
-    // last edit there when that's what its history ends on (New event log's ⋯); else a step of a new flip with no
+    // last edit there when that's what its history ends on (New event log's 📝); else a step of a new flip with no
     // changes is put there and taken back at once, so it waits for ⇧⌘Z, live. The new note is saved first, so
     // whether it changed since is read as its editor has it. When the note the command ran from can't take the press
     // (it's gone, or not shown in editing view, or the command wrote there and its history doesn't end on that),

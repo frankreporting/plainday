@@ -18,7 +18,7 @@ const NOTES = {
     [CAT]: "---\ntags: [project]\n---\n## Tasks\n\n- [ ] Deliver edited selects\n\t- [ ] Order the prop rentals\n",
     [day("2026-09-16")]: "- [ ] Test the timer\n\t- [ ] A sub-step\n\t\t- a note\n",
     [day("2026-09-17")]: "- [<] 9:00am\tKestrel standup [[Kestrel|⭕]]\n\t- 9:20am\n\t- [ ] Bring the sitemap\n",
-    [day("2026-09-18")]: "- [ ] Renew the car [[2026-09-20|🚩 9/20]] [[Household|⋯]]\n\t- [ ] Find the form\n",
+    [day("2026-09-18")]: "- [ ] Renew the car [[2026-09-20|🚩 9/20]] [[Household|📝]]\n\t- [ ] Find the form\n",
     "Projects/Freelance/Kestrel/Draft wireframes.md": "---\ntags: [task]\n---\n- [ ] Mobile layout\n\t- [ ] Nav first\n",
 };
 
@@ -41,9 +41,9 @@ test("DueDate on a nested task, or a bullet under it, puts the 🚩 on that nest
 });
 
 test("DueDate on a task with a 🚩 replaces it, and the cursor stays where it was; on a nested task under it, the task keeps its own (OBS-65, OBS-194)", async () => {
-    const want = "- [ ] Renew the car [[2026-09-25|🚩 9/25]] [[Household|⋯]]";
+    const want = "- [ ] Renew the car [[2026-09-25|🚩 9/25]] [[Household|📝]]";
     assert.equal((await dueDate(day("2026-09-18"), 0)).lines[0], want);
-    assert.deepEqual((await dueDate(day("2026-09-18"), 1)).lines.slice(0, 2), ["- [ ] Renew the car [[2026-09-20|🚩 9/20]] [[Household|⋯]]", "\t- [ ] Find the form [[2026-09-25|🚩 9/25]] "]);
+    assert.deepEqual((await dueDate(day("2026-09-18"), 1)).lines.slice(0, 2), ["- [ ] Renew the car [[2026-09-20|🚩 9/20]] [[Household|📝]]", "\t- [ ] Find the form [[2026-09-25|🚩 9/25]] "]);
     assert.deepEqual((await dueDate(day("2026-09-18"), 0, 11)).v.placed(), { line: 0, ch: 11 }, "in the title");
     assert.deepEqual((await dueDate(day("2026-09-16"), 0, 11)).v.placed(), { line: 0, ch: 11 }, "on a line that gets its first 🚩");
 });
@@ -90,7 +90,7 @@ test("AddTaskNote on a nested task makes its own note, filed in its task's proje
         const v = standIn({ notes, open: D, at });
         v.open(D, at, 9);
         await v.plainday.AddTaskNote.invoke();
-        assert.deepEqual(v.notes()[D].split("\n").slice(0, 2), ["- [ ] Homepage build [[Kestrel|⭕]]", "\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[Pick a hero image|⋯]]"], `line ${at}`);
+        assert.deepEqual(v.notes()[D].split("\n").slice(0, 2), ["- [ ] Homepage build [[Kestrel|⭕]]", "\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[Pick a hero image|📝]]"], `line ${at}`);
         const note = v.notes()["Projects/Freelance/Kestrel/Pick a hero image.md"];
         assert.match(note, /^due: 2026-09-25$/m);
         assert.match(note, /^parent: "\[\[Kestrel\]\]"$/m);
@@ -100,22 +100,22 @@ test("AddTaskNote on a nested task makes its own note, filed in its task's proje
     // A time entry under the task is the task's: the nearest task line above it
     const t = standIn({ notes, open: D, at: 3 });
     await t.plainday.AddTaskNote.invoke();
-    assert.equal(t.notes()[D].split("\n")[0], "- [ ] Homepage build [[Kestrel|⭕]] [[Homepage build|⋯]]");
+    assert.equal(t.notes()[D].split("\n")[0], "- [ ] Homepage build [[Kestrel|⭕]] [[Homepage build|📝]]");
     // With no project on its task, the note waits in the Inbox, as a task's does
     const n = standIn({ notes: NOTES, open: day("2026-09-16"), at: 1 });
     n.open(day("2026-09-16"), 1, 9);
     await n.plainday.AddTaskNote.invoke();
-    assert.deepEqual(n.notes()[day("2026-09-16")].split("\n").slice(0, 2), ["- [ ] Test the timer", "\t- [ ] A sub-step [[A sub-step|⋯]]"]);
+    assert.deepEqual(n.notes()[day("2026-09-16")].split("\n").slice(0, 2), ["- [ ] Test the timer", "\t- [ ] A sub-step [[A sub-step|📝]]"]);
     assert.ok(n.notes()["Inbox/A sub-step.md"]);
     // Under an event: a task note in the event's project; on the event's time entry, the event's log, as before
     const e = standIn({ notes: NOTES, open: day("2026-09-17"), at: 2 });
     e.open(day("2026-09-17"), 2, 9);
     await e.plainday.AddTaskNote.invoke();
-    assert.deepEqual(e.notes()[day("2026-09-17")].split("\n").slice(0, 3), ["- [<] 9:00am\tKestrel standup [[Kestrel|⭕]]", "\t- 9:20am", "\t- [ ] Bring the sitemap [[Bring the sitemap|⋯]]"]);
+    assert.deepEqual(e.notes()[day("2026-09-17")].split("\n").slice(0, 3), ["- [<] 9:00am\tKestrel standup [[Kestrel|⭕]]", "\t- 9:20am", "\t- [ ] Bring the sitemap [[Bring the sitemap|📝]]"]);
     assert.ok(e.notes()["Projects/Freelance/Kestrel/Bring the sitemap.md"]);
     const l = standIn({ notes: NOTES, open: day("2026-09-17"), at: 1 });
     await l.plainday.AddTaskNote.invoke();
-    assert.deepEqual(l.notes()[day("2026-09-17")].split("\n").slice(0, 3), ["- [<] 9:00am\tKestrel standup [[Kestrel|⭕]] [[2026-09-17 Kestrel standup|⋯]]", "\t- 9:20am", "\t- [ ] Bring the sitemap"]);
+    assert.deepEqual(l.notes()[day("2026-09-17")].split("\n").slice(0, 3), ["- [<] 9:00am\tKestrel standup [[Kestrel|⭕]] [[2026-09-17 Kestrel standup|📝]]", "\t- 9:20am", "\t- [ ] Bring the sitemap"]);
 });
 
 test("AddTaskNote on a nested task in a project note and in a task note files its note in that project, and the line stays nested (OBS-194)", async () => {
@@ -123,12 +123,12 @@ test("AddTaskNote on a nested task in a project note and in a task note files it
     let v = standIn({ notes: NOTES, open: CAT, at: 6 });
     v.open(CAT, 6, 9);
     await v.plainday.AddTaskNote.invoke();
-    assert.deepEqual(v.notes()[CAT].split("\n").slice(5, 7), ["- [ ] Deliver edited selects", "\t- [ ] Order the prop rentals [[Order the prop rentals|⋯]]"]);
+    assert.deepEqual(v.notes()[CAT].split("\n").slice(5, 7), ["- [ ] Deliver edited selects", "\t- [ ] Order the prop rentals [[Order the prop rentals|📝]]"]);
     assert.ok(v.notes()["Projects/Freelance/Kestrel/Catalog/Order the prop rentals.md"]);
     v = standIn({ notes: NOTES, open: WIRE, at: 4 });
     v.open(WIRE, 4, 9);
     await v.plainday.AddTaskNote.invoke();
-    assert.deepEqual(v.notes()[WIRE].split("\n").slice(3, 5), ["- [ ] Mobile layout", "\t- [ ] Nav first [[Nav first|⋯]]"]);
+    assert.deepEqual(v.notes()[WIRE].split("\n").slice(3, 5), ["- [ ] Mobile layout", "\t- [ ] Nav first [[Nav first|📝]]"]);
     assert.ok(v.notes()["Projects/Freelance/Kestrel/Nav first.md"]);
     assert.deepEqual(v.asked, []);
 });
@@ -157,7 +157,7 @@ test("AddTaskNote, review: on or under a meeting line in the form used before Au
     const notes = { ...NOTES, [MEET]: "10:00am\tWeekly sync\n\t- an action item\n11:00am [[2025-03-04 Team meeting|Team meeting]]\n\t- another\n" };
     let v = standIn({ notes, open: MEET, at: 1 });
     await v.plainday.AddTaskNote.invoke();
-    assert.equal(v.notes()[MEET].split("\n")[0], "10:00am\tWeekly sync [[2025-03-04 Weekly sync|⋯]]");
+    assert.equal(v.notes()[MEET].split("\n")[0], "10:00am\tWeekly sync [[2025-03-04 Weekly sync|📝]]");
     v = standIn({ notes, open: MEET, at: 3 });
     await v.plainday.AddTaskNote.invoke();
     assert.equal(v.notes()[MEET], notes[MEET]);
@@ -165,7 +165,7 @@ test("AddTaskNote, review: on or under a meeting line in the form used before Au
     const CANCELED = day("2026-09-19");
     v = standIn({ notes: { ...NOTES, [CANCELED]: "- [-] 1:00pm\tCanceled call\n\t- x\n" }, open: CANCELED, at: 1 });
     await v.plainday.AddTaskNote.invoke();
-    assert.equal(v.notes()[CANCELED].split("\n")[0], "- [-] 1:00pm\tCanceled call [[2026-09-19 Canceled call|⋯]]");
+    assert.equal(v.notes()[CANCELED].split("\n")[0], "- [-] 1:00pm\tCanceled call [[2026-09-19 Canceled call|📝]]");
 });
 
 test("AddTaskNote, review: on a bullet under a task with no text yet, a notice, and neither line changes (OBS-193, OBS-348)", async () => {

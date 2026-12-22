@@ -21,14 +21,14 @@ A day in a daily note:
 ```markdown
 - [<] 9:30am	Kestrel standup [[Kestrel Outfitters 2026|⭕]] ^e-q7m2xk
 	- 10:00am
-- [/] Draft the proposal [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[Draft the proposal|⋯]]
+- [/] Draft the proposal [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[Draft the proposal|📝]]
 	- 9:40am - 11:05am: outline
 	- 3:00pm - 3:30pm: 🆓 fixing my own mistake
 - [x] Pick the paper stock [[Pinecrest Library Brochure|⭕]]
 - [ ] Water the plants
 ```
 
-`[<]` is an event, with its end time under it, `[ ]` an open task, `[/]` started, `[x]` done, `[>]` sent to another day and `[-]` canceled. ⭕ links the project the time counts for, 🚩 the due date and ⋯ the task's own note, and 🆓 marks time you won't bill. **[The manual](https://plainday.net/introduction)** describes it all: [the daily notes](https://plainday.net/daily-notes), what each command does, and how the time report and the calendar sync decide what they write.
+`[<]` is an event, with its end time under it, `[ ]` an open task, `[/]` started, `[x]` done, `[>]` sent to another day and `[-]` canceled. ⭕ links the project the time counts for, 🚩 the due date and 📝 the task's own note, and 🆓 marks time you won't bill. **[The manual](https://plainday.net/introduction)** describes it all: [the daily notes](https://plainday.net/daily-notes), what each command does, and how the time report and the calendar sync decide what they write.
 
 ## Install
 

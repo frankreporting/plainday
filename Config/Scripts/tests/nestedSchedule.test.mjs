@@ -22,7 +22,7 @@ const D17 = [
     "\t- [ ] Pick a hero image for each category",
     "\t- [ ] Write the category blurbs",
     "\t\t- Imogen sent the tone guide",
-    "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]",
+    "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|📝]]",
     "\t- [ ] Find the insurance card",
     "",
 ].join("\n");
@@ -53,7 +53,7 @@ scenario("a nested task is sent through its task's new note, and its day [>] lin
     assert.equal(await v.schedule("2026-09-19"), "Schedule for");
     assert.deepEqual(v.notices, [], "no notice: the line stays, and shows where it went (Brian, 11/28)");
     let d17 = lines(v, day("2026-09-17"));
-    assert.equal(d17[3], "- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|⋯]]", "the task keeps its colon and gets its note's ⋯");
+    assert.equal(d17[3], "- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|📝]]", "the task keeps its colon and gets its note's 📝");
     const id = idOf(d17[4]);
     assert.equal(d17[4], `\t- [>] Pick a hero image for each category [[2026-09-19#^${id}|9/19]] ^${id}`);
     assert.deepEqual(d17.slice(5, 7), ["\t- [ ] Write the category blurbs", "\t\t- Imogen sent the tone guide"]);
@@ -96,7 +96,7 @@ scenario("from a bullet under a nested task, that task is sent through its task'
     assert.deepEqual(v.notices, []);
     let d17 = lines(v, day("2026-09-17"));
     const id = idOf(d17[5]);
-    assert.deepEqual(d17.slice(5, 7), [`\t- [>] Write the category blurbs [[2026-09-18#^${id}|9/18]] ^${id}`, "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|⋯]]"], "its bullet leaves the day (OBS-211)");
+    assert.deepEqual(d17.slice(5, 7), [`\t- [>] Write the category blurbs [[2026-09-18#^${id}|9/18]] ^${id}`, "- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|📝]]"], "its bullet leaves the day (OBS-211)");
     assert.ok(v.notes()[HOMEPAGE].endsWith(`^${first}\n- [>] Write the category blurbs [[2026-09-18#^${id}|9/18]] ^${id}\n\t- Imogen sent the tone guide\n`), "after the first, no second note, its bullet under its line there (OBS-211)");
     assert.equal(v.notes()[day("2026-09-18")].trim(), `- [ ] Write the category blurbs [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages#^${id}|↗]] ^${id}`);
 
@@ -106,11 +106,11 @@ scenario("from a bullet under a nested task, that task is sent through its task'
     assert.deepEqual(v.notices, []);
     d17 = lines(v, day("2026-09-17"));
     const task = idOf(d17[3]);
-    assert.equal(d17[3], `- [>] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[2026-09-18#^${task}|9/18]] [[Homepage build - category pages|⋯]] ^${task}`);
+    assert.equal(d17[3], `- [>] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[2026-09-18#^${task}|9/18]] [[Homepage build - category pages|📝]] ^${task}`);
     assert.ok(d17[4].startsWith("\t- [>] Pick a hero image") && d17[5].startsWith("\t- [>] Write the category blurbs"));
     // The subtask was there first: it goes under its task there (OBS-373)
     assert.deepEqual(lines(v, day("2026-09-18")).filter(Boolean), [
-        `- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|⋯]] ^${task}`,
+        `- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|📝]] ^${task}`,
         `\t- [ ] Write the category blurbs ^${id}`,
     ]);
     assert.deepEqual(v.check(), []);
@@ -122,7 +122,7 @@ scenario("from a bullet under a nested task, that task is sent through its task'
     const moved = "Projects/Freelance/Kestrel Outfitters 2026/Kestrel Fall Catalog/Homepage build - category pages.md";
     assert.ok(v.notes()[moved], "the note moved into Kestrel Fall Catalog");
     assert.deepEqual(lines(v, day("2026-09-18")).filter(Boolean), [
-        `- [ ] Homepage build: category pages [[Kestrel Fall Catalog|⭕]] [[Homepage build - category pages|⋯]] ^${task}`,
+        `- [ ] Homepage build: category pages [[Kestrel Fall Catalog|⭕]] [[Homepage build - category pages|📝]] ^${task}`,
         `\t- [ ] Write the category blurbs ^${id}`,
     ]);
     assert.ok(lines(v, day("2026-09-19")).filter(Boolean).every((l) => l.includes("[[Kestrel Fall Catalog|⭕]]")));
@@ -181,7 +181,7 @@ scenario("under an event, through its log, made with a Follow-ups section; a tim
     const log = Object.keys(v.notes()).find((p) => p.endsWith("2026-09-17 Call with Rafe Oakes.md"));
     assert.ok(log?.startsWith("Projects/Freelance/Pinecrest Library Brochure/›logs/"), log);
     const d17 = lines(v, day("2026-09-17"));
-    assert.equal(d17[0], "- [<] 1:00pm\tCall with Rafe Oakes [[Pinecrest Library Brochure|⭕]] [[2026-09-17 Call with Rafe Oakes|⋯]] ^e-ygtclj");
+    assert.equal(d17[0], "- [<] 1:00pm\tCall with Rafe Oakes [[Pinecrest Library Brochure|⭕]] [[2026-09-17 Call with Rafe Oakes|📝]] ^e-ygtclj");
     const id = idOf(d17[2]);
     assert.equal(d17[2], `\t- [>] Confirm the print run with Rafe [[2026-09-21#^${id}|9/21]] ^${id}`);
     assert.ok(v.notes()[log].endsWith(`## Follow-ups\n\n- [>] Confirm the print run with Rafe [[2026-09-21#^${id}|9/21]] ^${id}\n`), v.notes()[log]);
@@ -232,7 +232,7 @@ scenario("from a project note or a task note, the line stays under its task as [
     await v.schedule("2026-09-24");
     const list = "Inbox/Product list for the catalog shoot.md";
     id = idOf(lines(v, list).find((l) => l.includes("Ask Imogen")));
-    assert.ok(v.notes()[W38].startsWith("- [x] Wireframes to Imogen before Friday's sign-off\n- [ ] Product list for the catalog shoot [[Product list for the catalog shoot|⋯]]\n- [ ] September invoices\n"), v.notes()[W38]);
+    assert.ok(v.notes()[W38].startsWith("- [x] Wireframes to Imogen before Friday's sign-off\n- [ ] Product list for the catalog shoot [[Product list for the catalog shoot|📝]]\n- [ ] September invoices\n"), v.notes()[W38]);
     assert.equal(v.notes()[day("2026-09-24")].trim(), `- [ ] Ask Imogen which jackets are in [[Product list for the catalog shoot#^${id}|↗]] ^${id}`);
     assert.equal(v.notices.at(-1), "Moved to 9/24, by way of Product list for the catalog shoot", "the line left the week");
     assert.deepEqual(v.check(), []);
@@ -251,7 +251,7 @@ scenario("time under a nested task stays on its day under the day [>] line (test
 
 scenario("a task whose note is one Schedule doesn't write in, and a name another note has, cancelled: nothing changes (test plan 20, 21)", async ({ lag }) => {
     const D = day("2026-09-15"), REF = "Reference/Shoot prep.md";
-    let v = standIn({ notes: { ...NOTES, [REF]: "# Shoot prep\n", [D]: "- [ ] Shoot prep [[Kestrel Outfitters 2026|⭕]] [[Shoot prep|⋯]]\n\t- [ ] Lights\n" }, open: D, at: 1, lag });
+    let v = standIn({ notes: { ...NOTES, [REF]: "# Shoot prep\n", [D]: "- [ ] Shoot prep [[Kestrel Outfitters 2026|⭕]] [[Shoot prep|📝]]\n\t- [ ] Lights\n" }, open: D, at: 1, lag });
     let before = v.notes();
     assert.equal(await v.schedule("2026-09-18"), null, "no date box");
     assert.match(v.notices.at(-1), /^This task's note Shoot prep is outside the Projects and Inbox folders/);

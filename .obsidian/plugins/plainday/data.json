@@ -19,6 +19,9 @@
     "custom": true,
     "format": "M/D/YY"
   },
+  "marks": {
+    "note": "📝"
+  },
   "calendars": {
     "range": "2 months",
     "list": [],

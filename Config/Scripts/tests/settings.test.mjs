@@ -28,6 +28,7 @@ const DEFAULTS = {
     invoices: { name: "", address: [], terms: "", paymentNote: "", folder: "", firstNumber: 1001, lastNumber: 1000 },
     editor: { listCursor: true, taskMarkers: true },
     dates: { custom: false, format: "" },
+    marks: { note: "📝" },
     calendars: { range: "2 months", list: [], recurring: null },
     folders: FOLDERS,
     templates: TEMPLATES,
@@ -38,6 +39,8 @@ const JUNIPER = {
     editor: { listCursor: true, taskMarkers: true },
     // The demo's: dates written M/D/YY, whatever the daily notes' names (OBS-309)
     dates: { custom: true, format: "M/D/YY" },
+    // And 📝 for a line's own note, as its lines have (OBS-412)
+    marks: { note: "📝" },
     calendars: { range: "2 months", list: [], recurring: null },
     folders: FOLDERS,
     templates: TEMPLATES,
@@ -68,6 +71,7 @@ test("normalize: each value that reads, else its default", () => {
             folder: "Business/Invoices", firstNumber: 1020, lastNumber: 1033 },
         editor: { listCursor: false, taskMarkers: false },
         dates: { custom: false, format: "" },
+        marks: { note: "📝" },
         calendars: { range: "2 months", list: [], recurring: null },
         folders: FOLDERS,
         templates: TEMPLATES,
@@ -147,6 +151,54 @@ test("the date format (OBS-309): the daily notes' names' until a custom one is s
     assert.deepEqual(plain(old.dates), { custom: true, format: "DD.MM.YYYY" });
     const copy = own.readCopy(JSON.stringify({ "plainday-settings": 1, dates: { custom: false, format: "" }, folders: FOLDERS }), billing).settings;
     assert.deepEqual(plain(copy.dates), { custom: false, format: "" });
+});
+
+test("the note mark (OBS-412): 📝 in a new vault, ⋯ in one saved before it, and what the settings say from then on", () => {
+    const note = (marks) => settings.normalize({ marks }, billing).marks.note;
+    assert.equal(note({ note: " 💬 " }), "💬");
+    for (const bad of ["", " ", "a|b", "[x", "x]", "two marks", null, ["⋯"], {}]) assert.equal(note({ note: bad }), "📝", JSON.stringify(bad));
+    // A data file from before the mark; no file, and one that doesn't read, are left as they are, so 📝
+    assert.deepEqual(plain(settings.upgraded({ dates: { custom: false, format: "" } })), { dates: { custom: false, format: "" }, marks: { note: "⋯" } }, "and its dates stay");
+    assert.deepEqual(plain(settings.upgraded({ marks: { note: "💬" } }).marks), { note: "💬" });
+    assert.deepEqual([settings.upgraded(null), settings.upgraded(undefined)], [null, undefined]);
+    // A copy carries it, and a copy from before it gives ⋯, whatever this device has
+    const copy = JSON.parse(settings.copyText({ ...JUNIPER, marks: { note: "💬" } }));
+    assert.deepEqual(copy.marks, { note: "💬" });
+    assert.equal(settings.readCopy(JSON.stringify(copy), billing).settings.marks.note, "💬");
+    delete copy.marks;
+    assert.equal(settings.readCopy(JSON.stringify(copy), billing).settings.marks.note, "⋯");
+});
+
+test("the note mark, loaded and saved (OBS-412): ⋯ goes into a file from before it with the next save, never on loading", async () => {
+    const { marks: _, ...before } = JUNIPER;
+    const old = withPlugin({ stored: before });
+    await old.s.load();
+    assert.deepEqual([old.s.get().marks.note, old.saves], ["⋯", []]);
+    await old.s.set("invoices", { terms: "Net 15" });
+    assert.equal(old.saves.at(-1).marks.note, "⋯");
+    const fresh = withPlugin();
+    await fresh.s.load();
+    await fresh.s.set("folders", { periodic: "daily-notes" });
+    assert.equal(fresh.saves.at(-1).marks.note, "📝", "a new vault's first save");
+});
+
+test("the note mark, when Sync brings a file from a device on a release before it (OBS-412)", async () => {
+    const { marks: _, ...before } = JUNIPER;
+    // This device has a mark saved: it stays, and goes back into the file, or the next start would read ⋯
+    const f = withPlugin({ stored: { ...JUNIPER, marks: { note: "💬" } } });
+    await f.s.load();
+    f.plugin.loadData = async () => ({ ...before });
+    await f.s.reload();
+    assert.deepEqual([f.s.get().marks.note, f.saves.length, f.saves.at(-1).marks.note], ["💬", 1, "💬"]);
+    f.plugin.loadData = async () => ({ ...before, marks: { note: "📝" } });
+    await f.s.reload();
+    assert.deepEqual([f.s.get().marks.note, f.saves.length], ["📝", 1], "a file with one brings its own");
+    // A device with no settings yet, joining a vault that already used Plainday: its lines have ⋯
+    const joining = withPlugin();
+    await joining.s.load();
+    joining.plugin.loadData = async () => ({ ...before });
+    await joining.s.reload();
+    assert.deepEqual([joining.s.get().marks.note, joining.saves], ["⋯", []]);
 });
 
 test("pasted: the copy's settings, with the higher last invoice number of the two", () => {

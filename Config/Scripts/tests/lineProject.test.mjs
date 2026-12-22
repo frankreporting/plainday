@@ -65,8 +65,8 @@ test("resolve: the top line's ⭕ or 🗃️ says where the time goes, or it's U
     assert.equal(read("9:00am\tReview [[Kestrel|⭕]]").project, KES, "an event in the form used before August 2025");
 });
 
-test("resolve: a ⋯, a ↗ or a log says nothing about a line's project", () => {
-    for (const line of ["- [x] Task [[Pick fonts|⋯]]", "- [x] Task [[Pick fonts|↗]]", "- [<] 9:00am\t[[2026-09-17 Printer call|Printer call]]", "9:00am\t[[2026-09-17 Printer call|Printer call]]"]) {
+test("resolve: a 📝, a ↗ or a log says nothing about a line's project", () => {
+    for (const line of ["- [x] Task [[Pick fonts|📝]]", "- [x] Task [[Pick fonts|↗]]", "- [<] 9:00am\t[[2026-09-17 Printer call|Printer call]]", "9:00am\t[[2026-09-17 Printer call|Printer call]]"]) {
         assert.deepEqual(read(line), { project: null, archived: false, live: null, conflict: null }, line);
     }
 });
@@ -103,26 +103,26 @@ test("resolve: two project links that agree are one project; two that differ, no
 });
 
 test("resolve: a line's ⭕ and its own note: nothing decides when the note is filed elsewhere", () => {
-    assert.equal(read("- [x] Task [[Kestrel|⭕]] [[Pick fonts|⋯]]").conflict, null);
-    const r = read("- [x] Task [[Kestrel|⭕]] [[2026-09-17 Printer call|⋯]]");
+    assert.equal(read("- [x] Task [[Kestrel|⭕]] [[Pick fonts|📝]]").conflict, null);
+    const r = read("- [x] Task [[Kestrel|⭕]] [[2026-09-17 Printer call|📝]]");
     assert.deepEqual([r.project, r.conflict.note, r.conflict.noteProject], [KES, LOG, PIN]);
     assert.equal(r.conflict.event, false);
-    assert.equal(read("- [<] 9:00am\tCall [[Kestrel|⭕]] [[2026-09-17 Printer call|⋯]]").conflict.event, true);
+    assert.equal(read("- [<] 9:00am\tCall [[Kestrel|⭕]] [[2026-09-17 Printer call|📝]]").conflict.event, true);
     assert.equal(read("- [<] 9:00am\t[[2026-09-17 Printer call|Call]] [[Kestrel|⭕]]").conflict.noteProject, PIN, "a log wrapped around the title is its own note");
     assert.equal(read("- [x] Task [[Kestrel|⭕]] [[2026-09-17 Printer call|↗]]").conflict, null, "a ↗ is read by nobody");
-    assert.equal(read("- [x] Task [[Kestrel|⭕]] [[Imogen|⋯]]").conflict, null, "a ⋯ to a note outside the system is a reference");
-    assert.equal(read("- [x] Task [[Kestrel|⭕]] [[Desk lamp|⋯]]").conflict, null, "a note in the Inbox is in no project");
+    assert.equal(read("- [x] Task [[Kestrel|⭕]] [[Imogen|📝]]").conflict, null, "a 📝 to a note outside the system is a reference");
+    assert.equal(read("- [x] Task [[Kestrel|⭕]] [[Desk lamp|📝]]").conflict, null, "a note in the Inbox is in no project");
 });
 
-test("resolve: a ⋯ to a note in Archive is compared like any other", () => {
+test("resolve: a 📝 to a note in Archive is compared like any other", () => {
     const ix = tr.makeIndex([...VAULT, { path: "Archive/Freelance/Oldco/Old note.md", tags: ["task"] }], { inSystem: SYSTEM });
-    const r = read("- [x] Task [[Kestrel|⭕]] [[Old note|⋯]]", 0, DAY, ix);
+    const r = read("- [x] Task [[Kestrel|⭕]] [[Old note|📝]]", 0, DAY, ix);
     assert.equal(r.conflict.noteProject, OLD);
-    assert.deepEqual([read("- [x] Task [[Oldco|⭕]] [[Pick fonts|⋯]]").live, read("- [x] Task [[Oldco|⭕]] [[Pick fonts|⋯]]").project], [KES, OLD], "an archived ⭕ with a live note: Billing reads the live one");
+    assert.deepEqual([read("- [x] Task [[Oldco|⭕]] [[Pick fonts|📝]]").live, read("- [x] Task [[Oldco|⭕]] [[Pick fonts|📝]]").project], [KES, OLD], "an archived ⭕ with a live note: Billing reads the live one");
 });
 
 test("lineProject: a periodic note's line as resolve reads it; any other line, its note's project", () => {
-    const lines = ["- [x] Task [[Oldco|⭕]] [[Pick fonts|⋯]]", "\t- [ ] Sub [[Pinecrest|⭕]]", "- [x] Other [[Kestrel|⭕]] [[2026-09-17 Printer call|⋯]]"];
+    const lines = ["- [x] Task [[Oldco|⭕]] [[Pick fonts|📝]]", "\t- [ ] Sub [[Pinecrest|⭕]]", "- [x] Other [[Kestrel|⭕]] [[2026-09-17 Printer call|📝]]"];
     assert.equal(tr.lineProject({ path: DAY }, 1, lines, index), KES, "a command passes over the archived ⭕");
     assert.equal(tr.lineProject({ path: DAY }, 1, lines, index, false), OLD, "the checks read it as the report does");
     assert.equal(tr.lineProject({ path: DAY }, 2, lines, index), KES, "on a disagreement, the ⭕");
@@ -162,8 +162,8 @@ test("time directly under a top-level task or event counts toward its ⭕", () =
     assert.deepEqual(projects(modelOf("- [x] Task [[Kestrel|⭕]]\n\t- 9:00am - 10:00am\n- [<] 11:00am\tCall [[Pinecrest|⭕]]\n\t- 11:30am")), [KES, PIN]);
 });
 
-test("a line with a ⋯, a ↗ or a wrapped log and no ⭕ is Unassigned, and isn't listed", () => {
-    const m = modelOf("- [x] A [[Pick fonts|⋯]]\n\t- 8:00am - 8:30am\n- [x] B [[Pick fonts|↗]]\n\t- 9:00am - 9:30am\n- [<] 10:00am\t[[2026-09-17 Printer call|Call]]\n\t- 10:30am");
+test("a line with a 📝, a ↗ or a wrapped log and no ⭕ is Unassigned, and isn't listed", () => {
+    const m = modelOf("- [x] A [[Pick fonts|📝]]\n\t- 8:00am - 8:30am\n- [x] B [[Pick fonts|↗]]\n\t- 9:00am - 9:30am\n- [<] 10:00am\t[[2026-09-17 Printer call|Call]]\n\t- 10:30am");
     assert.deepEqual(projects(m), [null, null, null]);
     assert.deepEqual(plain(m.problems), []);
     assert.deepEqual(plain(m.projectProblems), []);
@@ -263,7 +263,7 @@ test("🆓 changes nothing about time under a sub-task: on the task or the sub-t
 // ------------------------------------------------------------------ nothing decides
 
 test("a line that disagrees with itself counts toward neither, and isn't billed", () => {
-    for (const line of ["- [x] Paper [[Kestrel|⭕]] [[Pinecrest|⭕]]", "- [x] Call [[Kestrel|⭕]] [[2026-09-17 Printer call|⋯]]"]) {
+    for (const line of ["- [x] Paper [[Kestrel|⭕]] [[Pinecrest|⭕]]", "- [x] Call [[Kestrel|⭕]] [[2026-09-17 Printer call|📝]]"]) {
         const m = modelOf(`${line}\n\t- 1:00pm - 1:30pm`);
         assert.deepEqual(plain(m.entries), [], line);
         assert.equal(m.disputed.length, 1, line);
@@ -279,16 +279,16 @@ const link = (p) => `[[${tr.basename(p)}]]`;
 const records = (text, path = DAY) => plain(tr.ownNoteProblems([{ path, date: "2026-09-17", text }], index));
 
 test("own-note check: per line, with or without time, on both projects", () => {
-    const text = "- [x] Call [[Kestrel|⭕]] [[2026-09-17 Printer call|⋯]]";
+    const text = "- [x] Call [[Kestrel|⭕]] [[2026-09-17 Printer call|📝]]";
     const rows = records(text);
     assert.deepEqual(rows.map((r) => [r.project, r.conflict.side, r.conflict.line, r.conflict.date]), [[KES, "line", 1, "2026-09-17"], [PIN, "note", 1, "2026-09-17"]]);
     assert.equal(records(`${text}\n\t- 9:00am - 9:30am\n\t- 10:00am - 10:30am`).length, 2, "one per line, however many entries");
-    assert.equal(records("- [x] Call [[Pinecrest|⭕]] [[2026-09-17 Printer call|⋯]]").length, 0, "they agree");
-    assert.equal(records("- [x] Call [[2026-09-17 Printer call|⋯]]").length, 0, "with no ⭕ the note isn't read");
+    assert.equal(records("- [x] Call [[Pinecrest|⭕]] [[2026-09-17 Printer call|📝]]").length, 0, "they agree");
+    assert.equal(records("- [x] Call [[2026-09-17 Printer call|📝]]").length, 0, "with no ⭕ the note isn't read");
     assert.equal(records("- [x] Call [[Kestrel|⭕]] [[2026-09-17 Printer call|↗]]").length, 0, "a ↗ is read by nobody");
-    assert.equal(records("- [x] Task\n\t- [ ] Sub [[Kestrel|⭕]] [[2026-09-17 Printer call|⋯]]").length, 0, "a sub-task's marks count for nothing");
+    assert.equal(records("- [x] Task\n\t- [ ] Sub [[Kestrel|⭕]] [[2026-09-17 Printer call|📝]]").length, 0, "a sub-task's marks count for nothing");
     assert.equal(records(text, FONTS).length, 0, "outside a periodic note");
-    assert.equal(records("```\n- [x] Call [[Kestrel|⭕]] [[2026-09-17 Printer call|⋯]]\n```").length, 0, "a code block isn't a line");
+    assert.equal(records("```\n- [x] Call [[Kestrel|⭕]] [[2026-09-17 Printer call|📝]]\n```").length, 0, "a code block isn't a line");
 });
 
 test("own-note check: a week's line is dated by the week, and two project links are listed on each", () => {
@@ -297,7 +297,7 @@ test("own-note check: a week's line is dated by the week, and two project links 
 });
 
 test("a ⭕ while its own note waits in the Inbox is listed, and its time counts", () => {
-    const text = "- [x] Price a lamp [[Kestrel|⭕]] [[Desk lamp|⋯]]\n\t- 9:00am - 9:20am";
+    const text = "- [x] Price a lamp [[Kestrel|⭕]] [[Desk lamp|📝]]\n\t- 9:00am - 9:20am";
     const m = modelOf(text);
     assert.deepEqual(projects(m), [KES]);
     const rows = plain(m.projectProblems.filter((p) => p.conflict));
@@ -317,7 +317,7 @@ test("two project links on one line are said in the week and on both projects, w
 
 test("a line's disagreement with no time shows in its week and in Invoice's Fix first", () => {
     // A day with no time at all: the report's list of daily notes doesn't hold it, the checks' does
-    const checked = [{ path: DAY, kind: "day", date: "2026-09-17", text: "- [x] Call [[Kestrel|⭕]] [[2026-09-17 Printer call|⋯]]" }];
+    const checked = [{ path: DAY, kind: "day", date: "2026-09-17", text: "- [x] Call [[Kestrel|⭕]] [[2026-09-17 Printer call|📝]]" }];
     const m = tr.attachBilling(tr.build([], index, { checked }), [], index, billing);
     const week = problemsIn(tr.render(m, { kind: "period", unit: "week", key: WEEK_KEY }, "s", link));
     assert.equal(week.length, 1, week.join("\n"));
@@ -365,13 +365,13 @@ test("the error log's kinds cover everything this issue lists, and every map's v
 
 const marked = (text, path = DAY) => plain(tr.subTaskProblems([{ path, text }], TaskIds));
 
-test("subTaskProblems: every mark on a nested task that counts for nothing, in any note, each with its fix; its 🚩 and ⋯ are its own (OBS-194)", () => {
-    const text = "- [ ] Task [[Kestrel|⭕]]\n\t- [ ] Pick the fields [[Pinecrest|⭕]] [[Pick fonts|⋯]]\n\t\t- 11:00am - 11:30am";
+test("subTaskProblems: every mark on a nested task that counts for nothing, in any note, each with its fix; its 🚩 and 📝 are its own (OBS-194)", () => {
+    const text = "- [ ] Task [[Kestrel|⭕]]\n\t- [ ] Pick the fields [[Pinecrest|⭕]] [[Pick fonts|📝]]\n\t\t- 11:00am - 11:30am";
     const [p] = marked(text);
     assert.equal(p.line, 1);
     assert.equal(p.message, "is nested, so its ⭕ counts for nothing: only a task at the left edge can carry it; outdent it, or take it off");
-    assert.deepEqual(marked("- [ ] Shoot\n\t- [ ] Charge batteries [[2026-09-23|🚩 9/23]] [[Pick fonts|⋯]]", KES), [], "a nested task's own deadline and note");
-    assert.deepEqual(marked("- [<] 9:00am\tCall [[Kestrel|⭕]]\n\t- [ ] Send the notes [[2026-09-23|🚩 9/23]] [[Pick fonts|⋯]]"), [], "under an event too");
+    assert.deepEqual(marked("- [ ] Shoot\n\t- [ ] Charge batteries [[2026-09-23|🚩 9/23]] [[Pick fonts|📝]]", KES), [], "a nested task's own deadline and note");
+    assert.deepEqual(marked("- [<] 9:00am\tCall [[Kestrel|⭕]]\n\t- [ ] Send the notes [[2026-09-23|🚩 9/23]] [[Pick fonts|📝]]"), [], "under an event too");
     assert.match(marked("- [ ] Task\n\t- [ ] Sub [[Household|🗃️]]")[0].message, /its 🗃️ counts/);
     assert.match(marked("- [ ] Task\n\t- [ ] Sub [[Pick fonts|↗]]")[0].message, /its ↗ counts/);
     assert.match(marked("- [ ] Task\n\t- Notes\n\t\t- [ ] Sub [[Kestrel|⭕]]")[0].message, /its ⭕ counts/, "plain bullets in between");
@@ -418,20 +418,20 @@ test("TaskIds.check: a task's lines in two notes outside the periodic notes", ()
     assert.deepEqual(checked(notes.slice(1)).filter((v) => v.rule === "notes"), [], "one note and its days is one task's lines");
 });
 
-test("TaskIds.check: a task whose lines link two different notes with ⋯, and never a ↗", () => {
+test("TaskIds.check: a task whose lines link two different notes with 📝, and never a ↗", () => {
     const lines = (a, b) => [
         { path: DAY, kind: "day", text: `- [>] Draft [[Kestrel|⭕]] ${a} ^w2h5nf` },
         { path: DAY.replace("17", "18"), kind: "day", text: `- [x] Draft [[Kestrel|⭕]] ${b} ^w2h5nf` },
     ];
     const hits = (a, b) => checked(lines(a, b)).filter((v) => v.rule === "ownNotes");
-    assert.equal(hits("[[Pick fonts|⋯]]", "[[2026-09-17 Printer call|⋯]]").length, 1);
-    assert.deepEqual(hits("[[Pick fonts|⋯]]", "[[Pick fonts|⋯]]"), [], "the same note");
-    assert.deepEqual(hits("[[Pick fonts|⋯]]", ""), [], "a line with none");
-    assert.deepEqual(hits("[[Pick fonts|⋯]]", "[[2026-09-17 Printer call|↗]]"), [], "a ↗ is read by nobody");
-    assert.deepEqual(hits("[[Pick fonts|⋯]]", "[[Imogen|⋯]]"), [], "a ⋯ to a note outside the system is a reference");
+    assert.equal(hits("[[Pick fonts|📝]]", "[[2026-09-17 Printer call|📝]]").length, 1);
+    assert.deepEqual(hits("[[Pick fonts|📝]]", "[[Pick fonts|📝]]"), [], "the same note");
+    assert.deepEqual(hits("[[Pick fonts|📝]]", ""), [], "a line with none");
+    assert.deepEqual(hits("[[Pick fonts|📝]]", "[[2026-09-17 Printer call|↗]]"), [], "a ↗ is read by nobody");
+    assert.deepEqual(hits("[[Pick fonts|📝]]", "[[Imogen|📝]]"), [], "a 📝 to a note outside the system is a reference");
 });
 
-test("a task's lines in two notes say it's the same task and give both fixes; project and ⋯ say the same task too", () => {
+test("a task's lines in two notes say it's the same task and give both fixes; project and 📝 say the same task too", () => {
     const lines = [{ path: "Projects/Kestrel/Pick fonts.md", line: 11 }, { path: "Projects/Kestrel/Kestrel.md", line: 19 }];
     const said = (rule) => tr.taskProblemText({ rule, id: "abc123", lines, detail: {} }, lines[0]);
     assert.equal(said("notes"), "is also at [[Kestrel|Kestrel]] line 20, with the same ID (^abc123). A task lives in one note, apart from the periodic notes. Delete the line that's in the wrong place, or, if they're really two tasks, take the ID off one");
@@ -626,7 +626,7 @@ test("time that isn't counted still reaches a report: its project's note and its
 });
 
 test("a ⭕ with its note in the Inbox bills normally: not in Fix first, and its timesheet rows are ⚠️", () => {
-    const m = tr.attachBilling(modelOf("- [x] Price a lamp [[Kestrel|⭕]] [[Desk lamp|⋯]]\n\t- 9:00am - 9:20am"), [], index, billing);
+    const m = tr.attachBilling(modelOf("- [x] Price a lamp [[Kestrel|⭕]] [[Desk lamp|📝]]\n\t- 9:00am - 9:20am"), [], index, billing);
     const sel = billing.select(m, tr, index, { project: KES, through: "2026-09-30", ledger: billing.ledger([]) });
     assert.deepEqual(plain(sel.projectProblems.filter((p) => tr.changesBilling(p))), [], "Invoice's Fix first?");
     assert.equal(sel.entries.length, 1, "and the time is billed");
@@ -641,7 +641,7 @@ test("the Inbox is named once, in Plainday's settings: the index says what waits
     assert.equal(TaskIds.FOLDERS, undefined);
     assert.equal(tr.makeIndex(VAULT).inInbox("Inbox/Desk lamp.md"), true, "where Plainday's settings aren't loaded, the default Inbox");
     const ix = tr.makeIndex(VAULT, { inSystem: SYSTEM, inInbox: () => false });
-    assert.deepEqual(plain(tr.ownNoteProblems([{ path: DAY, date: "2026-09-17", text: "- [x] Lamp [[Kestrel|⭕]] [[Desk lamp|⋯]]" }], ix)), []);
+    assert.deepEqual(plain(tr.ownNoteProblems([{ path: DAY, date: "2026-09-17", text: "- [x] Lamp [[Kestrel|⭕]] [[Desk lamp|📝]]" }], ix)), []);
 });
 
 // ------------------------------------------------------------------ review round 2
@@ -680,17 +680,17 @@ test("a row with a dead link finds its entry on an archived project, or on a lin
     assert.deepEqual(on("- [x] Task [[Kestrel|⭕]]\n\t- 9:00am - 9:30am"), [], "other times aren't that row's");
 });
 
-test("a task line with a ⋯ and no ⭕ is Unassigned and isn't listed: the check that a task's lines name one project passes over it (rule 4)", () => {
+test("a task line with a 📝 and no ⭕ is Unassigned and isn't listed: the check that a task's lines name one project passes over it (rule 4)", () => {
     const model = () => ({ problems: [], projectProblems: [], entries: [], billing: null });
     const list = (one, two) => {
         const m = model();
         tr.addTaskProblems(m, index, [{ path: DAY, kind: "day", date: "2026-09-17", text: one }, { path: DAY.replace("17", "18"), kind: "day", date: "2026-09-18", text: two }], TaskIds);
         return plain(m.problems.filter((p) => p.rule === "project").map((p) => p.line));
     };
-    assert.deepEqual(list("- [>] Draft [[Kestrel|⭕]] ^abc123", "- [ ] Draft [[Pick fonts|⋯]] ^abc123"), []);
-    assert.deepEqual(list("- [>] Draft [[Kestrel|⭕]] ^abc123", "- [ ] Draft [[Imogen|⋯]] ^abc123"), [], "any ⋯: one to a note outside the system");
-    assert.deepEqual(list("- [>] Draft [[Kestrel|⭕]] ^abc123", "- [ ] Draft [[Nothing there|⋯]] ^abc123"), [], "or to a note that isn't there");
-    assert.deepEqual(list("- [>] Draft [[Kestrel|⭕]] ^abc123", "- [ ] Draft ^abc123"), [1, 1], "with no ⋯, as today: one line counts toward no project while another does");
+    assert.deepEqual(list("- [>] Draft [[Kestrel|⭕]] ^abc123", "- [ ] Draft [[Pick fonts|📝]] ^abc123"), []);
+    assert.deepEqual(list("- [>] Draft [[Kestrel|⭕]] ^abc123", "- [ ] Draft [[Imogen|📝]] ^abc123"), [], "any 📝: one to a note outside the system");
+    assert.deepEqual(list("- [>] Draft [[Kestrel|⭕]] ^abc123", "- [ ] Draft [[Nothing there|📝]] ^abc123"), [], "or to a note that isn't there");
+    assert.deepEqual(list("- [>] Draft [[Kestrel|⭕]] ^abc123", "- [ ] Draft ^abc123"), [1, 1], "with no 📝, as today: one line counts toward no project while another does");
     assert.deepEqual(list("- [>] Draft [[Kestrel|⭕]] ^abc123", "- [ ] Draft [[Pinecrest|⭕]] ^abc123"), [1, 1], "two projects, as today");
 });
 
@@ -705,20 +705,20 @@ test("a `parent` stays off the timesheet and out of Fix first: it changes nothin
 
 test("a disagreement reaches the outer project's note, through a sub-project with no time of its own", () => {
     const ix = tr.makeIndex([...VAULT.filter((n) => n.path !== CAT), { path: CAT, tags: ["project"] }, { path: "Projects/Freelance/Kestrel/Catalog/Shot list.md", tags: ["task"] }], { inSystem: SYSTEM });
-    const m = tr.build([day("- [x] Call [[Pinecrest|⭕]] [[Shot list|⋯]]")], ix);
+    const m = tr.build([day("- [x] Call [[Pinecrest|⭕]] [[Shot list|📝]]")], ix);
     assert.equal(m.parent.get(CAT), KES, "the note's project is in the model, and so is what's above it");
     assert.ok(tr.render(m, { kind: "project", path: KES }, "s", link).includes("is filed under [[Catalog]]"));
 });
 
-test("two ⋯ notes through the report's own check: a ↗ is never a line's note", () => {
+test("two 📝 notes through the report's own check: a ↗ is never a line's note", () => {
     const m = { problems: [], projectProblems: [], entries: [], billing: null };
     const run = (two) => {
         m.problems.length = 0;
-        tr.addTaskProblems(m, index, [{ path: DAY, kind: "day", date: "2026-09-17", text: "- [>] Draft [[Kestrel|⭕]] [[Pick fonts|⋯]] ^w2h5nf" }, { path: DAY.replace("17", "18"), kind: "day", date: "2026-09-18", text: two }], TaskIds);
+        tr.addTaskProblems(m, index, [{ path: DAY, kind: "day", date: "2026-09-17", text: "- [>] Draft [[Kestrel|⭕]] [[Pick fonts|📝]] ^w2h5nf" }, { path: DAY.replace("17", "18"), kind: "day", date: "2026-09-18", text: two }], TaskIds);
         return plain(m.problems.filter((p) => p.rule === "ownNotes").length);
     };
     assert.equal(run("- [x] Draft [[Kestrel|⭕]] [[2026-09-17 Printer call|↗]] ^w2h5nf"), 0);
-    assert.equal(run("- [x] Draft [[Kestrel|⭕]] [[2026-09-17 Printer call|⋯]] ^w2h5nf"), 2);
+    assert.equal(run("- [x] Draft [[Kestrel|⭕]] [[2026-09-17 Printer call|📝]] ^w2h5nf"), 2);
 });
 
 test("a mark on a sub-task in a project note is on the note's project, whatever its own ⭕ names", () => {

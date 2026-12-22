@@ -794,7 +794,7 @@ test("New event log run from a note it doesn't write: that note gets its step be
     const cm = s.open(OTHER);
     const day = s.vault.get(HOME);
     await s.U.command("NewEventLog", async () => {
-        await s.write(HOME, (t) => `${t}- [<] Kestrel standup [[2026-09-17 Kestrel standup|⋯]]\n`);
+        await s.write(HOME, (t) => `${t}- [<] Kestrel standup [[2026-09-17 Kestrel standup|📝]]\n`);
         s.vault.set(LOG, "---\ntags: [log]\n---\n");
         s.U.made(s.fileOf(LOG));
         s.U.leaving();
@@ -870,7 +870,7 @@ const addProjectLink = async (s, day) => {
         const file = s.fileOf(OTHER);
         await s.U.rename(file, MOVED);
         await s.U.frontMatter(file, (f) => { f.parent = "[[Pinecrest]]"; });
-        s.edit(day, 0, day.state.doc.toString().indexOf(" ^w2h5nf"), "- [ ] Draft the wireframes [[Pinecrest|⭕]] [[Draft wireframes|⋯]]");
+        s.edit(day, 0, day.state.doc.toString().indexOf(" ^w2h5nf"), "- [ ] Draft the wireframes [[Pinecrest|⭕]] [[Draft wireframes|📝]]");
     });
 };
 
@@ -1134,15 +1134,15 @@ function tabs({ lag = 0 } = {}) {
         });
         return p;
     };
-    // New event log, run from the note the tab shows: the ⋯ on the day's event line, through its editor when the tab
+    // New event log, run from the note the tab shows: the 📝 on the day's event line, through its editor when the tab
     // shows the day, else on disk, as Schedule.rewrite writes a note that isn't open; then the log made and opened
     const newEventLog = async () => {
         await U.command("NewEventLog", async () => {
             if (leaf.view.file.path === HOME) {
                 const cm = leaf.view.editor.cm, at = cm.state.doc.toString().indexOf("Kestrel standup") + "Kestrel standup".length;
-                leaf.view.editor.replaceRange(" [[2026-09-17 Kestrel standup|⋯]]", at, at);
+                leaf.view.editor.replaceRange(" [[2026-09-17 Kestrel standup|📝]]", at, at);
             } else {
-                const before = vault.get(HOME), after = before.replace("Kestrel standup", "Kestrel standup [[2026-09-17 Kestrel standup|⋯]]");
+                const before = vault.get(HOME), after = before.replace("Kestrel standup", "Kestrel standup [[2026-09-17 Kestrel standup|📝]]");
                 U.wrote(fileOf(HOME), before, after);
                 vault.set(HOME, after);
             }
@@ -1200,7 +1200,7 @@ for (const lag of [0, 30]) test(`New project: ⌘Z in the note it opened puts it
     assert.deepEqual(s.notices, []);
 });
 
-for (const lag of [0, 30]) test(`New event log: ⌘Z in the log takes the ⋯ off the day's line through the day's own history, puts the log in the trash, and shows the day; ⇧⌘Z there puts both back and opens the log again${lag ? ", with the tab a moment behind openFile" : ""}`, async () => {
+for (const lag of [0, 30]) test(`New event log: ⌘Z in the log takes the 📝 off the day's line through the day's own history, puts the log in the trash, and shows the day; ⇧⌘Z there puts both back and opens the log again${lag ? ", with the tab a moment behind openFile" : ""}`, async () => {
     const s = tabs({ lag });
     await s.start();
     let takes = 0;
@@ -1208,19 +1208,19 @@ for (const lag of [0, 30]) test(`New event log: ⌘Z in the log takes the ⋯ of
     s.U.takeBack = (...a) => { takes++; return takeBack(...a); };
     await s.newEventLog();
     const after = s.vault.get(HOME);
-    assert.match(after, /Kestrel standup \[\[2026-09-17 Kestrel standup\|⋯\]\]/);
+    assert.match(after, /Kestrel standup \[\[2026-09-17 Kestrel standup\|📝\]\]/);
     assert.equal(s.shows(), LOG);
     assert.ok(s.kept.has(HOME), "the day's history, kept as the log took its tab");
     undo(s.cm());
     await s.settle();
     assert.equal(s.shows(), HOME);
-    assert.equal(s.vault.get(HOME), DAY, "the ⋯ off");
+    assert.equal(s.vault.get(HOME), DAY, "the 📝 off");
     assert.equal(s.vault.get(LOG), undefined, "the log in the trash");
     assert.equal(takes, 1, "the record taken back once");
     assert.equal(s.records()[0].flips.length, 2, "by the day's own history: no flip of its own");
     redo(s.cm());
     await s.settle();
-    assert.equal(s.vault.get(HOME), after, "the ⋯ back");
+    assert.equal(s.vault.get(HOME), after, "the 📝 back");
     assert.ok(s.vault.get(LOG), "the log made again");
     assert.equal(s.shows(), LOG, "and opened");
     undo(s.cm());
@@ -1294,7 +1294,7 @@ test("a synced write into the open new note: the first ⌘Z takes it back, as in
     assert.equal(s.vault.get(p.path), undefined);
 });
 
-test("the day's history not given back (its length changed meanwhile): ⌘Z in the log still takes the ⋯ off and the log back, from the log", async () => {
+test("the day's history not given back (its length changed meanwhile): ⌘Z in the log still takes the 📝 off and the log back, from the log", async () => {
     const s = tabs();
     await s.start();
     await s.newEventLog();
@@ -1303,7 +1303,7 @@ test("the day's history not given back (its length changed meanwhile): ⌘Z in t
     undo(s.cm());
     await s.settle();
     assert.equal(s.shows(), HOME);
-    assert.equal(s.vault.get(HOME), `${DAY}- [ ] Synced in\n`, "the ⋯ off, the synced line kept");
+    assert.equal(s.vault.get(HOME), `${DAY}- [ ] Synced in\n`, "the 📝 off, the synced line kept");
     assert.equal(s.vault.get(LOG), undefined);
     assert.deepEqual(s.notices, []);
 });
@@ -1314,7 +1314,7 @@ test("a log that was there already: the command made nothing, so ⌘Z in it acts
     s.vault.set(LOG, "---\ntags:\n  - log\n---\nNotes\n");
     await s.U.command("NewEventLog", async () => {
         const cm = s.cm(), at = cm.state.doc.toString().indexOf("Kestrel standup") + "Kestrel standup".length;
-        s.leaf.view.editor.replaceRange(" [[2026-09-17 Kestrel standup|⋯]]", at, at);
+        s.leaf.view.editor.replaceRange(" [[2026-09-17 Kestrel standup|📝]]", at, at);
         // EventLog.make found the log there (made: false), and opens it
         await s.leaf.openFile(s.fileOf(LOG));
         s.U.opened(s.leaf, s.fileOf(LOG), "EventLog");
@@ -1333,7 +1333,7 @@ for (const trip of ["back", "again", "each"]) test(`New event log run from a pro
     await s.start(KESTREL);
     await s.newEventLog();
     const after = s.vault.get(HOME), log = s.vault.get(LOG);
-    assert.match(after, /Kestrel standup \[\[2026-09-17 Kestrel standup\|⋯\]\]/);
+    assert.match(after, /Kestrel standup \[\[2026-09-17 Kestrel standup\|📝\]\]/);
     assert.equal(s.shows(), LOG, "the log took the tab");
     if (trip === "again") await s.leaf.openFile(s.fileOf(KESTREL));
     else await s.leaf.history.back();

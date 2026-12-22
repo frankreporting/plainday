@@ -113,7 +113,7 @@ test("fromModel: each kind of project Problem, billing from the model's invoices
         "Task lines disagree · Brief",
         "Task lines disagree · Plan",
         "Task in two notes · 2026-09-06",
-        "Two ⋯ notes on one task · 2026-09-06",
+        "Two 📝 notes on one task · 2026-09-06",
     ]);
     assert.equal(log.fromModel(model, link).find((g) => g.kind === "Task lines disagree" && g.name === "Plan").count, 2);
 });

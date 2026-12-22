@@ -11,7 +11,7 @@ import { app, plainday } from "../host.js";
  * @typedef {{ path: string, line: number, text: string }} ListedLine
  *
  * A line the backfill changes (settle): the line, and what it becomes: its box, its forward date (null for none),
- * the task's ID, and the notes whose ⋯ comes off it. `before` and `after` are the line as written now and once it's
+ * the task's ID, and the notes whose 📝 comes off it. `before` and `after` are the line as written now and once it's
  * changed.
  * @typedef {{ l: ChangeLine, box: string, forward: string | null, id: string, drop: TFile[], before: string, after: string }} Filled
  *
@@ -23,7 +23,7 @@ import { app, plainday } from "../host.js";
  * @typedef {{ note: TFile, links: string[] }} Removed
  *
  * What a run found: the tasks it changes, each a list of the lines it changes; the task notes it removes; the
- * tasks it leaves alone; the day's [>] lines with no ID and no ⋯, only counted; and with a dry run, what the report
+ * tasks it leaves alone; the day's [>] lines with no ID and no 📝, only counted; and with a dry run, what the report
  * would read afterwards: the hours that would move, project by project, and the task Problems it would list
  * that it doesn't now. A write adds the notes it couldn't write (`failed`), the lines that changed meanwhile
  * (`missed`), and what a second run found (`again`), whose `tasks` and `removed` are empty once it's all written.
@@ -35,10 +35,10 @@ import { app, plainday } from "../host.js";
  * }} Backfill
  */
 export default class TaskBackfill {
-    // The one-time backfill of task IDs (OBS-188), run from the developer console, as the ⋯/↗ conversion was
+    // The one-time backfill of task IDs (OBS-188), run from the developer console, as the 📝/↗ conversion was
     // (TaskIds.linkBackPass): `await plainday.TaskBackfill.run()` for the dry run, `run({ write: true })` to
     // write. A task's lines are the ones DueDate writes (TaskChange.find without the family): top-level checklist
-    // lines joined by the task's ID or by the note their ⋯ links. One rule: they end up the way Schedule and
+    // lines joined by the task's ID or by the note their 📝 links. One rule: they end up the way Schedule and
     // CheckOff leave them (Brian, 2026-11-28).
     //   Every line gets the task's ID: the one a line already has, else a new one.
     //   Its lines in daily, weekly, monthly and yearly notes go in date order. The last keeps its box; each earlier
@@ -51,7 +51,7 @@ export default class TaskBackfill {
     // A task whose lines all carry its ID already only gets the dates its day's [>] lines lack. A task with one
     // line needs no ID and is left alone, and so is anything uncertain, listed with why. Event lines, nested
     // lines and Archive are never written. A task note left with nothing below its properties goes to the trash,
-    // its ⋯ taken off the task's lines, once those lines share the ID (Brian, 2026-11-28).
+    // its 📝 taken off the task's lines, once those lines share the ID (Brian, 2026-11-28).
 
     // The box a line takes when its task is finished: done or canceled
     static FINISHED = "xX-";
@@ -111,14 +111,14 @@ export default class TaskBackfill {
         // The lines of each task settled or listed so far
         /** @type {Set<string>} */
         const claimed = new Set();
-        // A line with an ID first: the search from a task's ID reaches all its lines, a day's nested [>] line and the ⋯
-        // it carries included, where one from a ⋯ alone finds only the top-level lines that share it, so the order of
+        // A line with an ID first: the search from a task's ID reaches all its lines, a day's nested [>] line and the 📝
+        // it carries included, where one from a 📝 alone finds only the top-level lines that share it, so the order of
         // the notes can't split a task (the sort keeps it otherwise)
         seeds.sort((a, b) => Number(b.id) - Number(a.id));
         for (const seed of seeds) {
             if (held.has(key(seed))) continue;
             const found = await change.find({ file: seed.file, at: seed.at }, { family: false, map });
-            // A nested task's line that links the note with its own ⋯ isn't a line of the task (OBS-194): only a day's
+            // A nested task's line that links the note with its own 📝 isn't a line of the task (OBS-194): only a day's
             // nested [>] line, by the task's ID, is
             const lines = found.lines.filter((l) => tr.eventKind(l.seen) === null && !(l.sub && !T.idOf(l.seen)));
             for (const l of lines) held.add(key(l));
@@ -177,20 +177,20 @@ export default class TaskBackfill {
         if (periodic.some((p, i) => i && p.start === periodic[i - 1].start)) return leave("two of its lines in notes that start on the same day");
         const others = lines.filter((l) => tasks.kindOf(l.file) === "other");
         // A task's ID is one that a sent line carries (rule 2): lines that only share a block ID of their own are joined
-        // by their ⋯, and take the whole rule, keeping that ID
+        // by their 📝, and take the whole rule, keeping that ID
         const carry = lines.filter((l) => T.idOf(l.seen));
         const byId = ids.length === 1 && T.isTask(carry.map((l) => ({ task: l.seen.match(T.CHECKBOX)?.[1], text: l.seen })));
         // An older date comes off, so its task takes the whole rule, which dates every line that was sent
         const joined = byId && carry.length === lines.length && !dated;
-        // A line not joined by the task's ID joins by its ⋯ only to a task note: a task note is one task, but a log's
-        // follow-ups, or the lines that cite a plain note, are tasks of their own (the issue: lines "whose ⋯ links the
+        // A line not joined by the task's ID joins by its 📝 only to a task note: a task note is one task, but a log's
+        // follow-ups, or the lines that cite a plain note, are tasks of their own (the issue: lines "whose 📝 links the
         // same task note")
         for (const l of lines) {
             if (byId && T.idOf(l.seen)) continue;
-            for (const n of this.dotted(l)) if (!(await plainday.TaskChange.isTaskNote(n, memo))) return leave("lines joined by a ⋯ to a note that isn't a task note");
+            for (const n of this.dotted(l)) if (!(await plainday.TaskChange.isTaskNote(n, memo))) return leave(`lines joined by a ${plainday.AddTaskNote.constructor.NOTE_MARK} to a note that isn't a task note`);
         }
-        // One task note at most: lines that link two notes with ⋯ may be two tasks
-        if (new Set(lines.flatMap((l) => this.dotted(l).map((n) => n.path))).size > 1) return leave("its lines link two different notes with ⋯");
+        // One task note at most: lines that link two notes with 📝 may be two tasks
+        if (new Set(lines.flatMap((l) => this.dotted(l).map((n) => n.path))).size > 1) return leave(`its lines link two different notes with ${plainday.AddTaskNote.constructor.NOTE_MARK}`);
         const id = ids[0] ?? this.newId(taken);
         taken.add(id.toLowerCase());
         /** @type {Map<ChangeLine, { box: string, forward: string | null }>} */
@@ -236,7 +236,7 @@ export default class TaskBackfill {
     }
 
     // `text`, line `f.l` as it is now, as `f` says it becomes: its box, its forward date, the task's ID, and
-    // without the ⋯ to each note in `f.drop`. A box, date or ID it has already stays as written.
+    // without the 📝 to each note in `f.drop`. A box, date or ID it has already stays as written.
     /**
      * @param {string} text
      * @param {Filled} f
@@ -253,7 +253,7 @@ export default class TaskBackfill {
         if ((T.forwardOf(t)?.raw ?? null) !== f.forward) t = T.withForward(t, f.forward);
         t = T.withId(t, f.id);
         if (f.drop.length) {
-            const links = T.splitRun(t).items.filter((i) => /\|\s*⋯\s*\]\]$/u.test(i) && f.drop.some((n) => helper.isSameNote(this.target(i, f.l.file.path), n)));
+            const links = T.splitRun(t).items.filter((i) => T.OWN_NOTE.test(i) && f.drop.some((n) => helper.isSameNote(this.target(i, f.l.file.path), n)));
             if (links.length) t = helper.withHome(t, null, links, { inRun: true });
         }
         return t;
@@ -293,17 +293,17 @@ export default class TaskBackfill {
         return { linkpath: m[1].trim(), line: rest + l.seen.slice(text.length) };
     }
 
-    // The notes a line's ⋯ links
+    // The notes a line's 📝 links
     /**
      * @param {ChangeLine} l
      * @returns {TFile[]}
      */
     dotted(l) {
         const T = plainday.TaskIds.constructor;
-        return T.splitRun(l.seen).items.filter((i) => /\|\s*⋯\s*\]\]$/u.test(i)).map((i) => this.target(i, l.file.path)).filter((n) => !!n);
+        return T.splitRun(l.seen).items.filter((i) => T.OWN_NOTE.test(i)).map((i) => this.target(i, l.file.path)).filter((n) => !!n);
     }
 
-    // The task notes of a task's `lines` that only tied them together (Brian, 2026-11-28): linked by a line's ⋯,
+    // The task notes of a task's `lines` that only tied them together (Brian, 2026-11-28): linked by a line's 📝,
     // in Projects or the Inbox, with nothing below their properties but headings and blank lines, and a `due` that's
     // empty or the day every 🚩 on the lines names. Each with the other notes that link it.
     /**
@@ -326,7 +326,7 @@ export default class TaskBackfill {
             if (raw.slice(end + 1).some((x) => x.trim() && !/^#{1,6}\s/.test(x))) continue;
             const due = tr.dueIn(raw.join("\n"));
             if (flags.size > 1 || (due ? !flags.has(due) : false) || (!due && raw.slice(1, Math.max(end, 1)).some((x) => /^due\s*:\s*\S/.test(x)))) continue;
-            // Every other link to it: those of its notes beyond the task's lines' ⋯
+            // Every other link to it: those of its notes beyond the task's lines' 📝
             const counts = /** @type {Record<string, Record<string, number>>} */ (app.metadataCache.resolvedLinks ?? {});
             /** @type {string[]} */
             const links = [];
@@ -371,9 +371,9 @@ export default class TaskBackfill {
     }
 
     // Writes what `found` says in two passes, each note through its editor when it's open (TaskChange.rewrite, which
-    // refreshes a daily note's fold snapshot). First every line's box, forward date and ID, its ⋯ kept, so a run cut
-    // short leaves lines still tied by their ⋯, and the next run finishes. Then, for each task note it removes, once
-    // every line of its task went through, the ⋯ comes off those lines and the note goes to the trash. Resolves to the
+    // refreshes a daily note's fold snapshot). First every line's box, forward date and ID, its 📝 kept, so a run cut
+    // short leaves lines still tied by their 📝, and the next run finishes. Then, for each task note it removes, once
+    // every line of its task went through, the 📝 comes off those lines and the note goes to the trash. Resolves to the
     // notes it couldn't write and the lines that changed meanwhile, which stay as they are for the next run.
     /**
      * @param {Backfill} found
@@ -403,7 +403,7 @@ export default class TaskBackfill {
         return { failed: [...failed], missed: [...missed].map((l) => ({ path: l.file.path, line: l.at + 1, text: l.raw })) };
     }
 
-    // Writes `list`, note by note: with `drop`, the whole of each line's change, else all but taking its ⋯ off. A note
+    // Writes `list`, note by note: with `drop`, the whole of each line's change, else all but taking its 📝 off. A note
     // that can't be written goes in `failed` with its lines in `missed`, as does a line that changed meanwhile.
     /**
      * @param {Filled[]} list

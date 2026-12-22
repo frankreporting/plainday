@@ -86,7 +86,7 @@ export default class AddProjectLink {
             .replace(EVENT_TIME, "")
             .replace(/\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/gu, (m, /** @type {string} */ target, /** @type {string | undefined} */ alias) => {
                 const shown = (alias ?? target).trim();
-                return /^(?:⋯|↗|⭕|🗃|🚩)/u.test(shown) ? "" : shown;
+                return helper.constructor.MARK_LABEL.test(shown) ? "" : shown;
             })
             .replace(/\s+/g, " ").trim();
     }

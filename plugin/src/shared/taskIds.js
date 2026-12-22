@@ -77,13 +77,30 @@ export default class TaskIds {
     // written with a ➡️ before its date (before OBS-185's first test round) is read too, the ➡️ left
     // out of its label; a phone may drop the U+FE0F.
     static FORWARD = /^\[\[(?=[^\]|#]+#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]|[^\]]*\|\s*➡)([^\]|#]+)(?:#\^([A-Za-z0-9-]+))?\|\s*(?:➡️?\s*)?([^\]]*)\]\]$/u;
-    // One item of the run of links that ends a line: a 🚩, ⋯, ↗, ⭕ or
+    // What reads the mark for a line's own note, made from the one in Plainday's settings (`marks.note`,
+    // OBS-412) and made again only when that changes; without Plainday's settings it's a new vault's, 📝. A
+    // phone may add or drop the U+FE0F. The classes that read it each have a copy (noteLink.test.mjs).
+    /** @type {{ mark: string, TRAIL_ITEM: RegExp, NOTE_ITEM: RegExp, OWN_NOTE: RegExp } | null} */
+    static made = null;
+    static marked() {
+        const mark = plainday?.Settings?.get?.()?.marks?.note ?? "📝";
+        if (TaskIds.made?.mark === mark) return TaskIds.made;
+        const note = [...mark.replace(/\uFE0F/g, "")].map((c) => `\\u{${c.codePointAt(0).toString(16)}}\\uFE0F?`).join("");
+        TaskIds.made = {
+            mark,
+            TRAIL_ITEM: new RegExp(String.raw`(?:\[\[[^\]|]+\|\s*(?:🚩️?\s*\d{1,2}[./-]\d{1,2}\.?|➡️?[^\]]*|${note}|↗️?|⭕️?|🗃️?)\s*\]\]|\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]|(?:ℹ|🆓)️?)$`, "u"),
+            NOTE_ITEM: new RegExp(String.raw`\|\s*(?:${note}|↗)`, "u"),
+            OWN_NOTE: new RegExp(String.raw`\|\s*${note}\s*\]\]$`, "u"),
+        };
+        return TaskIds.made;
+    }
+    // One item of the run of links that ends a line: a 🚩, 📝, ↗, ⭕ or
     // 🗃️ link, a forward date (or one written with a ➡️), or the ℹ️ or 🆓 mark. The same pattern as
     // AddTaskNote.TRAIL_ITEM, read with trailItem as AddTaskNote's is; TaskIds' statics must load in an
     // empty vm context, so they can't reach AddTaskNote, and these are copies that taskIds.test.mjs
     // checks against it. The pattern takes a forward date by its shape, its name in group 1: runItem reads
     // the name, and a run is only ever walked with runItem.
-    static TRAIL_ITEM = /(?:\[\[[^\]|]+\|\s*(?:🚩️?\s*\d{1,2}[./-]\d{1,2}\.?|➡️?[^\]]*|⋯|↗️?|⭕️?|🗃️?)\s*\]\]|\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]|(?:ℹ|🆓)️?)$/u;
+    static get TRAIL_ITEM() { return TaskIds.marked().TRAIL_ITEM; }
     /** @param {string} text @returns {RegExpMatchArray | null} */
     static trailItem(text) {
         const item = text.match(TaskIds.TRAIL_ITEM);
@@ -109,8 +126,10 @@ export default class TaskIds {
         if (!own) throw new Error("TaskIds: no reader of periodic note names, and Plainday's isn't loaded");
         return own;
     }
-    // The items a forward date goes before: a line's note links, ⋯ and ↗ (OBS-382: after its ⭕ or 🗃️ and 🚩)
-    static NOTE_ITEM = /\|\s*(?:⋯|↗)/u;
+    // A line's own note link, as an item of the run (splitRun)
+    static get OWN_NOTE() { return TaskIds.marked().OWN_NOTE; }
+    // The items a forward date goes before: a line's note links, 📝 and ↗ (OBS-382: after its ⭕ or 🗃️ and 🚩)
+    static get NOTE_ITEM() { return TaskIds.marked().NOTE_ITEM; }
     static CHECKBOX = /^\s*[-*+]\s+\[(.)\]/;
     // The breadcrumb a line sent from a note had before OBS-181, in front of its text: a link to a
     // day, week, month or year, by name or path (its name read by oldForward). An event the calendar sync
@@ -200,7 +219,7 @@ export default class TaskIds {
     }
 
     // `line` with `link` as its forward date (null: none), in the order Plainday shows the links in (OBS-382): in
-    // place of one it has, else after the ⭕ or 🗃️ and the 🚩, before the note links (⋯ and ↗) that end the
+    // place of one it has, else after the ⭕ or 🗃️ and the 🚩, before the note links (📝 and ↗) that end the
     // line, the ID last
     /**
      * @param {string} line
@@ -234,14 +253,14 @@ export default class TaskIds {
         return { linkpath: m[2], label: m[3] ?? m[2].split("/").pop(), line: m[1] + line.slice(m[0].length) };
     }
 
-    // Whether the run that ends a line has a ⋯, wherever it links
+    // Whether the run that ends a line has a 📝, wherever it links
     /**
      * @param {string} line
      * @param {NameReader} [read]
      * @returns {boolean}
      */
     static hasOwnNote(line, read) {
-        return TaskIds.splitRun(line, read).items.some((i) => /\|\s*⋯\s*\]\]$/u.test(i));
+        return TaskIds.splitRun(line, read).items.some((i) => TaskIds.OWN_NOTE.test(i));
     }
 
     // A task's title, for matching lines written before IDs: its text before the links that end it, any
@@ -686,7 +705,7 @@ export default class TaskIds {
     //   compared(note): whether its lines are compared at all: a line in a task note, log or plain note
     //     isn't (Brian, 2026-10-25), so a subtask's day line can go its own way;
     //   resolve(linkpath, fromPath): the path a link points at, or null;
-    //   ownNote(text, path): the notes a line's ⋯ links, in the system (a ↗ is read by nobody).
+    //   ownNote(text, path): the notes a line's 📝 links, in the system (a ↗ is read by nobody).
     // Only top-level lines are a task's: at the left edge, since a line nested under a checklist line is
     // a sub-task (rule 5) and one under nothing but plain bullets isn't defined in the system. A nested task sent
     // on its own (OBS-254) is the one nested line that is, in a note (isNestedSent) or in a daily, weekly, monthly
@@ -697,7 +716,7 @@ export default class TaskIds {
     // projects), "open" (open twice), "finished" (done while open, or done on two days), "forward" (a
     // source's forward date points where the task isn't, or a day's [>] line's at a note with no line of the
     // task, OBS-354), "notes" (lines in two notes outside the periodic
-    // notes), "ownNotes" (two different ⋯ notes), "twice" (an ID twice in a note), "trailing" (text after
+    // notes), "ownNotes" (two different 📝 notes), "twice" (an ID twice in a note), "trailing" (text after
     // a task's ID, which Obsidian then doesn't read).
     /**
      * @template {CheckedNote} N
@@ -746,7 +765,7 @@ export default class TaskIds {
             const open = hits.filter(isOpen);
             const finished = hits.filter((h) => h.task === "x" || h.task === "-");
             // No line is let off (OBS-233): a project change writes every line of the task and refuses to move
-            // billed time, so two projects are always something to fix. A line with a ⋯ and no project is
+            // billed time, so two projects are always something to fix. A line with a 📝 and no project is
             // Unassigned and isn't listed (rule 4). A subtask's line under its task in a periodic note names no project
             // (isDayLine), so it isn't compared
             const named = hits.filter((h) => compared(h.note) && !(h.sub && h.kind !== "other")).map((h) => ({ h, project: projectOf(h.note, h.line, h.lines) ?? null })).filter((n) => n.project !== null || !TaskIds.hasOwnNote(n.h.text, read));
@@ -831,11 +850,11 @@ export default class TaskIds {
         return out;
     }
 
-    // Replaces every 🗒️ and 🔗 at the end of a line with ⋯ or ↗, once (Brian, 2026-10-26), in every
+    // Replaces every 🗒️ and 🔗 at the end of a line with 📝 or ↗, once (Brian, 2026-10-26), in every
     // note the system reads: the system's and Archive's, whose lines the task checks read. A link back
     // to the note the line was sent from becomes ↗: one whose note holds a line with the line's task ID,
     // or, from before IDs, a checklist line with its title (`byText`); one found by ID links that line,
-    // `[[Note#^id|↗]]`, as Schedule writes it (Brian, 2026-10-28). Every other one becomes ⋯. A
+    // `[[Note#^id|↗]]`, as Schedule writes it (Brian, 2026-10-28). Every other one becomes 📝. A
     // checklist line at the left edge of a periodic note whose only project link was that link back
     // gets the linked note's project as its ⭕, finished or archived or not, so its time keeps counting
     // there; time counts only under such a line (Brian, 2026-10-28), so no other line needs one.
@@ -852,6 +871,7 @@ export default class TaskIds {
      */
     async linkBackPass({ write = false } = {}) {
         const helper = plainday.AddTaskNote;
+        const noteMark = TaskIds.marked().mark;
         const tr = plainday.TimeReport;
         const index = tr.appIndex();
         /** @type {Map<string, string[]>} */
@@ -896,27 +916,27 @@ export default class TaskIds {
                     const there = dest ? await textOf(dest) : [];
                     const byId = !!id && there.find((l) => TaskIds.idOf(l)?.toLowerCase() === id.toLowerCase());
                     const byTitle = !byId && !!title && there.some((l) => TaskIds.CHECKBOX.test(l) && TaskIds.title(l) === title);
-                    const mark = byId || byTitle ? "↗" : "⋯";
+                    const mark = byId || byTitle ? "↗" : noteMark;
                     if (mark === "↗") { back = dest; byText = byTitle; review = byTitle || !sent(byId || ""); }
                     // A link back by ID links the task's line there, as Schedule writes it now
                     const target = byId && !m.target.includes("#") ? `${m.target}#^${TaskIds.idOf(byId)}` : m.target;
                     after = after.slice(0, m.from) + `[[${target}|${mark}]]` + after.slice(m.to);
-                    // As the report reads the line with every old mark a ⋯: which gives it no project
-                    dots = dots.slice(0, m.from) + `[[${m.target}|⋯]]` + dots.slice(m.to);
+                    // As the report reads the line with every old mark a 📝: which gives it no project
+                    dots = dots.slice(0, m.from) + `[[${m.target}|${noteMark}]]` + dots.slice(m.to);
                 }
                 // The ⭕ a link back gave it, on a checklist line at the left edge of a periodic note
-                // with no project link of its own and no ⋯ note in a project
+                // with no project link of its own and no 📝 note in a project
                 /** @type {TFile | null} */
                 let home = null;
                 const run = TaskIds.splitRun(after).items;
-                const own = run.filter((x) => /\|\s*⋯\s*\]\]$/u.test(x)).map((x) => x.match(/^\[\[([^\]|#]+)/)?.[1].trim());
+                const own = run.filter((x) => TaskIds.OWN_NOTE.test(x)).map((x) => x.match(/^\[\[([^\]|#]+)/)?.[1].trim());
                 // As the report reads a note's project: its folder
                 const ownHome = own.some((t) => { const n = t && app.metadataCache.getFirstLinkpathDest(t, file.path); return n && tr.projectOfNote(n.path, index); });
                 if (back && periodic && /^[-*+] \[.\]/.test(before) && !run.some((x) => /\|\s*(?:⭕|🗃)/u.test(x)) && !ownHome) {
                     home = helper.filedIn(back);
                     if (home) after = helper.withHome(after, helper.homeLink(home, helper.linktextFor(home)));
                 }
-                found.push({ path: file.path, line: i + 1, before, after, dots, mark: back ? "↗" : "⋯", note: back?.path ?? null, byText, review, home: home?.path ?? null, moves: [] });
+                found.push({ path: file.path, line: i + 1, before, after, dots, mark: back ? "↗" : noteMark, note: back?.path ?? null, byText, review, home: home?.path ?? null, moves: [] });
             }
             if (!found.length) continue;
             // Where the report counts this day's time before and after, so a line whose time would count
