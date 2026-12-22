@@ -158,8 +158,8 @@ export default class Billing {
     }
 
     // Whether `text` from a daily note reads as `cell`, a Billed entries cell: compared as stored, without
-    // the zero-width spaces defuse puts in, since what it escapes can change (OBS-238 left the report's
-    // freeze comments whole, which an invoice made before escaped)
+    // the zero-width spaces defuse puts in, since what it escapes can change (from OBS-238 to OBS-413 it
+    // left a freeze comment whole)
     /**
      * @param {TimeReport} tr
      * @param {unknown} text
@@ -194,13 +194,13 @@ export default class Billing {
         return out.map((c) => c.trim().replace(/\\\|/g, "|"));
     }
 
-    // A cell's text as it shows: without the %% comments that close in it
+    // A cell's text as it shows: without the %% and HTML comments that close in it
     /**
      * @param {unknown} cell
      * @returns {string}
      */
     shown(cell) {
-        return String(cell ?? "").replace(/%%.*?%%/g, " ").replace(/\s+/g, " ").trim();
+        return String(cell ?? "").replace(/%%.*?%%|<!--.*?-->/g, " ").replace(/\s+/g, " ").trim();
     }
 
     // ---------------------------------------------------------------- the Billed entries table
@@ -320,7 +320,7 @@ export default class Billing {
             const cells = this.cells(body);
             if (first) {
                 first = false;
-                // The header as it shows: a comment in it, such as a freeze for Selectable Tables (OBS-238), draws as nothing
+                // The header as it shows: a comment in it, such as Better Markdown Tables' settings (OBS-238, OBS-413), draws as nothing
                 const named = cells.map((c) => this.shown(c));
                 if (named[0].toLowerCase() === "date") {
                     head = named.length === Billing.HEAD.length && named.every((c, n) => c.toLowerCase() === Billing.HEAD[n].toLowerCase());

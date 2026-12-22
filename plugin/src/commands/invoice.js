@@ -4,7 +4,7 @@ import { app, plainday } from "../host.js";
 /** @import { FuzzyMatch, TFile } from "obsidian" */
 /** @import { Fold, FoldInfo, FoldView, MomentFn } from "../host.js" */
 /** @import TimeReport from "./timeReport.js" */
-/** @import { Entry, HeaderFreeze, Model, Money, ReportIndex } from "./timeReport.js" */
+/** @import { Entry, Model, Money, ReportIndex } from "./timeReport.js" */
 /** @import Billing from "../shared/billing.js" */
 /** @import { BilledChange, BilledRow, BillingEntry, HeldBack, InvoiceChange, InvoiceLine, Selection } from "../shared/billing.js" */
 /** @import Settings from "../shared/settings.js" */
@@ -34,13 +34,13 @@ import { app, plainday } from "../host.js";
  *
  * What an invoice note is written from (noteText): its properties, who it's from and who it bills,
  * the facts it prints, its Billed entries with the link text for a project, the descriptions you
- * typed, the check block's lines, and the freezes a rebuilt draft's tables held.
+ * typed, the check block's lines, and the settings comments a rebuilt draft's tables held.
  * @typedef {{
  *   id?: string, name: string, status?: string, parent?: string, clientLink?: string, billToLink?: string,
  *   invoiceDate: string, periodStart?: string, periodEnd?: string, minutes: number, cents: number, paid?: string | null,
  *   from: Party, billTo: Party, projectCode: string, requestedBy: string, terms: string, paymentNote: string,
  *   billed: BilledRow[], linkText: (path: string) => string, descriptions?: Map<string, string>,
- *   check: string[] | null, freezes?: Map<string, HeaderFreeze[]>,
+ *   check: string[] | null, tableComments?: Map<string, string[]>,
  * }} Draft
  */
 export default class Invoice {
@@ -283,10 +283,10 @@ export default class Invoice {
         const lines = (/** @type {string[]} */ list) => list.map(e).join("<br>");
         const fact = (/** @type {string} */ label, /** @type {string} */ value, strong = false) => `<p><span class="pm-invoice-label">${label}</span><br>${strong ? `<strong>${e(value)}</strong>` : e(value)}</p>`;
         const items = this.lines(d.billed, billing, tr, d.descriptions);
-        // The two tables, each under its heading, keep the freezes a rebuilt draft's tables held
-        // (`d.freezes`, TimeReport.freezesIn, OBS-238), so a freeze you set stays, and one Plainday set as
-        // its default before OBS-351 comes out. A table of yours in the payment note is left alone.
-        const frozen = (/** @type {string[]} */ lines) => tr.withFreezes(lines, d.freezes ?? /** @type {Map<string, HeaderFreeze[]>} */ (new Map()));
+        // The two tables, each under its heading, keep the hidden comments a rebuilt draft's tables started
+        // with (`d.tableComments`, TimeReport.commentsIn, OBS-238), so a freeze you set stays. A table of
+        // yours in the payment note is left alone.
+        const kept = (/** @type {string[]} */ lines) => tr.withComments(lines, d.tableComments ?? /** @type {Map<string, string[]>} */ (new Map()));
         const facts = [
             ...(d.requestedBy ? [fact("Requested by", d.requestedBy)] : []),
             ...(d.projectCode ? [fact("Project code", d.projectCode)] : []),
@@ -307,13 +307,13 @@ export default class Invoice {
             `<div class="pm-invoice-facts">${facts.join("")}</div>`,
             "</div>",
             "",
-            ...frozen([Invoice.HEADING, "", ...tr.table(["Line item", "Qty", "Rate", "Amount"], [null, "right", "right", "right"], [
+            ...kept([Invoice.HEADING, "", ...tr.table(["Line item", "Qty", "Rate", "Amount"], [null, "right", "right", "right"], [
                 ...items.map((r) => [`${r.label} — ${r.description}`, tr.hours(r.minutes), r.rate, tr.money(r.amount)]),
                 ["**Total**", `**${tr.hours(d.minutes)}**`, "", `**${tr.money(d.cents)}**`],
             ])]),
             "",
             ...(d.paymentNote ? [tr.defuse(d.paymentNote), ""] : []),
-            ...frozen(billing.billedLines(d.billed, tr, d.linkText)),
+            ...kept(billing.billedLines(d.billed, tr, d.linkText)),
         ];
         return out.join("\n") + "\n";
     }
@@ -1645,8 +1645,8 @@ export default class Invoice {
             terms: String(tr.prop(props, "terms") ?? "").trim() || settings.terms, paymentNote: settings.paymentNote,
             billed: entries, linkText, descriptions: this.keepDescriptions(text, invoice.rows.map((r) => ({ ...r })), billing, tr),
             check: this.beforeSending(sel, tr, billed),
-            // The freezes its tables hold now, so one you set or took off stays (OBS-238)
-            freezes: tr.freezesIn(this.split(text).body.split(/\r?\n/)),
+            // The settings its tables hold now, so a freeze you set or took off stays (OBS-238)
+            tableComments: tr.commentsIn(this.split(text).body.split(/\r?\n/)),
         };
         // Who it bills too, so a draft from before OBS-109 moves to its project's `bill_to`; its name stays
         const front = this.rebuiltFront(this.split(text).front, billed, linkText, { period_start: sel.entries[0].date, hours: tr.hours(minutes), total: (cents / 100).toFixed(2) });

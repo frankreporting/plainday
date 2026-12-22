@@ -177,18 +177,6 @@ test("cell: the | in a link is escaped once", () => {
     assert.equal(tr.cell("a | b"), "a | b", "outside a link it's tableText's");
 });
 
-test("a freeze comment is kept whole, unless it's right after a % or a <", () => {
-    assert.equal(tr.defuse("Day %%freeze 2 1%%"), "Day %%freeze 2 1%%");
-    assert.equal(tr.defuse("%%freeze 2 1%% Day"), "%%freeze 2 1%% Day");
-    for (const text of ["Day %%%freeze 2 1%%", "Day <%%freeze 2 1%%"]) {
-        assert.ok(!tr.defuse(text).includes("%%"), text);
-        assert.equal(tr.withoutFreeze(text), text);
-    }
-    // One right after a comment that isn't one counts, though it starts inside it
-    assert.deepEqual(plain(tr.splitFreeze("<%%custom%%custom%%")), ["<%%custom", "%%custom%%", ""]);
-    assert.equal(tr.withoutFreeze("Day %%freeze 2 1%% %%default 2 1%%\tTasks"), "Day Tasks");
-});
-
 // ---------------------------------------------------------------- the rest
 
 test("Billing.folderOf refuses a folder name holding a control character", () => {

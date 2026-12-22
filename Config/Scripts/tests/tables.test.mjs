@@ -65,7 +65,10 @@ test("table: the same bytes Obsidian's table editor wrote for these tables (a fi
     assert.ok(tables.length >= 4);
     for (const { note, compact, obsidian } of tables) {
         const { rows, alignments } = shapeOf(compact);
-        assert.deepEqual(table(rows[0], alignments, rows.slice(1)), obsidian, note);
+        // Comments before the first column's name go in on their own, as the report puts back the ones it kept
+        const comments = tr.headerComments(compact[0]);
+        const head = [rows[0][0].slice(comments.length), ...rows[0].slice(1)];
+        assert.deepEqual([...tr.table(head, alignments, rows.slice(1), { comments })], obsidian, note);
     }
 });
 

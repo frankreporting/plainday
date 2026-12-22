@@ -171,11 +171,7 @@ import { app, plainday } from "../host.js";
  * A timesheet entry's status (sheet): its mark, its invoice's link, and whether an hourly invoice can bill it.
  * @typedef {{ mark: string, invoice: string, hourly: boolean }} SheetStatus
  *
- * A table's freeze, in rows and columns; what a header row's freeze comments hold (freezeOf); and where
- * a table is in some lines, under its heading (tablesIn).
- * @typedef {{ rows: number, columns: number }} Freeze
- * @typedef {{ kind: "default", rows: number, columns: number } | { kind: "custom", rows?: undefined, columns?: undefined }} FreezeLabel
- * @typedef {{ mark: Freeze | null, label: FreezeLabel | null }} HeaderFreeze
+ * Where a table is in some lines, under its heading (tablesIn).
  * @typedef {{ at: number, end: number, heading: string }} TableAt
  *
  * An edit to a note's text, by character offsets (renameHeading, placeBlock, blockEdits), or why
@@ -305,18 +301,10 @@ export default class TimeReport {
     static SHEET_HEADINGS = /^### (?:Billable time: # hrs(?: · 🆓 time: # hrs)?|🆓 time: # hrs)$/u;
     // An invoice's status as the mark in its links, in the timesheets and on the project's note (OBS-117)
     static INVOICE_MARK = { draft: "✏️", sent: "🕒", paid: "✅", canceled: "❌" };
-    // Freezing tables for the Better Markdown Tables plugin, once Selectable Tables (OBS-238). A freeze is
-    // that plugin's mark in a table's header row, `%%freeze 2 1%%` for 2 rows and 1 column, read as its
-    // src/editor/freeze-mark.ts reads it: the first one counts, spaces inside are fine, and one in a code
-    // span is text. A table with none takes that plugin's own default (OBS-351). Until OBS-351 the report
-    // wrote a default of its own, from Settings → Plainday → Tables, and a label beside each freeze saying
-    // whose it was: `%%default 2 1%%`, its default, or `%%custom%%`, yours. It still reads both labels, so
-    // its old default comes out. FREEZE_COMMENT is a comment as the report wrote it, which defuse leaves
-    // whole: never next to another `%`, or after a `<` (Templater's `<%`), which splitFreeze checks.
-    static FREEZE_MARK = /%%\s*freeze\s+(\d+)\s+(\d+)\s*%%/;
-    static FREEZE_LABEL = /%%\s*(?:default\s+(\d+)\s+(\d+)|custom)\s*%%/;
-    static FREEZE_COMMENT = /%%(?:freeze \d+ \d+|default \d+ \d+|custom)%%(?!%)/;
-    static FREEZE_COMMENTS = new RegExp(TimeReport.FREEZE_COMMENT.source, "g");
+    // The hidden comments a table's header row starts with, before its first column's name: `<!-- … -->` and
+    // `%%…%%`, one or more. Better Markdown Tables keeps a table's own settings there, such as its freeze,
+    // and the report keeps them through its rewrites without reading what they say (OBS-238, OBS-413).
+    static HEADER_COMMENTS = /^(?:\s*(?:<!--.*?-->|%%.*?%%))+/;
     static ROUND_TO = 15;
     static LONG_MINUTES = 12 * 60;
     // Time under a sub-task isn't counted, only listed (Brian, 2026-10-30): counting it too would leave
@@ -2858,38 +2846,16 @@ export default class TimeReport {
         return plainday?.Dates?.range(from, to) ?? `${this.md(from)}-${this.md(to)}`;
     }
 
-    // The text split around its freeze comments, [text, comment, text, …, text], as a split on
-    // FREEZE_COMMENT would: one right after a `%` or a `<` isn't one. That's checked here, since older
-    // iPhones can't run a lookbehind (OBS-199).
-    /**
-     * @param {string} text
-     * @returns {string[]}
-     */
-    splitFreeze(text) {
-        const re = TimeReport.FREEZE_COMMENTS, parts = /** @type {string[]} */ ([]);
-        let at = 0;
-        re.lastIndex = 0;
-        for (let m; (m = re.exec(text));) {
-            if (m.index > 0 && "%<".includes(text[m.index - 1])) { re.lastIndex = m.index + 1; continue; }
-            parts.push(text.slice(at, m.index), m[0]);
-            at = re.lastIndex;
-        }
-        parts.push(text.slice(at));
-        return parts;
-    }
-
     // Text quoted from notes can't open a comment in the report and hide its end marker, or run as Templater.
     // Running it twice changes nothing more (OBS-184: a table's cells are defused before they're measured,
     // and the report's lines again after): `%%%` becomes `%`, a zero-width space, `%`, another, `%`, with no `%%` left.
-    // A table's freeze comments are left whole (OBS-238): each closes itself, so it can't hide what follows.
     /**
      * @param {unknown} text
      * @returns {string}
      */
     defuse(text) {
-        return this.splitFreeze(String(text ?? "")).map((part, i) => (i % 2 ? part
-            : part.replace(/%(?=%)/g, "%\u200B").replace(/<!--/g, "<\u200B!--").replace(/-->/g, "--\u200B>")
-                .replace(/<%/g, "<\u200B%"))).join("");   // Templater syntax, which a device could run when the note syncs in
+        return String(text ?? "").replace(/%(?=%)/g, "%\u200B").replace(/<!--/g, "<\u200B!--").replace(/-->/g, "--\u200B>")
+            .replace(/<%/g, "<\u200B%");   // Templater syntax, which a device could run when the note syncs in
     }
 
     // Totals in minutes, plus Earned in cents for entries whose project has an hourly rate, and
@@ -3119,21 +3085,21 @@ export default class TimeReport {
     //   - A cell has one space before its text and the rest after it; right-aligned, the rest before it
     //     and one after; centered, split, with the extra one after. The second row fills each column
     //     with dashes, with the alignment's colons.
-    //   - `freeze` is the freeze comments for the header (freezeHeader), which go at the start of its first
-    //     cell, where Selectable Tables' commands put a mark, and are measured with it (OBS-238).
+    //   - `comments` is the hidden comments for the header (headerComments), which go at the start of its
+    //     first cell and are measured with it (OBS-238). They go in as they are, after the cells are defused.
     /**
      * @param {string[]} head
      * @param {(string | null)[]} align
      * @param {unknown[][]} rows
-     * @param {{ freeze?: string }} [options]
+     * @param {{ comments?: string }} [options]
      * @returns {string[]}
      */
-    table(head, align, rows, { freeze = "" } = {}) {
-        if (freeze) head = [`${freeze} ${head[0] ?? ""}`, ...head.slice(1)];
+    table(head, align, rows, { comments = "" } = {}) {
         const lines = [head, ...rows].map((row) => {
             if (row.length > align.length) throw new Error(`TimeReport.table: a row of ${row.length} cells in a table of ${align.length} columns`);
             return align.map((_, i) => this.defuse(String(row[i] ?? "")).trim());
         });
+        if (comments) lines[0][0] = `${comments} ${lines[0][0]}`.trim();
         const width = align.map((_, i) => Math.max(5, ...lines.map((row) => row[i].length + 2)));
         /** @type {(text: string, i: number) => string} */
         const cell = (text, i) => {
@@ -3923,58 +3889,28 @@ export default class TimeReport {
         return lines.length ? [TimeReport.PROBLEMS, ...lines.map((l) => `> ${l}`), ""] : [];
     }
 
-    // ---------------------------------------------------------------- freezing tables (OBS-238, OBS-351)
-    // A table the system writes gets no freeze of its own, so Better Markdown Tables' default freezes it,
-    // and a freeze you set on one table yourself is kept through every rewrite. Before a block or an
-    // invoice is written, each new table's header gets what its old one held (freezeHeader), matched by
-    // the heading above it. A table of yours outside the block is never touched.
+    // ---------------------------------------------------------------- a table's own settings (OBS-238, OBS-413)
+    // Better Markdown Tables keeps a table's settings, such as a freeze, in hidden comments before its first
+    // column's name. Before a block or an invoice is written, each new table's header gets the comments its
+    // old one started with, matched by the heading above it, so a freeze you set stays. What they say is
+    // that plugin's business. The system writes none of its own, and a table of yours outside the block is
+    // never touched.
 
-    // What a header row holds: { mark: { rows, columns } or null, label: { kind: "default", rows, columns },
-    // { kind: "custom" } or null }. The first mark counts, as in Selectable Tables, and code shows its text.
+    // The hidden comments a header row starts with, as written, or "". Not ones that could hide the block's
+    // end or run once they're written back: Templater's `<%`, or one kind of comment inside the other.
     /**
-     * @param {unknown} header
-     * @returns {HeaderFreeze}
-     */
-    freezeOf(header) {
-        const text = String(header ?? "").replace(/(`+)[^`]+\1/g, (code) => " ".repeat(code.length));
-        const mark = text.match(TimeReport.FREEZE_MARK), label = text.match(TimeReport.FREEZE_LABEL);
-        return {
-            mark: mark ? { rows: Number(mark[1]), columns: Number(mark[2]) } : null,
-            label: !label ? null : label[1] !== undefined ? { kind: "default", rows: Number(label[1]), columns: Number(label[2]) } : { kind: "custom" },
-        };
-    }
-
-    // The freeze mark a table's new header gets, from what its old header held (`old`, as freezeOf reads
-    // it, or null for a new table), or "" for none:
-    //   - nothing, or a freeze that still matches its default label (the default Plainday wrote before
-    //     OBS-351): none, so the table takes Better Markdown Tables' default;
-    //   - any other freeze (set with a command, typed, or labeled custom): that freeze;
-    //   - a label with no freeze (Unfreeze table on one of those): `%%freeze 0 0%%`, so it stays unfrozen.
-    // Labels aren't written any more: a freeze in a table Plainday writes is always yours.
-    /**
-     * @param {HeaderFreeze | null} old
+     * @param {string} header
      * @returns {string}
      */
-    freezeHeader(old) {
-        const { mark = null, label = null } = old ?? /** @type {Partial<HeaderFreeze>} */ ({});
-        if (!mark) return label ? "%%freeze 0 0%%" : "";
-        if (label?.kind === "default" && mark.rows === label.rows && mark.columns === label.columns) return "";
-        return `%%freeze ${mark.rows} ${mark.columns}%%`;
-    }
-
-    // A header cell without its freeze comments, each with the spaces after it
-    /**
-     * @param {unknown} text
-     * @returns {string}
-     */
-    withoutFreeze(text) {
-        return this.splitFreeze(String(text ?? "")).filter((_, i) => i % 2 === 0)
-            .map((part, i) => (i ? part.replace(/^[ \t]*/, "") : part)).join("").trim();
+    headerComments(header) {
+        const text = (this.tableCells(header)[0] ?? "").match(TimeReport.HEADER_COMMENTS)?.[0].trim() ?? "";
+        const mixed = (text.match(/<!--.*?-->|%%.*?%%/g) ?? []).some((c) => (c.startsWith("%%") ? /<!--|-->/ : /%%/).test(c));
+        return mixed || text.includes("<%") ? "" : text;
     }
 
     // How a table's heading is known from run to run: its numbers don't count (a timesheet's carry its
     // totals), and a timesheet's summary line is one heading whatever kinds of time it names, so its table
-    // keeps its freeze when its first 🆓 entry comes in (OBS-242)
+    // keeps its comments when its first 🆓 entry comes in (OBS-242)
     /**
      * @param {string} line
      * @returns {string}
@@ -4007,48 +3943,19 @@ export default class TimeReport {
         return out;
     }
 
-    // What the tables in `lines` hold in their header rows: Map(heading → [freezeOf, …]), in order. A
-    // timesheet from before OBS-242 has two tables, Billable time and 🆓 time, for the one it has now: a
-    // freeze you set on either carries over, the Billable table's when both have one.
+    // The hidden comments the tables in `lines` start with: Map(heading → [headerComments, …]), in order
     /**
      * @param {string[]} lines
-     * @returns {Map<string, HeaderFreeze[]>}
+     * @returns {Map<string, string[]>}
      */
-    freezesIn(lines) {
-        /** @type {Map<string, HeaderFreeze[]>} */
+    commentsIn(lines) {
+        /** @type {Map<string, string[]>} */
         const out = new Map();
         for (const { at, heading } of this.tablesIn(lines)) {
             if (!out.has(heading)) out.set(heading, []);
-            out.get(heading).push(this.freezeOfRow(lines[at], heading));
+            out.get(heading).push(this.headerComments(lines[at]));
         }
-        const two = out.get(TimeReport.SHEET_HEADING);
-        if (two?.length > 1) out.set(TimeReport.SHEET_HEADING, [two.find((f) => this.ownFreeze(f)) ?? two[0]]);
         return out;
-    }
-
-    // A header row's freeze (freezeOf). One you set on a timesheet from before OBS-242, whose Date and Time
-    // were two columns, counts one column fewer once it reached Time, so it ends at the same column.
-    /**
-     * @param {string} header
-     * @param {string} heading
-     * @returns {HeaderFreeze}
-     */
-    freezeOfRow(header, heading) {
-        const f = this.freezeOf(header);
-        if (heading !== TimeReport.SHEET_HEADING || !f.mark || !this.ownFreeze(f)) return f;
-        const time = this.tableCells(header).findIndex((c) => this.withoutFreeze(c) === "Time") + 1;
-        return time > 0 && f.mark.columns >= time ? { ...f, mark: { ...f.mark, columns: f.mark.columns - 1 } } : f;
-    }
-
-    // Whether a header's freeze (freezeOf) is one you set, which freezeHeader keeps and labels custom,
-    // rather than the default's or none
-    /**
-     * @param {HeaderFreeze} freeze
-     * @returns {boolean}
-     */
-    ownFreeze({ mark, label }) {
-        if (!mark) return !!label;
-        return !(label?.kind === "default" && mark.rows === label.rows && mark.columns === label.columns);
     }
 
     // A row's cells as written, padding included: a `\` escapes the character after it
@@ -4068,48 +3975,44 @@ export default class TimeReport {
         return out;
     }
 
-    // `lines` with each table's header frozen as freezeHeader says, from `old` (freezesIn of what's there
-    // now). A table matches the old one under the same heading, the first with the first. A table whose
-    // header changes is written again through `table`, so it stays padded.
+    // `lines`, new ones, with each table's header started by the comments in `old` (commentsIn of what's
+    // there now). A table matches the old one under the same heading, the first with the first. A table
+    // that gets some is written again through `table`, so it stays padded.
     /**
      * @param {string[]} lines
-     * @param {Map<string, HeaderFreeze[]>} old
+     * @param {Map<string, string[]>} old
      * @returns {string[]}
      */
-    withFreezes(lines, old) {
+    withComments(lines, old) {
         const out = lines.slice();
         /** @type {Map<string, number>} */
         const seen = new Map();
         for (const { at, end, heading } of this.tablesIn(lines)) {
             const n = seen.get(heading) ?? 0;
             seen.set(heading, n + 1);
+            const comments = old.get(heading)?.[n];
+            if (!comments) continue;
             const rows = out.slice(at, end + 1).map((l) => this.tableCells(l).map((c) => c.trim()));
             if (rows.length < 2 || !rows[1].every((c) => /^:?-+:?$/.test(c))) continue;
             // A row with more cells than the table has columns (a `\\|` typed in a description) is left as written
             if (rows.some((r) => r.length > rows[1].length)) continue;
-            const head = rows[0].map((c) => this.withoutFreeze(c));
-            const freeze = this.freezeHeader(old.get(heading)?.[n] ?? null);
-            if (!freeze && head.every((c, k) => c === rows[0][k])) continue;
             const align = rows[1].map((c) => (c.startsWith(":") ? (c.endsWith(":") ? "center" : "left") : c.endsWith(":") ? "right" : null));
-            out.splice(at, end - at + 1, ...this.table(head, align, rows.slice(2), { freeze }));
+            out.splice(at, end - at + 1, ...this.table(rows[0], align, rows.slice(2), { comments }));
         }
         return out;
     }
 
-    // `block` with its tables frozen, from the block in `content` (the note as it is now). With no freeze
-    // in the note, it's `block` as it is.
+    // `block` with its tables' own settings kept, from the block in `content` (the note as it is now)
     /**
      * @param {string} block
      * @param {string} content
      * @returns {string}
      */
-    freezeBlock(block, content) {
-        const text = String(content ?? "");
-        if (!/%%\s*(?:freeze|default|custom)\b/.test(text)) return block;
-        const lines = this.lines(text);
+    keepComments(block, content) {
+        const lines = this.lines(String(content ?? ""));
         const { blocks, starts, ends } = this.scan(lines);
-        const now = starts.length === 1 && ends.length === 1 && blocks.length === 1 ? lines.slice(blocks[0].start, blocks[0].end + 1) : [];
-        return this.withFreezes(this.lines(block), this.freezesIn(now)).join("\n");
+        if (starts.length !== 1 || ends.length !== 1 || blocks.length !== 1) return block;
+        return this.withComments(this.lines(block), this.commentsIn(lines.slice(blocks[0].start, blocks[0].end + 1))).join("\n");
     }
 
     // ---------------------------------------------------------------- writing the block
@@ -4193,7 +4096,7 @@ export default class TimeReport {
     // there's nothing to do, or { error }. writeBlock applies them; tests/demo/renderReports.mjs too.
     // With `heading` false (a timesheet), the heading above the block goes instead (dropHeading), a new
     // block gets none, and the note gets its class if it hasn't (sheetClass). The block's tables keep the
-    // freezes the block that's there now holds (freezeBlock), before they're compared.
+    // settings the block that's there now holds (keepComments), before they're compared.
     /**
      * @param {string} content
      * @param {string} block
@@ -4211,7 +4114,7 @@ export default class TimeReport {
             const edit = step(current);
             if (edit) { edits.push(edit); current = apply(current, edit); }
         }
-        block = this.freezeBlock(block, current);
+        block = this.keepComments(block, current);
         if (!(onlyIfChanged && this.sameBlock(current, block))) {
             const place = this.placeBlock(current, block, { heading: heading ? TimeReport.HEADING : null });
             if (place.error) return place;

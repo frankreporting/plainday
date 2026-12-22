@@ -17,7 +17,7 @@
 //   - periodsWithEntries plus every periodic note that already has a block (writePeriodNotes), and
 //     a missing periodic note is created the way createPeriodNote makes one;
 //   - writeBlock's plan (blockEdits): the old "## Time tracking" heading renamed "## Time Report", a
-//     blank line above it, the tables keeping the freezes you set (OBS-238, OBS-351), then placeBlock
+//     blank line above it, the tables keeping their own settings (OBS-238, OBS-413), then placeBlock
 //     unless sameBlock;
 //   - the project `link` and the weekly/monthly `linkTarget` (a name, or a path when names clash).
 // What it can't reproduce exactly (see the report in demoVault.test.mjs for the checks that stand in):
