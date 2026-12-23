@@ -1,3 +1,4 @@
+import { Transaction } from "@codemirror/state";
 import { app, plainday } from "../host.js";
 
 /** @import { MarkdownView, TFile } from "obsidian" */
@@ -18,13 +19,27 @@ export default class LineMarks {
     //     event line, in the run of links that ends it. A mark in the text, in code or on any other line stays.
     //     A task inside a comment is changed too, so it still reads when the comment comes off.
     //   - The mark is saved last, once every line is changed. Should Obsidian close partway, or a note not
-    //     take its change, the settings still have the old mark, and changing it again finishes the rest.
+    //     take its change, the settings still have the old mark, and the new one as one being changed to
+    //     (Settings.startNoteMark): the next change, to any mark, finds the lines with either.
+    //   - One change at a time (running).
     static TASK_LINE = /^\s*(?:[-*+]|\d+[.)])\s+\[.\]/;
     // How many times apply goes through the notes: again while the last pass changed something, for a line that
     // came in meanwhile (Sync, a command still writing)
     static PASSES = 4;
+    // Whether a change is going on
+    running = false;
 
-    // Where the notes marked with the settings' mark are in `text`
+    // The marks to find: the settings', and those of a change that didn't finish. With what reads them.
+    reading() {
+        const { note, changing = [] } = plainday.Settings.get().marks;
+        const marks = [note, ...changing], key = marks.join(" ");
+        if (this.made?.key !== key) this.made = { key, signs: marks.map((m) => String.fromCodePoint(Number(m.codePointAt(0)))), ...plainday.TimeReport.constructor.markedWith(marks) };
+        return this.made;
+    }
+    /** @type {({ key: string, signs: string[] } & ReturnType<typeof import("../commands/timeReport.js").default.markedWith>) | null} */
+    made = null;
+
+    // Where the marks of lines' own notes are in `text`
     /**
      * @param {string} text
      * @param {NameReader} [read]
@@ -32,8 +47,8 @@ export default class LineMarks {
      */
     marksIn(text, read) {
         const report = plainday.TimeReport, Report = report.constructor;
-        const { sign, NOTE } = Report.marked();
-        if (!text.includes(sign)) return [];
+        const { signs, NOTE, TRAIL_LINK } = this.reading();
+        if (!signs.some((s) => text.includes(s))) return [];
         const lines = text.split("\n");
         const { visible, hidden } = report.scan(lines);
         // Which lines are code or properties, and not in a comment: hidden with every comment's marks blanked too
@@ -41,7 +56,7 @@ export default class LineMarks {
         /** @type {MarkAt[]} */
         const out = [];
         lines.forEach((line, i) => {
-            if (!line.includes(sign) || (hidden[i] && code[i])) return;
+            if (!signs.some((s) => line.includes(s)) || (hidden[i] && code[i])) return;
             /** @type {Set<number>} */
             const found = new Set();
             // As it's written, which the commands read, and as it shows, without its comments, which the report reads
@@ -49,7 +64,7 @@ export default class LineMarks {
                 if (!LineMarks.TASK_LINE.test(shown) && report.eventKind(shown) !== "meeting") continue;
                 let rest = shown.trimEnd().replace(Report.BLOCK_ID, "").trimEnd(), before = line.length;
                 for (;;) {
-                    const link = report.trailLink(rest, read);
+                    const link = report.trailLink(rest, read, TRAIL_LINK);
                     if (link) {
                         // The link's place in the line as it's written, right to left
                         const at = before < link[0].length ? -1 : line.lastIndexOf(link[0], before - link[0].length);
@@ -123,11 +138,26 @@ export default class LineMarks {
      * @returns {Promise<number>}
      */
     async apply(next) {
+        if (this.running) throw new Error("Another change is still going on");
+        this.running = true;
+        try {
+            return await this.change(next);
+        } finally {
+            this.running = false;
+        }
+    }
+
+    /**
+     * @param {string} next
+     * @returns {Promise<number>}
+     */
+    async change(next) {
         const settings = plainday.Settings, old = settings.get().marks.note;
         let lines = 0;
         for (let pass = 0; pass < LineMarks.PASSES; pass++) {
             const notes = await this.plan(next);
             if (!notes.length) break;
+            await settings.startNoteMark(next);
             /** @type {string[]} */
             const failed = [];
             let wrote = 0;
@@ -174,7 +204,12 @@ export default class LineMarks {
         }
         const marks = this.toChange(view.editor.getValue(), next, read);
         if (!marks.length) return 0;
-        view.editor.transaction({ changes: marks.map((m) => ({ from: { line: m.line, ch: m.from }, to: { line: m.line, ch: m.to }, text: next })) }, plainday.Schedule.constructor.ORIGIN);
+        const changes = marks.map((m) => ({ from: { line: m.line, ch: m.from }, to: { line: m.line, ch: m.to }, text: next }));
+        const { editor } = view, origin = plainday.Schedule.constructor.ORIGIN;
+        // Left out of the note's undo history: ⌘Z there would bring back a mark that isn't read any more
+        const cm = /** @type {{ cm?: import("@codemirror/view").EditorView }} */ (/** @type {unknown} */ (editor)).cm;
+        if (cm) cm.dispatch({ changes: changes.map((c) => ({ from: editor.posToOffset(c.from), to: editor.posToOffset(c.to), insert: next })), annotations: [Transaction.addToHistory.of(false), Transaction.userEvent.of(origin)] });
+        else editor.transaction({ changes }, origin);
         await view.save();
         return new Set(marks.map((m) => m.line)).size;
     }

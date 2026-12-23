@@ -1342,11 +1342,24 @@ test("Settings → Plainday → Marks: only Change… saves the note mark, after
         d.press("Change");
         await settle();
         assert.equal(d.m.isOpen, true);
-        assert.ok(d.text().includes("Not finished: 2026-09-15 couldn't be changed. The mark is still ?. Press Change to finish the rest."));
+        assert.ok(d.text().includes("Not finished: 2026-09-15 couldn't be changed. The mark is still ?. Press Change to finish the rest, or Cancel and choose another."));
         d.press("Change");
         d.m.close();
         await settle();
         assert.match(notices.at(-1), /^Not finished: .*Settings → Plainday → Marks/);
+
+        // A change that didn't finish, found as the row is drawn: it says so, and the saved mark finishes it too
+        await settings.startNoteMark("💬");
+        const again = new FakeSetting(new FakeEl());
+        plugin.tabs[0].getSettingDefinitions().find((g) => g.heading === "Marks").items[0].render(again);
+        assert.match(again.descEl.all().map((e) => e.text).join(""), /Changing it to 💬 didn't finish/);
+        const go = again.controlEl.all().find((e) => e.tag === "button");
+        assert.equal(go.disabled, false);
+        go.fire("click");
+        await settle();
+        assert.match(fake.modals.at(-1).contentEl.all().map((e) => e.text).join(" "), /No lines have 💬/);
+        fake.modals.at(-1).close();
+        await settings.setNoteMark("?");
 
         // With no periodic notes to find, it says so and opens nothing
         settings.get().folders.periodic = "";

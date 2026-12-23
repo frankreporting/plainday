@@ -55,7 +55,7 @@ export default class AddTaskNote {
             OWN_NOTE_LINK: new RegExp(String.raw`\[\[[^\]]*\|\s*${note}\s*\]\]`, "u"),
             AFTER_HOME: new RegExp(String.raw`\|\s*(?:🚩|➡|${note}|↗)`, "u"),
             TRAIL_ITEM: new RegExp(String.raw`(?:\[\[[^\]|]+\|\s*(?:🚩\uFE0F?\s*\d{1,2}[./-]\d{1,2}\.?|➡\uFE0F?[^\]]*|${note}|↗\uFE0F?|⭕\uFE0F?|🗃\uFE0F?)\s*\]\]|\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]|(?:ℹ|🆓)\uFE0F?)$`, "u"),
-            MARK_LABEL: new RegExp(String.raw`^(?:${note}|↗|⭕|🗃|🚩)`, "u"),
+            MARK_LABEL: new RegExp(String.raw`^(?:${note}\s*$|↗|⭕|🗃|🚩)`, "u"),
         };
         return AddTaskNote.made;
     }
@@ -65,7 +65,7 @@ export default class AddTaskNote {
     // only the 📝 is a line's own note. A phone may add the U+FE0F to ↗.
     // 🗒️ and 🔗, the marks before, mean nothing now: the one-time conversion replaced them.
     static get NOTE_MARK() { return AddTaskNote.marked().mark; }
-    // A label that starts with one of the marks (AddProjectLink.label)
+    // A label that is the note mark, or starts with another of the marks (AddProjectLink.label)
     static get MARK_LABEL() { return AddTaskNote.marked().MARK_LABEL; }
     static FROM_MARK = "↗";
     static get NOTE_LINK() { return AddTaskNote.marked().NOTE_LINK; }

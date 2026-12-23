@@ -272,7 +272,9 @@ class MarkModal extends Modal {
     }
 
     onOpen() {
-        const was = plainday.Settings.get().marks.note, mark = this.mark;
+        const { note, changing = [] } = plainday.Settings.get().marks, mark = this.mark;
+        // The marks it changes: the one in use, and those of a change that didn't finish
+        const was = [note, ...changing].filter((m) => m !== mark).join(" and ");
         /** @param {number} n @param {string} what */
         const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
         this.setTitle("Change the note mark");
@@ -315,7 +317,7 @@ class MarkModal extends Modal {
                     return;
                 }
                 cancel.setDisabled(false);
-                wrong.setText(`${said} Press Change to finish the rest.`);
+                wrong.setText(`${said} Press Change to finish the rest, or Cancel and choose another.`);
                 await show().catch(failed);
             });
         });
@@ -907,16 +909,22 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                         input.inputEl.setAttribute("aria-label", "Note mark");
                         const change = new ButtonComponent(s.controlEl).setButtonText("Change…").setDisabled(true);
                         const typed = () => input.getValue().trim();
+                        // A change that didn't finish (OBS-415): either mark finishes it, the saved one too
+                        const unfinished = () => {
+                            const { changing = [] } = now().marks;
+                            return changing.length && !plainday.LineMarks.running ? `Changing it to ${changing.join(" and ")} didn't finish, so some lines have that mark. Press Change… to finish, with either mark or another.` : "";
+                        };
                         const back = () => {
                             input.setValue(saved());
-                            change.setDisabled(true);
-                            problem(s, "");
+                            change.setDisabled(!unfinished());
+                            problem(s, unfinished());
                         };
                         input.onChange(() => {
                             const wrong = settings.markProblem(typed());
                             problem(s, wrong);
-                            change.setDisabled(!!wrong || typed() === saved());
+                            change.setDisabled(!!wrong || (typed() === saved() && !unfinished()));
                         });
+                        back();
                         change.buttonEl.addEventListener("pointerdown", () => { pressing = true; });
                         s.controlEl.addEventListener("focusout", (e) => {
                             if (pressing || s.controlEl.contains(/** @type {Node | null} */ (e.relatedTarget))) return;
@@ -926,9 +934,9 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                         change.onClick(() => {
                             pressing = false;
                             const mark = typed();
-                            if (settings.markProblem(mark) || mark === saved()) return back();
+                            if (settings.markProblem(mark) || (mark === saved() && !unfinished())) return back();
                             // While Plainday can't find the periodic notes, their lines would be left with the old mark
-                            const missing = settings.periodicNotice();
+                            const missing = plainday.LineMarks.running ? "The last change is still going on." : settings.periodicNotice();
                             if (missing) {
                                 back();
                                 problem(s, missing);

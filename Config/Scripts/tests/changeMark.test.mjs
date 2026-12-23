@@ -63,7 +63,7 @@ test("a mark changes at the end of a task or event line, and nowhere else", asyn
             assert.deepEqual(await v.counts("💬"), changes ? [[DAY, 1]] : [], line);
             assert.equal(await v.marks.apply("💬"), changes ? 1 : 0, line);
             assert.equal(v.notes()[DAY], changes ? text.replace("📝", "💬") : text, line);
-            assert.deepEqual(v.saves, ["💬"], line);
+            assert.deepEqual(v.saves, changes ? ["📝", "💬"] : ["💬"], line);
         }
     }
 });
@@ -132,7 +132,7 @@ test("a note open in an editor changes there, mark by mark, and is saved before 
     view.save = async () => { order.push("saved"); };
     v.plainday.plugin.saveData = async () => { order.push("mark"); };
     assert.equal(await v.marks.apply("💬"), 2);
-    assert.deepEqual(order, ["2 changes", "saved", "mark"]);
+    assert.deepEqual(order, ["mark", "2 changes", "saved", "mark"]);
     assert.equal(v.notes()[DAY], text.replaceAll("📝", "💬"));
 });
 
@@ -141,15 +141,51 @@ test("a note that can't be written leaves the old mark in the settings, and chan
     const process = v.app.vault.process;
     v.app.vault.process = async (f, fn) => { if (f.path === DAY) throw new Error("locked"); return process(f, fn); };
     await assert.rejects(v.marks.apply("💬"), /^Error: 2026-09-16 couldn't be changed$/);
-    assert.deepEqual([v.plainday.Settings.get().marks.note, v.saves], ["📝", []]);
+    assert.deepEqual([plain(v.plainday.Settings.get().marks), v.saves], [{ note: "📝", changing: ["💬"] }, ["📝"]], "the old mark stays");
     assert.deepEqual(await v.counts("💬"), [[DAY, 1]], "the rest");
     v.app.vault.process = process;
     assert.equal(await v.marks.apply("💬"), 1);
-    assert.deepEqual([v.plainday.Settings.get().marks.note, v.saves], ["💬", ["💬"]]);
+    assert.deepEqual([v.plainday.Settings.get().marks.note, v.saves], ["💬", ["📝", "💬"]]);
+    assert.deepEqual(plain(v.plainday.Settings.get().marks), { note: "💬" });
     // The mark changed by Sync while the lines are being changed: nothing is saved over it
     v.app.vault.process = async (f, fn) => { v.plainday.Settings.get().marks.note = "?"; return process(f, fn); };
     await assert.rejects(v.marks.apply("📝"), /settings changed meanwhile/);
-    assert.deepEqual([v.plainday.Settings.get().marks.note, v.saves], ["?", ["💬"]]);
+    assert.deepEqual([v.plainday.Settings.get().marks.note, v.saves.at(-1)], ["?", "💬"]);
+});
+
+test("after a change that didn't finish, one to another mark, or back, finds the lines with either", async () => {
+    const notes = { [DAY]: "- [ ] One [[One|📝]]", [NEXT]: "- [ ] Two [[Two|📝]]", [PROJECT]: "- [ ] Three [[Three|📝]]" };
+    for (const to of ["✏️", "📝", "💬"]) {
+        const v = vault(notes), process = v.app.vault.process;
+        const failing = (p) => { v.app.vault.process = async (f, fn) => { if (f.path === p) throw new Error("locked"); return process(f, fn); }; };
+        failing(DAY); await assert.rejects(v.marks.apply("💬"));
+        failing(NEXT); await assert.rejects(v.marks.apply("?"));
+        // As a start of Obsidian reads the file
+        assert.deepEqual(plain(v.plainday.Settings.normalize(plain(v.plainday.Settings.get())).marks), { note: "📝", changing: ["💬", "?"] });
+        v.app.vault.process = process;
+        await v.marks.apply(to);
+        for (const [p, text] of Object.entries(notes)) assert.equal(v.notes()[p], text.replace("📝", to), to);
+        assert.deepEqual(plain(v.plainday.Settings.get().marks), { note: to });
+    }
+});
+
+test("one change at a time", async () => {
+    const v = vault({ [DAY]: "- [ ] One [[One|📝]]", [NEXT]: "- [ ] Two [[Two|📝]]" });
+    const first = v.marks.apply("💬");
+    await assert.rejects(v.marks.apply("✏️"), /still going on/);
+    assert.equal(await first, 2);
+    assert.equal(await v.marks.apply("✏️"), 2);
+});
+
+test("with a punctuation mark, a link whose label only starts with it is still a link in the text", () => {
+    for (const m of ["@", "#", "(", '"', "📝"]) {
+        const v = vault({}, { mark: m }), tr = v.plainday.TimeReport;
+        assert.equal(tr.taskText(`[ ] Invoice [[Acme|${m}acme]] for September [[Invoice|${m}]]`).includes(`${m}acme`), true, m);
+        const line = `- [ ] Email [[Ana Ruiz|${m}Ana]]`;
+        assert.equal(v.plainday.AddTaskNote.constructor.MARK_LABEL.test(`${m}Ana`), false);
+        assert.deepEqual([...line.matchAll(v.plainday.DueDate.constructor.NOTE_LINK)], []);
+        assert.equal([...`${line} [[Email|${m}]]`.matchAll(v.plainday.DueDate.constructor.NOTE_LINK)].length, 1);
+    }
 });
 
 test("the sample notes, changed to 💬 and back, are as they were, and only marks differ between", async () => {

@@ -202,7 +202,7 @@ export default class Settings {
      *   invoices: { name: string, address: string[], terms: string, paymentNote: string, folder: string, firstNumber: number, lastNumber: number },
      *   editor: { listCursor: boolean, taskMarkers: boolean },
      *   dates: { custom: boolean, format: string },
-     *   marks: { note: string },
+     *   marks: { note: string, changing?: string[] },
      *   calendars: { range: string, list: Calendar[], recurring: Recurring[] | null },
      *   folders: { projects: string, inbox: string, archive: string, clients: Client[], periodic: string, week: string, month: string, year: string, errorLog: string, patterns: boolean },
      *   templates: { week: string, month: string, year: string, task: string, log: string, project: string, area: string },
@@ -290,13 +290,13 @@ export default class Settings {
      * @returns {string}
      */
     markProblem(text) {
-        const mark = text.trim(), bare = mark.replace(/\uFE0F/g, "");
+        const mark = text.trim(), bare = mark.replace(/[\uFE0E\uFE0F]/g, "");
         const used = Object.hasOwn(Settings.USED_MARKS, bare) ? Settings.USED_MARKS[bare] : null;
         if (used) return `${mark} already marks ${used}.`;
         if (Settings.OLD_MARKS.includes(bare)) return `Plainday reads ${mark} as a mark from an older version. Use another mark.`;
         // One character as you see it, whatever it's made of. A keycap (1️⃣) is an emoji that starts with its digit.
         const one = !!bare && [...new Intl.Segmenter().segment(mark)].length === 1;
-        if (!one || (/^[\p{L}\p{N}\p{M}\p{Z}\p{Cc}\p{Cf}\p{Cs}]/u.test(bare) && !/^\d\u20E3$/.test(bare))) return "Use one emoji, symbol or punctuation mark, not a letter, number or space.";
+        if (!one || (/^[\p{L}\p{N}\p{M}\p{Z}\p{Cc}\p{Cf}\p{Cs}\u2800]/u.test(bare) && !/^\d\u20E3$/.test(bare))) return "Use one emoji, symbol or punctuation mark, not a letter, number or space.";
         if (Settings.LINK_SIGNS.some((c) => bare.includes(c))) return `Obsidian reads ${mark} as part of a link. Use another mark.`;
         if (Settings.FORMAT_SIGNS.some((c) => bare.includes(c))) return `Obsidian reads ${mark} as formatting. Use another mark.`;
         return "";
@@ -361,6 +361,10 @@ export default class Settings {
         out.dates.format = format && (!parse || parse(format)) ? format : "";
         const note = this.text(obj(r.marks).note);
         if (!this.markProblem(note)) out.marks.note = note;
+        // The marks of a change that didn't finish (startNoteMark, OBS-415), only while there is one
+        const stored = /** @type {unknown} */ (obj(r.marks).changing);
+        const changing = (Array.isArray(stored) ? /** @type {unknown[]} */ (stored) : []).map((m) => this.text(m)).filter((m) => m !== out.marks.note && !this.markProblem(m));
+        if (changing.length) out.marks.changing = changing;
         const calendars = obj(r.calendars);
         out.calendars.range = this.rangeOf(calendars.range) ?? Settings.DEFAULT_RANGE;
         // Each calendar with an ID that can name its link, once; only the keys a calendar has, so no
@@ -1412,13 +1416,30 @@ export default class Settings {
     }
 
     /**
-     * Saves the mark for a line's own note, and draws the open notes' links again by it. LineMarks.apply calls
+     * Remembers, before the first line is changed, that some lines may soon have `note` while the mark is
+     * still the one before: should the change not finish, the next one, whatever its mark, finds those too.
+     * @param {string} note
+     */
+    async startNoteMark(note) {
+        const before = this.data.marks, changing = before.changing ?? [];
+        if (note === before.note || changing.includes(note)) return;
+        this.data.marks = { ...before, changing: [...changing, note] };
+        try {
+            await this.save();
+        } catch (e) {
+            this.data.marks = before;
+            throw e;
+        }
+    }
+
+    /**
+     * Saves the mark for a line's own note, with no change left to finish, and draws the open notes' links again by it. LineMarks.apply calls
      * it once the lines have the new one; a save that fails leaves the old one.
      * @param {string} note
      */
     async setNoteMark(note) {
         const before = this.data.marks;
-        this.data.marks = { ...before, note };
+        this.data.marks = { note };
         try {
             await this.save();
         } catch (e) {
