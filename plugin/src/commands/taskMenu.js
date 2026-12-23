@@ -1,8 +1,9 @@
+import { EditorView } from "@codemirror/view";
 import { FuzzySuggestModal, Keymap, MarkdownView, moment, Notice, renderResults } from "obsidian";
 import { app, plainday } from "../host.js";
 
 /** @import { Editor, FuzzyMatch, TFile } from "obsidian" */
-/** @import { MomentFn } from "../host.js" */
+/** @import { CmEditor, MomentFn } from "../host.js" */
 /** @import { TaskLine } from "../shared/taskIds.js" */
 /**
  * A link on a line (linksOf): what kind it is, the link as written (with any heading or block after its
@@ -30,6 +31,10 @@ import { app, plainday } from "../host.js";
  * The list in Obsidian's prompt, as the menu moves through it: the entries it shows, the one selected, and
  * selecting or choosing one
  * @typedef {{ values: FuzzyMatch<Stop>[] | null, selectedItem: number, setSelectedItem(n: number, evt: KeyboardEvent): void, useSelectedItem(evt: KeyboardEvent): void }} Chooser
+ *
+ * Where the popup goes (place): its left edge, its top edge (its bottom one when `above`), and the most height
+ * it may take. `tight`: neither side of the line has room, so it covers the line.
+ * @typedef {{ x: number, y: number, height: number, above: boolean, tight: boolean }} Place
  */
 
 export default class TaskMenu {
@@ -59,19 +64,34 @@ export default class TaskMenu {
     // Its actions (OBS-356, Brian, 12/2) come between the links and the days worked: the commands that work on
     // the line, as their hotkeys would (Schedule, Due date, Add note, Add to project, the timer, Toggle
     // non-billable), then Complete and Cancel, which set the task line's box as a click on it does. Each entry
-    // starts with a mark: the line's own (📝 ↗ ⭕ 🗃 🚩), else 🗓️ for a day, week, month or year, 🔗 for another
-    // note, and ⚡ for an action. While nothing is typed, a heading names each group (Links, Actions, Days
-    // worked), and ⌘↓ and ⌘↑ jump between them.
+    // starts with a mark that says its kind, in a column of its own: the line's own (📝 ↗ ⭕ 🗃 🚩), else 🗓️ where
+    // it's scheduled, ✅ where it was done, ❌ where it was canceled, ⏱️ a day worked, 🔗 a link in its text (a
+    // day's too), and ⚡ an action (OBS-411, Brian, 12/18). While nothing is typed, a heading names each group
+    // (Links, Actions, Days worked), and ⌘↓ and ⌘↑ jump between them.
+    //
+    // The list is Obsidian's prompt drawn as a small popup beside the line, like the slash command menu, on
+    // every device (OBS-411, Brian, 12/14): below the line, or above it where there's more room, never over it.
     static PLACEHOLDER = "Open a link or edit task...";
     static NOTHING = "Nothing to open or run from this line";
     // Ends the name of an action that works on the line at the top of the nest, not the one the menu names (OBS-414)
     static PARENT = " (applies to parent)";
-    // The marks this menu adds: a periodic note's, another note's, and an action's
+    // The marks this menu adds: where the task is scheduled, was done or was canceled, a day it was worked on,
+    // a link in its text, and an action
     static DAY = "🗓️";
+    static DONE = "✅";
+    static CANCELED = "❌";
+    static WORKED = "⏱️";
     static LINK = "🔗";
     static ACTION = "⚡";
     // The groups' headings, in the menu's order
     static HEADINGS = { links: "Links", actions: "Actions", days: "Days worked" };
+    // The popup, in px: the most height it takes, the least its list may be cut to (about five entries), its gap
+    // from the line, its margin from the window's edges, and the space iOS's own search field takes at the bottom
+    static MAX_PX = 600;
+    static LIST_PX = 160;
+    static GAP_PX = 4;
+    static EDGE_PX = 10;
+    static SEARCH_PX = 72;
 
     async invoke() {
         const view = app.workspace.getActiveViewOfType(MarkdownView);
@@ -84,7 +104,7 @@ export default class TaskMenu {
         const { stops, name } = await this.stops(file, (n) => lines[n], at);
         const entries = this.entries(stops, this.actions(file, lines, at));
         if (!entries.length) { new Notice(TaskMenu.NOTHING); return; }
-        const choice = await this.pick(entries, TaskMenu.PLACEHOLDER, name);
+        const choice = await this.pick(entries, TaskMenu.PLACEHOLDER, name, /** @type {CmEditor} */ (editor).cm);
         if (!choice) return;
         const { item } = choice;
         try {
@@ -279,8 +299,9 @@ export default class TaskMenu {
         const ordered = [...lines].sort((a, b) => Number(here(b)) - Number(here(a)) || Number(this.isOpen(b) && periodic(b)) - Number(this.isOpen(a) && periodic(a)));
         /** @type {Stop[]} */
         const out = [];
-        // A periodic note holding one of its lines, with its mark
-        const lineStop = (/** @type {TaskLine} */ l, /** @type {string} */ kind) => ({ label: `${TaskMenu.DAY} ${this.nameOf(l.file)}`, kind, file: l.file, line: l.line, link: null, day: null });
+        // A periodic note holding one of its lines, with its kind's mark
+        const marks = /** @type {Record<string, string>} */ ({ done: TaskMenu.DONE, canceled: TaskMenu.CANCELED, worked: TaskMenu.WORKED });
+        const lineStop = (/** @type {TaskLine} */ l, /** @type {string} */ kind) => ({ label: `${marks[kind] ?? TaskMenu.DAY} ${this.nameOf(l.file)}`, kind, file: l.file, line: l.line, link: null, day: null });
 
         // 1. Where it's scheduled
         const nested = lines.some((l) => l.sub && here(l));
@@ -391,7 +412,7 @@ export default class TaskMenu {
             else if (l.type === "due") out.push(stop(`🚩 ${name}`, "due"));
             else if (l.type === "ahead") out.push(stop(`${TaskMenu.DAY} ${name}`, "scheduled"));
             else if (l.type === "from") out.push(stop(`↗ ${name}`, "parent"));
-            else out.push(stop(`${file && plainday.TaskIds.kindOf(file) !== "other" ? TaskMenu.DAY : TaskMenu.LINK} ${name}`, "link"));
+            else out.push(stop(`${TaskMenu.LINK} ${name}`, "link"));
         }
         return out;
     }
@@ -466,8 +487,96 @@ export default class TaskMenu {
         return down ? starts[k + 1] ?? last : starts[k - 1] ?? 0;
     }
 
-    // The type-to-filter list, its kind or an action's hotkey beside each entry, the kind read as you type
-    // too. While nothing is typed, a heading above each group (OBS-356, Brian, 11/28); typing ranks the entries
+    // An entry's label in two: its mark, and its name with the ranges of a match on the label that fall in the
+    // name, counted from its start (the kind that follows the label in the text matched is never drawn). Pure.
+    /**
+     * @param {string} label
+     * @param {[number, number][]} matches
+     * @returns {{ mark: string, name: string, matches: [number, number][] }}
+     */
+    split(label, matches) {
+        const cut = label.indexOf(" ") + 1;
+        const inName = matches.map(([from, to]) => /** @type {[number, number]} */ ([Math.max(from, cut) - cut, Math.min(to, label.length) - cut]));
+        return { mark: label.slice(0, cut).trim(), name: label.slice(cut), matches: inName.filter(([from, to]) => from < to) };
+    }
+
+    // Where the popup goes, in the window's px: below the line when its list fits there or there's more room
+    // than above, else above it, cut to the room on that side, with its left edge at the cursor (`x`), kept in
+    // the room. `size` is its width, its height with the whole list, and the least height it's useful at. With
+    // less than that on both sides (`tight`), it goes over the line, inside the room. Pure.
+    /**
+     * @param {{ x: number, top: number, bottom: number }} line
+     * @param {{ width: number, height: number, least: number }} size
+     * @param {{ left: number, top: number, right: number, bottom: number }} room
+     * @returns {Place}
+     */
+    static place(line, size, room) {
+        const want = Math.min(size.height, TaskMenu.MAX_PX);
+        const top = Math.max(line.bottom + TaskMenu.GAP_PX, room.top), bottom = Math.min(line.top - TaskMenu.GAP_PX, room.bottom);
+        const below = room.bottom - top, over = bottom - room.top;
+        const x = Math.max(room.left, Math.min(line.x, room.right - size.width));
+        const above = below < want && over > below, side = above ? over : below;
+        if (side >= Math.min(want, size.least)) return { x, y: above ? bottom : top, height: Math.min(TaskMenu.MAX_PX, side), above, tight: false };
+        const y = Math.max(room.top, Math.min(top, room.bottom - want));
+        return { x, y, height: Math.min(TaskMenu.MAX_PX, room.bottom - y), above: false, tight: true };
+    }
+
+    // Puts the open prompt beside the cursor's line in `cm`, and keeps it there while the window's size or a
+    // phone's keyboard changes: Obsidian gives the keyboard's height in --keyboard-height, on the root element,
+    // and no resize comes with it. The line's box is the whole line's, with its wrapped rows and the row its
+    // links may take. A line scrolled out of view is brought back first, and one with too little room on both
+    // sides is scrolled to the top, each once. Returns what stops it, for when the menu closes.
+    /**
+     * @param {FuzzySuggestModal<Stop>} modal
+     * @param {EditorView} cm
+     * @returns {() => void}
+     */
+    anchor(modal, cm) {
+        const { containerEl, modalEl, resultContainerEl: list } = modal;
+        const win = containerEl.win, root = containerEl.doc.documentElement;
+        let full = 0, shown = false, raised = false, open = true;
+        const scroll = (/** @type {"center" | "start"} */ y) => {
+            containerEl.addClass("plainday-menu-moving");
+            cm.dispatch({ effects: EditorView.scrollIntoView(cm.state.selection.main.head, { y }) });
+            // Placed two frames on, once CodeMirror has scrolled and measured
+            win.requestAnimationFrame(() => win.requestAnimationFrame(place));
+        };
+        const place = () => {
+            if (!open || !cm.dom.isConnected) return;
+            containerEl.removeClass("plainday-menu-moving");
+            const css = win.getComputedStyle(containerEl.doc.body), px = (/** @type {string} */ name) => parseFloat(css.getPropertyValue(name)) || 0;
+            const box = containerEl.getBoundingClientRect(), edge = TaskMenu.EDGE_PX;
+            const under = Math.max(px("--keyboard-height"), px("--safe-area-inset-bottom")) + (modalEl.hasClass("mod-native-search") ? TaskMenu.SEARCH_PX : 0);
+            const room = {
+                left: box.left + px("--safe-area-inset-left") + edge, right: box.right - px("--safe-area-inset-right") - edge,
+                top: box.top + px("--safe-area-inset-top") + edge, bottom: Math.min(box.bottom, win.innerHeight - under) - edge,
+            };
+            const head = cm.state.selection.main.head, block = cm.lineBlockAt(head);
+            const line = {
+                x: cm.coordsAtPos(head)?.left ?? cm.contentDOM.getBoundingClientRect().left,
+                top: cm.documentTop + block.top * cm.scaleY, bottom: cm.documentTop + block.bottom * cm.scaleY,
+            };
+            // The part of the note that shows, below a phone's header and above its keyboard
+            const pane = cm.scrollDOM.getBoundingClientRect(), header = Math.max(0, ...cm.state.facet(EditorView.scrollMargins).map((f) => f(cm)?.top ?? 0));
+            if (!shown && (line.bottom <= pane.top + header || line.top >= Math.min(pane.bottom, room.bottom))) { shown = true; scroll("center"); return; }
+            // Its height with the whole list, kept from before you typed
+            const rest = modalEl.offsetHeight - list.clientHeight;
+            full = Math.max(full, rest + list.scrollHeight);
+            const at = TaskMenu.place(line, { width: modalEl.offsetWidth, height: full, least: rest + TaskMenu.LIST_PX }, room);
+            if (at.tight && !raised) { raised = true; scroll("start"); return; }
+            containerEl.toggleClass("plainday-menu-above", at.above);
+            const y = at.above ? box.bottom - at.y : at.y - box.top;
+            modalEl.setCssProps({ "--plainday-menu-x": `${at.x - box.left}px`, "--plainday-menu-y": `${y}px`, "--plainday-menu-h": `${at.height}px` });
+        };
+        const keyboard = new MutationObserver(place);
+        keyboard.observe(root, { attributes: true, attributeFilter: ["style"] });
+        win.addEventListener("resize", place);
+        place();
+        return () => { open = false; keyboard.disconnect(); win.removeEventListener("resize", place); };
+    }
+
+    // The type-to-filter list, an action's hotkey beside it; an entry's kind isn't drawn, since its mark says it,
+    // but typing it finds the entry. It opens beside the cursor's line in `cm` (anchor). While nothing is typed, a heading above each group (OBS-356, Brian, 11/28); typing ranks the entries
     // by how well they match, so the groups break up and the headings go. A heading is drawn before its group's
     // first entry, outside Obsidian's list of entries, so ↑ and ↓ pass over it. `name` (nameLine), unless it's
     // "", goes between the box and the list, outside the part Obsidian redraws as you type, so it stays.
@@ -476,14 +585,16 @@ export default class TaskMenu {
      * @param {Stop[]} stops
      * @param {string} placeholder
      * @param {string} name
+     * @param {EditorView} cm
      * @returns {Promise<{ item: Stop, split: boolean } | null>}
      */
-    pick(stops, placeholder, name) {
+    pick(stops, placeholder, name, cm) {
         // The modal's own methods have their own `this`
         const groupOf = (/** @type {Stop} */ s) => this.groupOf(s);
         const sectionStep = (/** @type {Stop[]} */ shown, /** @type {number} */ at, /** @type {boolean} */ down, /** @type {boolean} */ grouped) => this.sectionStep(shown, at, down, grouped);
+        const split = (/** @type {string} */ label, /** @type {[number, number][]} */ matches) => this.split(label, matches);
         return new Promise((resolve) => {
-            let chosen = false;
+            let chosen = false, stop = () => {};
             const modal = new (class extends FuzzySuggestModal {
                 getItems() { return stops; }
                 /** @param {Stop} item */
@@ -493,17 +604,15 @@ export default class TaskMenu {
                  * @param {HTMLElement} el
                  */
                 renderSuggestion(match, el) {
-                    const { item } = match, from = item.label.length + 1;
-                    const part = (/** @type {boolean} */ kind) => ({ score: match.match.score, matches: match.match.matches.filter(([start]) => (kind ? start >= from : start < from)) });
+                    const { item } = match, { mark, name, matches } = split(item.label, match.match.matches);
                     const n = stops.indexOf(item), group = groupOf(item), list = el.parentElement;
                     if (list && !this.inputEl.value.trim() && (n === 0 || groupOf(stops[n - 1]) !== group)) {
                         list.insertBefore(list.createDiv({ cls: "plainday-menu-heading", text: TaskMenu.HEADINGS[group] }), el);
                     }
                     el.addClass("mod-complex");
-                    renderResults(el.createDiv({ cls: "suggestion-content" }).createDiv({ cls: "suggestion-title" }), item.label, part(false));
-                    if (item.action) {
-                        if (item.action.hotkey) el.createDiv({ cls: "suggestion-aux" }).createEl("kbd", { cls: "suggestion-hotkey", text: item.action.hotkey });
-                    } else renderResults(el.createDiv({ cls: "suggestion-aux" }).createSpan({ cls: "suggestion-flair" }), item.kind, part(true), -from);
+                    el.createDiv({ cls: "suggestion-icon plainday-menu-mark", text: mark });
+                    renderResults(el.createDiv({ cls: "suggestion-content" }).createDiv({ cls: "suggestion-title" }), name, { score: match.match.score, matches });
+                    if (item.action?.hotkey) el.createDiv({ cls: "suggestion-aux" }).createEl("kbd", { cls: "suggestion-hotkey", text: item.action.hotkey });
                 }
                 /**
                  * @param {Stop} item
@@ -511,7 +620,7 @@ export default class TaskMenu {
                  */
                 onChooseItem(item, evt) { chosen = true; resolve({ item, split: !!evt && !!Keymap.isModEvent(evt) }); }
                 // Obsidian closes the modal before it reports the choice
-                onClose() { window.setTimeout(() => { if (!chosen) resolve(null); }, 0); }
+                onClose() { stop(); window.setTimeout(() => { if (!chosen) resolve(null); }, 0); }
             })(app);
             const chooser = /** @type {typeof modal & { chooser: Chooser }} */ (modal).chooser;
             const step = (/** @type {boolean} */ down) => (/** @type {KeyboardEvent} */ evt) => {
@@ -520,12 +629,14 @@ export default class TaskMenu {
                 return false;
             };
             modal.setPlaceholder(placeholder);
+            modal.containerEl.addClass("plainday-menu");
             if (name) modal.resultContainerEl.before(modal.modalEl.createDiv({ cls: "plainday-menu-task", text: name }));
             modal.setInstructions([{ command: "↵", purpose: "open or run" }, { command: "⌘ ↵", purpose: "open to the right" }, { command: "⌘ ↑↓", purpose: "sections" }]);
             modal.scope.register(["Mod"], "Enter", (evt) => { chooser.useSelectedItem(evt); return false; });
             modal.scope.register(["Mod"], "ArrowDown", step(true));
             modal.scope.register(["Mod"], "ArrowUp", step(false));
             modal.open();
+            stop = this.anchor(modal, cm);
         });
     }
 

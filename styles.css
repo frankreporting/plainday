@@ -577,6 +577,84 @@ body.plainday-task-markers .markdown-source-view.mod-cm6.is-live-preview .cm-lin
     background-clip: content-box;
 }
 
+/* Task menu (OBS-411): Obsidian's prompt drawn as a small popup beside the cursor's line, with the slash
+   command menu's look, on every device. TaskMenu measures the line and sets on the prompt --plainday-menu-x and
+   --plainday-menu-y, where it goes, and --plainday-menu-h, the room it has there. Above the line it hangs by its
+   bottom edge (.plainday-menu-above), so it stays at the line as typing shortens the list. The backdrop is
+   clear but still takes the click that closes the menu. .plainday-menu-moving hides the popup for the moment
+   the note takes to scroll to the line. On a phone the prompt is full-width and full-height without these. */
+.modal-container.plainday-menu > .modal-bg {
+    background-color: transparent;
+}
+
+.modal-container.plainday-menu.plainday-menu-moving > .prompt {
+    opacity: 0;
+}
+
+.modal-container.plainday-menu > .prompt {
+    top: var(--plainday-menu-y, 0);
+    bottom: auto;
+    left: var(--plainday-menu-x, 0);
+    right: auto;
+    box-sizing: border-box;
+    width: 360px;
+    min-width: 0;
+    max-width: calc(100% - 20px - var(--safe-area-inset-left, 0px) - var(--safe-area-inset-right, 0px));
+    height: auto;
+    max-height: var(--plainday-menu-h, none);
+    margin: 0;
+    padding: 0;
+    background-color: var(--suggestion-background);
+    border: var(--border-width) solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    box-shadow: var(--shadow-s);
+}
+
+.modal-container.plainday-menu.plainday-menu-above > .prompt {
+    top: auto;
+    bottom: var(--plainday-menu-y, 0);
+}
+
+.is-phone .modal-container.plainday-menu > .prompt {
+    width: 100%;
+}
+
+.modal-container.plainday-menu > .prompt > .prompt-results {
+    padding: var(--size-2-3);
+}
+
+/* iOS draws the search field below the popup, so the list needs no room for it */
+.is-phone .modal-container.plainday-menu > .prompt.mod-native-search > .prompt-results {
+    padding-bottom: var(--size-2-3);
+}
+
+body:not(.is-phone) .modal-container.plainday-menu {
+    & .prompt-input {
+        height: 36px;
+        padding-block: 0;
+        padding-inline-start: calc(var(--size-2-3) + var(--size-4-3));
+        font-size: var(--font-ui-small);
+    }
+
+    & .suggestion-item {
+        font-size: var(--font-ui-small);
+    }
+
+    & .prompt-instructions {
+        gap: var(--size-2-1) var(--size-4-2);
+        padding: var(--size-2-3) var(--size-4-2);
+        border-top: var(--border-width) solid var(--background-modifier-border);
+    }
+}
+
+/* Each entry's mark in a column of its own, so every entry's text starts at the same place */
+.plainday-menu .suggestion-item.mod-complex > .plainday-menu-mark {
+    justify-content: center;
+    align-self: baseline;
+    width: 1.5em;
+    margin-inline-end: var(--size-4-2);
+}
+
 /* Task menu (OBS-356): the heading above each group of entries, shown while nothing is typed, in the
    muted text the prompt's instructions use */
 .plainday-menu-heading {
@@ -595,8 +673,8 @@ body.plainday-task-markers .markdown-source-view.mod-cm6.is-live-preview .cm-lin
     font-size: var(--font-ui-small);
     font-weight: var(--font-semibold);
     color: var(--text-muted);
-    padding: var(--size-4-2) var(--size-4-6);
-    border-bottom: var(--border-width) solid var(--background-secondary);
+    padding: var(--size-4-2) calc(var(--size-2-3) + var(--size-4-3));
+    border-bottom: var(--border-width) solid var(--background-modifier-border);
     overflow-wrap: anywhere;
     user-select: none;
 }
