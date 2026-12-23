@@ -37,6 +37,33 @@
 .plainday-masked {
     -webkit-text-security: disc;
 }
+/* Settings → Plainday → Marks: the field for one mark, and in Change…'s dialog the notes it changes, each with
+   how many lines */
+.setting-item-control input.plainday-mark {
+    width: 4em;
+    min-width: 0;
+    text-align: center;
+}
+
+.plainday-mark-notes {
+    max-height: 30vh;
+    overflow-y: auto;
+    padding: var(--size-4-2) var(--size-4-3);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+}
+
+.plainday-mark-notes > div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--size-4-4);
+    line-height: var(--line-height-normal);
+}
+
+.plainday-mark-count {
+    flex-shrink: 0;
+    color: var(--text-muted);
+}
 
 /* Settings → Plainday → Calendars: the "not synced" icon in front of Sync calendars using this device's
    description, at the size of the text */

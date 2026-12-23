@@ -37,6 +37,8 @@ export default class Settings {
     //   - marks (OBS-412): the mark Plainday writes and reads for a line's own note (`note`), 📝 in a new
     //     vault. A data file saved before OBS-412 has none: its vault's lines have ⋯, so it loads as
     //     { note: "⋯" } (upgraded), the next save keeps it, and nothing in its notes changes. A copy without one gives ⋯ too.
+    //     Settings → Plainday → Marks changes it, with the lines already written (LineMarks, OBS-415);
+    //     markProblem says what it can't be.
     //   - calendars (OBS-282): how far ahead Sync calendars writes events (`range`), and the calendars
     //     added by their private links, each { id, name, account, address, on }: `address` is your email
     //     address on that calendar, by which the calendar reader leaves out an invitation you declined. A calendar's link is never here: it's in this device's secret storage, under
@@ -107,8 +109,14 @@ export default class Settings {
     // The mark for a line's own note: a new vault's, and the one every vault had before OBS-412
     static NOTE_MARK = "📝";
     static NOTE_MARK_BEFORE = "⋯";
-    // What a mark can't hold and still be a link's label by itself
-    static NOT_A_MARK = /[\s[\]|]/;
+    // What the note mark can't be (markProblem, OBS-415), each without its U+FE0F: what Plainday reads at a
+    // line's end already, with what each marks; the marks from before OBS-208, which stop the time report
+    // (TimeReport.oldMarksNotice); and what Obsidian reads as part of a link, or as formatting
+    /** @type {Record<string, string>} */
+    static USED_MARKS = { "⭕": "a line's project", "🗃": "a line's area", "🚩": "a line's due date", "↗": "the note a line was sent from", "➡": "a line's forward date", "🆓": "time you don't bill", "ℹ": "an event you're free during" };
+    static OLD_MARKS = ["🗒", "🔗"];
+    static LINK_SIGNS = ["[", "]", "|", "\\"];
+    static FORMAT_SIGNS = ["`", "$"];
     // A calendar's ID, which also names its link in secret storage: lowercase letters and digits, as
     // secret storage's names must be
     static ID = /^[a-z0-9]{1,32}$/;
@@ -276,6 +284,25 @@ export default class Settings {
     }
 
     /**
+     * Why `text` can't be the mark for a line's own note (OBS-415), as the panel says it, or "" when it can:
+     * one emoji, symbol or punctuation mark that reads back as a link's label and means nothing else
+     * @param {string} text
+     * @returns {string}
+     */
+    markProblem(text) {
+        const mark = text.trim(), bare = mark.replace(/\uFE0F/g, "");
+        const used = Object.hasOwn(Settings.USED_MARKS, bare) ? Settings.USED_MARKS[bare] : null;
+        if (used) return `${mark} already marks ${used}.`;
+        if (Settings.OLD_MARKS.includes(bare)) return `Plainday reads ${mark} as a mark from an older version. Use another mark.`;
+        // One character as you see it, whatever it's made of. A keycap (1️⃣) is an emoji that starts with its digit.
+        const one = !!bare && [...new Intl.Segmenter().segment(mark)].length === 1;
+        if (!one || (/^[\p{L}\p{N}\p{M}\p{Z}\p{Cc}\p{Cf}\p{Cs}]/u.test(bare) && !/^\d\u20E3$/.test(bare))) return "Use one emoji, symbol or punctuation mark, not a letter, number or space.";
+        if (Settings.LINK_SIGNS.some((c) => bare.includes(c))) return `Obsidian reads ${mark} as part of a link. Use another mark.`;
+        if (Settings.FORMAT_SIGNS.some((c) => bare.includes(c))) return `Obsidian reads ${mark} as formatting. Use another mark.`;
+        return "";
+    }
+
+    /**
      * Settings from whatever was stored or pasted: each value that reads, else its default. The invoice
      * folder follows Billing.folderOf's rules, so it's always a folder in the vault, or "".
      * @param {unknown} raw
@@ -333,7 +360,7 @@ export default class Settings {
         // Only a format Dates takes (without Dates loaded, as in a test, Dates.format() checks it again)
         out.dates.format = format && (!parse || parse(format)) ? format : "";
         const note = this.text(obj(r.marks).note);
-        if (note && !Settings.NOT_A_MARK.test(note)) out.marks.note = note;
+        if (!this.markProblem(note)) out.marks.note = note;
         const calendars = obj(r.calendars);
         out.calendars.range = this.rangeOf(calendars.range) ?? Settings.DEFAULT_RANGE;
         // Each calendar with an ID that can name its link, once; only the keys a calendar has, so no
@@ -1385,6 +1412,33 @@ export default class Settings {
     }
 
     /**
+     * Saves the mark for a line's own note, and draws the open notes' links again by it. LineMarks.apply calls
+     * it once the lines have the new one; a save that fails leaves the old one.
+     * @param {string} note
+     */
+    async setNoteMark(note) {
+        const before = this.data.marks;
+        this.data.marks = { ...before, note };
+        try {
+            await this.save();
+        } catch (e) {
+            this.data.marks = before;
+            throw e;
+        }
+        await this.redrawLinks();
+    }
+
+    // Draws the open notes' links again by the mark in the settings. One that fails is only logged: the mark
+    // is saved by then, and the next note opened is drawn by it.
+    async redrawLinks() {
+        try {
+            await plainday.TrailingLinks?.invoke();
+        } catch (e) {
+            console.error("Settings: couldn't draw the links again", e);
+        }
+    }
+
+    /**
      * A folder or note renamed or moved in Obsidian (OBS-344): a setting that names it, or a folder holding
      * it, follows it, as Obsidian updates links, so the settings always name the folders Plainday reads.
      * Projects, the Inbox, the archive, the client folders (OBS-368), the invoice folder, the weekly, monthly
@@ -1459,6 +1513,8 @@ export default class Settings {
         }
         await plainday.ListCursor?.invoke();
         await plainday.TaskMarkers?.invoke();
+        // A note mark changed on the other device (OBS-415): the open notes' links are drawn by it
+        if (next.marks.note !== before.marks.note) await this.redrawLinks();
     }
 
     // Sync changed the data file: read it again, and apply the editor switches. A file caught mid-write (or
@@ -1501,6 +1557,7 @@ export default class Settings {
         if (keepMarks) kept.marks = this.marksSaved ? { ...this.data.marks } : { note: Settings.NOTE_MARK_BEFORE };
         // Saved when they were, or the next start would read such a file as ⋯
         const saveMarks = keepMarks && this.marksSaved;
+        const newMark = kept.marks.note !== this.data.marks.note;
         this.data = kept;
         if (dropped) new Notice(Settings.DROPPED_SYNC, 0);
         const clients = this.clientsDropped(given, kept);
@@ -1511,5 +1568,6 @@ export default class Settings {
         else { this.calendarsSaved = nowCalendars; this.foldersSaved = nowFolders; this.marksSaved = this.hasMarks(raw); }
         await plainday.ListCursor?.invoke();
         await plainday.TaskMarkers?.invoke();
+        if (newMark) await this.redrawLinks();
     }
 }

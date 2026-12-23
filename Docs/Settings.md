@@ -1,7 +1,7 @@
 ---
 publish: true
 ---
-Plainday's settings are in *Settings → Plainday*, and kept in its own data file, in the vault's `.obsidian/plugins/plainday/`. On Obsidian 1.13 and later they show up in the settings search. Each change is saved as you make it; a folder, a note and the first invoice number when you leave the field, so a half-typed one is never kept. A value that can't work (a folder outside the vault, an Inbox inside `Projects`, an invoice folder in the archive, a number that isn't one) is refused with a line under the field, and when you leave the field it goes back to the saved value.
+Plainday's settings are in *Settings → Plainday*, and kept in its own data file, in the vault's `.obsidian/plugins/plainday/`. On Obsidian 1.13 and later they show up in the settings search. Each change is saved as you make it; a folder, a note and the first invoice number when you leave the field, so a half-typed one is never kept. The note mark is saved only by its *Change…* button. A value that can't work (a folder outside the vault, an Inbox inside `Projects`, an invoice folder in the archive, a number that isn't one) is refused with a line under the field, and when you leave the field it goes back to the saved value.
 
 ## Folders
 
@@ -92,6 +92,18 @@ How Plainday writes a date: in a 🚩, a forward date, a report, a timesheet, an
 
 **Draw task markers:** *TaskMarkers* (see *Startup scripts*), on as it comes: events, forwarded, started and canceled tasks, and goals show with their own icons, the same in every theme (see *Line types*). Turn it off if your theme or a snippet of yours already draws them: off, Plainday adds nothing, and they look as your theme draws them. The switch takes effect at once, in every open note.
 
+## Marks
+
+**Note:** the mark on a line's link to its own note, 📝 in a new vault. Type another, and *Change…* lists the notes whose lines will change; *Change* updates those lines and saves the mark (see *Links at the end of a line*).
+
+- **It takes one emoji, symbol or punctuation mark:** 💬, § or ?.
+- **It refuses,** with a line under the field:
+	- a letter, a number or a space;
+	- a mark Plainday already uses, such as ⭕ or 🚩;
+	- one Obsidian reads as part of a link or as formatting, such as `|` or `$`.
+- **Leaving the field** without pressing *Change…* puts the saved mark back.
+- **After a change, copy your settings to any device they don't sync to** (see *Backup and another device*).
+
 ## Calendars
 
 The calendars *Sync calendars* downloads, by their private links, and how far ahead it writes (see *Calendar sync*).
@@ -120,6 +132,7 @@ Plugin settings stay on the device unless Obsidian Sync carries installed commun
 *Replace* stays off until the box holds a copy, and text that isn't one says so. It makes this device's settings the copy's, except the last number given, which stays the higher of the two, so a paste never lets a number be given twice. The copy's calendars keep their IDs, and their links go into this device's secret storage; a calendar the copy has without a link keeps the one this device has, and every other calendar link this device keeps is blanked, including those of calendars removed on another device. It's a copy, not a sync: after changing a setting, paste again on your other devices. Until you do, each device uses its own:
 
 - **Folders:** each device files notes in its own folders, so two with different *Folders* split new notes between them, and each one's commands and reports leave out what's in the other's. Paste again after changing a folder.
+- **The note mark:** each device reads and writes only its own, so after changing it on one, paste on the others before you use Plainday there.
 - **Invoices:** each device files new invoices in its own invoice folder, and one with none chosen asks for it.
 - **Numbers:** each device remembers the last number it gave, so a number could repeat only if an invoice is deleted on one device and the next is made on the other before a paste.
 - **Calendar links** are never synced, even when Sync carries Plainday's settings: each device keeps its own, and *Paste* is how they get there.

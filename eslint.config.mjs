@@ -67,6 +67,7 @@ export const TYPED = [
     "plugin/src/shared/dateWords.js",
     "plugin/src/shared/errorLog.js",
     "plugin/src/shared/eventLog.js",
+    "plugin/src/shared/lineMarks.js",
     "plugin/src/shared/periodicNotes.js",
     "plugin/src/shared/projectNotes.js",
     "plugin/src/shared/refoldDailyNotes.js",

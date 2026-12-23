@@ -156,7 +156,7 @@ test("the date format (OBS-309): the daily notes' names' until a custom one is s
 test("the note mark (OBS-412): 📝 in a new vault, ⋯ in one saved before it, and what the settings say from then on", () => {
     const note = (marks) => settings.normalize({ marks }, billing).marks.note;
     assert.equal(note({ note: " 💬 " }), "💬");
-    for (const bad of ["", " ", "a|b", "[x", "x]", "two marks", null, ["⋯"], {}]) assert.equal(note({ note: bad }), "📝", JSON.stringify(bad));
+    for (const bad of ["", " ", "a|b", "[x", "x]", "two marks", "a", "7", "|", "⭕", "💬💬", null, ["⋯"], {}]) assert.equal(note({ note: bad }), "📝", JSON.stringify(bad));
     // A data file from before the mark; no file, and one that doesn't read, are left as they are, so 📝
     assert.deepEqual(plain(settings.upgraded({ dates: { custom: false, format: "" } })), { dates: { custom: false, format: "" }, marks: { note: "⋯" } }, "and its dates stay");
     assert.deepEqual(plain(settings.upgraded({ marks: { note: "💬" } }).marks), { note: "💬" });
@@ -167,6 +167,37 @@ test("the note mark (OBS-412): 📝 in a new vault, ⋯ in one saved before it, 
     assert.equal(settings.readCopy(JSON.stringify(copy), billing).settings.marks.note, "💬");
     delete copy.marks;
     assert.equal(settings.readCopy(JSON.stringify(copy), billing).settings.marks.note, "⋯");
+});
+
+test("what the note mark can and can't be, and why (OBS-415)", () => {
+    const why = (mark) => settings.markProblem(mark);
+    for (const mark of ["📝", "💬", "⋯", "✏️", "✏", "👩‍💻", "1️⃣", "🇫🇷", "👍🏽", "™️", "§", "→", " 💬 ", ..."!\"#%&'()*+,-./:;<=>?@^_{}~"]) assert.equal(why(mark), "", mark);
+    const ONE = "Use one emoji, symbol or punctuation mark, not a letter, number or space.";
+    for (const mark of ["", "  ", "a", "é", "é", "字", "7", "½", "ab", "💬💬", "💬 📝", "--", "\u200B", "\u0301", "\uFE0F"]) assert.equal(why(mark), ONE, JSON.stringify(mark));
+    for (const mark of ["[", "]", "|", "\\"]) assert.equal(why(mark), `Obsidian reads ${mark} as part of a link. Use another mark.`);
+    for (const mark of ["`", "$"]) assert.equal(why(mark), `Obsidian reads ${mark} as formatting. Use another mark.`);
+    // Plainday's other marks, with or without the U+FE0F a phone may add or drop
+    const used = { "⭕": "a line's project", "🗃️": "a line's area", "🗃": "a line's area", "🚩": "a line's due date", "↗": "the note a line was sent from", "↗️": "the note a line was sent from", "➡️": "a line's forward date", "🆓": "time you don't bill", "ℹ️": "an event you're free during" };
+    for (const [mark, what] of Object.entries(used)) assert.equal(why(mark), `${mark} already marks ${what}.`);
+    for (const mark of ["🗒️", "🔗"]) assert.match(why(mark), /older version/);
+});
+
+test("a note mark that changes draws the open notes' links again, however it came (OBS-415)", async () => {
+    let drawn = 0;
+    const f = withPlugin({ stored: JUNIPER, more: { TrailingLinks: { invoke: async () => { drawn++; } } } });
+    await f.s.load();
+    await f.s.setNoteMark("💬");
+    assert.deepEqual([f.s.get().marks.note, f.saves.at(-1).marks.note, drawn], ["💬", "💬", 1]);
+    await f.s.replaceWith({ ...f.s.get(), marks: { note: "💬" } });
+    assert.equal(drawn, 1, "a paste with the same mark");
+    await f.s.replaceWith({ ...f.s.get(), marks: { note: "📝" } });
+    assert.equal(drawn, 2, "a paste with another");
+    f.plugin.loadData = async () => ({ ...JUNIPER, marks: { note: "?" } });
+    await f.s.reload();
+    assert.deepEqual([f.s.get().marks.note, drawn], ["?", 3], "Sync");
+    f.plugin.failSave = true;
+    await assert.rejects(f.s.setNoteMark("💬"), /disk full/);
+    assert.deepEqual([f.s.get().marks.note, drawn], ["?", 3], "a save that fails keeps the mark");
 });
 
 test("the note mark, loaded and saved (OBS-412): ⋯ goes into a file from before it with the next save, never on loading", async () => {
@@ -220,7 +251,7 @@ test("pasted: the copy's settings, with the higher last invoice number of the tw
 // Settings in a stand-in for Plainday: loadData gives `stored` (null for none, as Obsidian does, and
 // undefined with `unreadable`, as Obsidian gives for a file that doesn't parse), saveData records, the
 // vault holds `notes` as text, and the notices shown are kept
-function withPlugin({ stored = null, notes = {}, unreadable = false, secrets = new Map(), failSave = false, vaultKey = "vault001", plugins = {}, templater = "", dailyNotes = true } = {}) {
+function withPlugin({ stored = null, notes = {}, unreadable = false, secrets = new Map(), failSave = false, vaultKey = "vault001", plugins = {}, templater = "", dailyNotes = true, more = {} } = {}) {
     const saves = [], notices = [], reads = [];
     let listCursorRuns = 0, taskMarkerRuns = 0;
     const plugin = {
@@ -259,7 +290,7 @@ function withPlugin({ stored = null, notes = {}, unreadable = false, secrets = n
         URL,
         crypto: globalThis.crypto,
         Notice: class { constructor(text) { notices.push(text); } },
-        plainday: { plugin, Billing: billing, ListCursor: { invoke: async () => { listCursorRuns++; } }, TaskMarkers: { invoke: async () => { taskMarkerRuns++; } } },
+        plainday: { plugin, Billing: billing, ListCursor: { invoke: async () => { listCursorRuns++; } }, TaskMarkers: { invoke: async () => { taskMarkerRuns++; } }, ...more },
     });
     const s = new (load("settings.js", "Settings", context))();
     return { s, plugin, saves, notices, reads, secrets, runs: () => listCursorRuns, markerRuns: () => taskMarkerRuns };
