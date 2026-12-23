@@ -549,19 +549,6 @@ test("the timer says when it works on the line's parent, and starts and stops it
     assert.deepEqual(onTime(x, today, 2), ["Stop timer", free]);
 });
 
-test("on an iPhone an action waits for iOS's search field to go, and elsewhere for a frame", async () => {
-    const path = day("2026-09-17");
-    for (const [platform, want] of [[{ isIosApp: true, isPhone: true }, [350]], [{ isIosApp: true, isPhone: false }, ["frame"]], [{ isIosApp: false, isPhone: true }, ["frame"]]]) {
-        const v = standIn({ notes: NOTES, open: path }), waits = [];
-        v.globals.Platform = platform;
-        v.globals.window = { setTimeout: (fn, ms) => { waits.push(ms); fn(); }, requestAnimationFrame: (fn) => { waits.push("frame"); fn(); } };
-        const m = menuOf(v), action = { name: "Complete", run: null, id: null, mark: "x", line: 0, text: "- [ ] A task", hotkey: "" };
-        const set = [];
-        await m.run(action, { getLine: () => "- [ ] A task", replaceRange: (c) => set.push(c) });
-        assert.deepEqual([waits, set], [want, ["x"]]);
-    }
-});
-
 test("picked from the menu, Toggle non-billable marks the entry or the parent, and again takes it off (OBS-414)", async () => {
     const path = day("2026-09-17");
     const pick = async (v, at) => {

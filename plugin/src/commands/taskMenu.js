@@ -92,8 +92,6 @@ export default class TaskMenu {
     static GAP_PX = 4;
     static EDGE_PX = 10;
     static SEARCH_PX = 72;
-    // How long an iPhone takes to put that field away: Obsidian asks 100 ms after the menu closes, then it slides
-    static IOS_SEARCH_MS = 350;
 
     async invoke() {
         const view = app.workspace.getActiveViewOfType(MarkdownView);
@@ -215,8 +213,7 @@ export default class TaskMenu {
     }
 
     // Runs an action, a frame after the menu has closed, so the Enter that picked it can't reach a box its command
-    // opens (OBS-50). On an iPhone it waits for iOS to put its own search field away, which Obsidian asks for only
-    // after the menu has closed: a box that takes the keyboard sooner leaves the field's ✕ on screen. A command runs as its hotkey runs it, on the line the cursor is on, which the menu never
+    // opens (OBS-50). A command runs as its hotkey runs it, on the line the cursor is on, which the menu never
     // moves. Complete and Cancel set the box through the editor, as your own edit, so CheckOff follows them to the
     // task's other lines as it follows a click (OBS-232), unless the line changed while the menu was open.
     /**
@@ -225,10 +222,7 @@ export default class TaskMenu {
      * @returns {Promise<void>}
      */
     async run(action, editor) {
-        await new Promise((done) => {
-            if (Platform.isIosApp && Platform.isPhone) window.setTimeout(() => done(undefined), TaskMenu.IOS_SEARCH_MS);
-            else window.requestAnimationFrame(() => done(undefined));
-        });
+        await new Promise((done) => window.requestAnimationFrame(() => done(undefined)));
         // Through Undo, as from the palette: ⌘Z takes back what Schedule or Due date wrote in every note (OBS-390)
         if (action.run) {
             const script = plainday[action.run];
