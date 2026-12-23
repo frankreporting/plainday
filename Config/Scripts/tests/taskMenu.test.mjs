@@ -109,7 +109,7 @@ test("on the open line: upward from the task, its parent, project and the projec
         "🗃️ Freelance (area)",
         "🚩 Fri 9/25 (due)",
         "🔗 Rafe Oakes (link)",
-        `🗓️ Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`,
+        `⏱️ Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`,
     ]);
 });
 
@@ -135,7 +135,7 @@ test("on the line it was sent from: where it's scheduled first, the log left out
         "🗃️ Freelance (area)",
         "🚩 Fri 9/25 (due)",
         "🔗 Rafe Oakes (link)",
-        `🗓️ Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`,
+        `⏱️ Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`,
     ]);
 });
 
@@ -151,7 +151,7 @@ test("a due date's day with no note yet stays in the list, with its date, to be 
 test("once it's done, the day it was done comes first", async () => {
     const { v, at } = await spread();
     await setLine(v, day("2026-09-21"), at.d21, lines(v, day("2026-09-21"))[at.d21].replace("[/]", "[x]"));
-    assert.deepEqual((await menu(v, LOG, at.log))[0], `🗓️ Mon 9/21 (done) @${day("2026-09-21")}:${at.d21}`);
+    assert.deepEqual((await menu(v, LOG, at.log))[0], `✅ Mon 9/21 (done) @${day("2026-09-21")}:${at.d21}`);
 });
 
 test("with no open or done line left, the sent line's forward date says where it's scheduled", async () => {
@@ -178,7 +178,7 @@ test("the days it was worked on come last, after a nested line's own links too",
     await setLine(v, day("2026-09-21"), at.d21 + 1, "\t- Ask [[Household]] about the gate code", true);
     const got = await menu(v, day("2026-09-21"), at.d21 + 1);
     assert.deepEqual(got[0], "🔗 Household (link)", "the nested line's own link first");
-    assert.deepEqual(got[got.length - 1], `🗓️ Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`);
+    assert.deepEqual(got[got.length - 1], `⏱️ Sat 9/19 (worked) @${day("2026-09-19")}:${at.d19}`);
     assert.equal(got.filter((s) => s.includes("(worked)")).length, 1);
 });
 
@@ -209,7 +209,7 @@ test("a nested task sent on its own (OBS-254) keeps what its own lines link to, 
         `↗ Homepage build - category pages (parent) @${HOMEPAGE}:${v.lineOf(HOMEPAGE, "Pick a hero image")}`,
         "⭕ Kestrel Outfitters 2026 (project)",
         "🗃️ Freelance (area)",
-        `🗓️ Thu 9/17 (worked) @${day("2026-09-17")}:4`,
+        `⏱️ Thu 9/17 (worked) @${day("2026-09-17")}:4`,
     ]);
 });
 
@@ -219,7 +219,7 @@ test("a nested task open under its task on another day: that day is where it's s
     const notes = { ...NOTES, [day("2026-09-17")]: D17.replace("\t- [ ] Pick a hero image for each category", own), [day("2026-09-19")]: D19 };
     const v = standIn({ notes });
     assert.deepEqual(await menu(v, day("2026-09-17"), 4), [`🗓️ Sat 9/19 (scheduled) @${day("2026-09-19")}:1`, "🚩 Fri 9/25 (due)"], "no ⭕: neither of its lines has one");
-    assert.deepEqual(await menu(v, day("2026-09-19"), 1), ["🚩 Fri 9/25 (due)", `🗓️ Thu 9/17 (worked) @${day("2026-09-17")}:4`]);
+    assert.deepEqual(await menu(v, day("2026-09-19"), 1), ["🚩 Fri 9/25 (due)", `⏱️ Thu 9/17 (worked) @${day("2026-09-17")}:4`]);
     const gone = standIn({ notes: { ...notes, [day("2026-09-19")]: "- [ ] Something else\n" } });
     assert.deepEqual(await menu(gone, day("2026-09-17"), 4), ["🗓️ Sat 9/19 (scheduled)"]);
 });
@@ -232,7 +232,7 @@ test("a nested task's line its ID's search leaves out (no forward date, in a pro
         [day("2026-09-21")]: "- [ ] Call him [[Pinecrest Library Brochure|⭕]] ^c4llra\n",
     } });
     const got = await menu(v, PIN, v.lineOf(PIN, "Call [[Rafe"));
-    assert.deepEqual(got, ["🔗 Rafe Oakes (link)", `🗓️ Mon 9/21 (scheduled) @${day("2026-09-21")}:0`, "🗃️ Freelance (area)", `🗓️ Sat 9/19 (worked) @${day("2026-09-19")}:0`]);
+    assert.deepEqual(got, ["🔗 Rafe Oakes (link)", `🗓️ Mon 9/21 (scheduled) @${day("2026-09-21")}:0`, "🗃️ Freelance (area)", `⏱️ Sat 9/19 (worked) @${day("2026-09-19")}:0`]);
 });
 
 // ---------------------------------------------------------------- the name at the top (OBS-376)
@@ -281,6 +281,7 @@ test("the name is drawn between the box and the list, outside the list Obsidian 
         constructor() {
             modal = this;
             this.modalEl = el("prompt");
+            this.containerEl = { addClass: (c) => { this.containerClass = c; } };
             this.inputEl = this.modalEl.createDiv({ cls: "prompt-input-container" });
             this.resultContainerEl = this.modalEl.createDiv({ cls: "prompt-results" });
             this.scope = { register() {} };
@@ -289,17 +290,23 @@ test("the name is drawn between the box and the list, outside the list Obsidian 
         setPlaceholder() {}
         setInstructions() { this.modalEl.createDiv({ cls: "prompt-instructions" }); }
         open() {}
+        close() { assert.equal(stopped, ++closed, "the popup is let go before Obsidian closes it"); this.onClose(); }
     };
+    let stopped = 0, closed = 0;
+    const m = menuOf(v);
+    m.anchor = () => () => { stopped++; };
     v.globals.window = { setTimeout: (fn) => fn() };
     const drawn = async (name) => {
-        const picked = menuOf(v).pick([], "", name);
+        const picked = m.pick([], "", name, {});
         const got = modal.modalEl.children.map((c) => (c.text ? `${c.cls}: ${c.text}` : c.cls));
-        modal.onClose();
+        modal.close();
         assert.equal(await picked, null);
         return got;
     };
     assert.deepEqual(await drawn("Write the category blurbs"), ["prompt-input-container", "plainday-menu-task: Write the category blurbs", "prompt-results", "prompt-instructions"]);
     assert.deepEqual(await drawn(""), ["prompt-input-container", "prompt-results", "prompt-instructions"]);
+    assert.equal(modal.containerClass, "plainday-menu");
+    assert.equal(stopped, 2);
 });
 
 test("one entry per note: a project note holding the task's sent line, its parent, shows once, as the project, and opens at that line", async () => {
@@ -429,7 +436,7 @@ test("test plan 2: the links, then the actions, then the days worked, each with 
         "actions: ⚡ Toggle non-billable",
         "actions: ⚡ Complete",
         "actions: ⚡ Cancel",
-        "days: 🗓️ Sat 9/19",
+        "days: ⏱️ Sat 9/19",
     ]);
 });
 
@@ -611,9 +618,9 @@ test("Complete on a line that changed while the menu was open writes nothing and
     assert.deepEqual(v.notices, ["The line changed while the menu was open, so nothing was changed"]);
 });
 
-test("marks: a link to a day note gets the day's, any other note the link's", async () => {
+test("marks: a link in the text gets the link's, a day note's too (OBS-411)", async () => {
     const v = standIn({ notes: { ...NOTES, [day("2026-09-18")]: "- [ ] Nothing\n", [day("2026-09-20")]: "- [ ] Ask [[Rafe Oakes]] what [[2026-09-18]] said\n" } });
-    assert.deepEqual(await menu(v, day("2026-09-20"), 0), ["🔗 Rafe Oakes (link)", "🗓️ Fri 9/18 (link)"]);
+    assert.deepEqual(await menu(v, day("2026-09-20"), 0), ["🔗 Rafe Oakes (link)", "🔗 Fri 9/18 (link)"]);
 });
 
 test("⌘↓ and ⌘↑ go to the next and previous group's first entry while the headings show, and to the bottom and top while you type", () => {
@@ -627,4 +634,103 @@ test("⌘↓ and ⌘↑ go to the next and previous group's first entry while th
     assert.deepEqual([m.sectionStep(shown, 1, true, false), m.sectionStep(shown, 3, false, false)], [4, 0]);
     // test plan 2: ⌘↓ to Schedule, ⌘↓ to Sat 9/19, ⌘↑ back to Schedule
     assert.deepEqual([down(0), down(down(0)), up(down(down(0)))], [2, 4, 2]);
+});
+
+// ---------------------------------------------------------------- the popup (OBS-411)
+
+test("each kind has a mark of its own: done, canceled, worked and a day linked in the text", async () => {
+    const v = standIn({ notes: { ...NOTES,
+        [day("2026-09-17")]: "- [>] Return the library books [[2026-09-18#^c4ncel|9/18]] ^c4ncel\n- [ ] Ask about the [[2026-09-18]] notes\n",
+        [day("2026-09-18")]: "- [-] Return the library books ^c4ncel\n" } });
+    assert.deepEqual(await menu(v, day("2026-09-17"), 0), [`❌ Fri 9/18 (canceled) @${day("2026-09-18")}:0`]);
+    assert.deepEqual(await menu(v, day("2026-09-18"), 0), [`⏱️ Thu 9/17 (worked) @${day("2026-09-17")}:0`]);
+    assert.deepEqual(await menu(v, day("2026-09-17"), 1), ["🔗 Fri 9/18 (link)"]);
+});
+
+const PLACE = { width: 360, height: 400, least: 260 };
+const ROOM = { left: 10, top: 10, right: 1190, bottom: 790 };
+const placed = (line, size = {}, room = {}) => ({ ...menuOf(standIn({ notes: NOTES })).constructor.place(line, { ...PLACE, ...size }, { ...ROOM, ...room }) });
+
+test("the popup opens below the line, past its last row, with its left edge at the cursor", () => {
+    assert.deepEqual(placed({ x: 300, top: 100, bottom: 160 }), { x: 300, y: 164, height: 600, above: false, tight: false });
+});
+
+test("with too little room below it opens above the line, its bottom edge at the line", () => {
+    assert.deepEqual(placed({ x: 300, top: 600, bottom: 630 }), { x: 300, y: 596, height: 586, above: true, tight: false });
+});
+
+test("where neither side holds it all, it takes the larger one, cut to the room there", () => {
+    assert.deepEqual(placed({ x: 300, top: 340, bottom: 370 }, {}, { bottom: 700 }), { x: 300, y: 374, height: 326, above: false, tight: false });
+    assert.deepEqual(placed({ x: 300, top: 370, bottom: 400 }, {}, { bottom: 700 }), { x: 300, y: 366, height: 356, above: true, tight: false });
+});
+
+test("its sides stay in the window", () => {
+    assert.equal(placed({ x: 1100, top: 100, bottom: 130 }).x, 830);
+    assert.equal(placed({ x: 2, top: 100, bottom: 130 }).x, 10);
+    assert.equal(placed({ x: 200, top: 100, bottom: 130 }, { width: 370 }, { right: 380 }).x, 10, "one as wide as the window");
+});
+
+test("with room for only a few entries on both sides, as in a very short window, it says so and stays inside the room", () => {
+    const p = placed({ x: 10, top: 200, bottom: 230 }, {}, { bottom: 430 });
+    assert.deepEqual(p, { x: 10, y: 30, height: 400, above: false, tight: true });
+    assert.equal(placed({ x: 10, top: 20, bottom: 50 }, {}, { bottom: 430 }).tight, false, "scrolled to the top, it fits below");
+    // A short list needs no more than its own height
+    assert.equal(placed({ x: 10, top: 200, bottom: 230 }, { height: 150 }, { bottom: 430 }).tight, false);
+});
+
+test("a line behind the keyboard puts nothing past the room", () => {
+    const p = placed({ x: 10, top: 700, bottom: 730 }, {}, { bottom: 430 });
+    assert.deepEqual([p.above, p.y, p.height], [true, 430, 420]);
+});
+
+test("on a phone it goes over the note, up from just above the keyboard, and follows it, never scrolling the note", () => {
+    const v = standIn({ notes: NOTES }), css = { "--keyboard-height": "336px", "--safe-area-inset-top": "50px", "--safe-area-inset-bottom": "34px" };
+    const win = { innerHeight: 844, getComputedStyle: () => ({ getPropertyValue: (n) => css[n] ?? "" }), addEventListener() {}, removeEventListener() {}, requestAnimationFrame: () => assert.fail("it waits for no scroll") };
+    let moved = null, set = null, above = null;
+    v.globals.MutationObserver = class { constructor(fn) { moved = fn; } observe() {} disconnect() {} };
+    v.globals.Platform = { isPhone: true };
+    const containerEl = { win, doc: { documentElement: {}, body: {} }, addClass: () => assert.fail("nothing hides it"), removeClass() {}, toggleClass: (_c, on) => { above = on; }, getBoundingClientRect: () => ({ left: 0, top: 0, right: 390, bottom: 844 }) };
+    const modalEl = { hasClass: () => true, setCssProps: (p) => { set = { ...p }; } };
+    // An editor that's only there: reading the line or scrolling to it would throw
+    const stop = menuOf(v).anchor({ containerEl, modalEl, resultContainerEl: {} }, { dom: { isConnected: true } });
+    // 844 less the keyboard (336), iOS's search field (72) and the margin (10), up to the status bar and the margin (60)
+    assert.deepEqual([above, set], [true, { "--plainday-menu-x": "10px", "--plainday-menu-y": "418px", "--plainday-menu-h": "366px" }]);
+    css["--keyboard-height"] = "0px";
+    moved();
+    assert.deepEqual([set["--plainday-menu-y"], set["--plainday-menu-h"]], ["116px", "668px"], "the keyboard down");
+    stop();
+});
+
+test("an entry's mark and name are drawn apart, and a match keeps to the name", () => {
+    const m = menuOf(standIn({ notes: NOTES }));
+    const split = (label, matches = []) => JSON.parse(JSON.stringify(m.split(label, matches)));
+    assert.deepEqual(split("↗ 2026-09-18 Printer call"), { mark: "↗", name: "2026-09-18 Printer call", matches: [] });
+    assert.deepEqual(split("🗓️ Sat 9/19").mark, "🗓️");
+    // "🚩 Wed 9/30 due": W is at 3. A match on the kind is left out, and one across the end is cut
+    assert.deepEqual(split("🚩 Wed 9/30", [[3, 6], [12, 15]]).matches, [[0, 3]]);
+    assert.deepEqual(split("🚩 Wed 9/30", [[0, 4], [9, 13]]).matches, [[0, 1], [6, 8]]);
+});
+
+test("an entry is drawn as its mark, its name and an action's hotkey, with no kind word, and typing the kind still finds it", async () => {
+    const v = standIn({ notes: NOTES });
+    let modal = null;
+    const el = (cls, text = "") => ({ cls, text, children: [], value: "", addClass() {}, before() {},
+        createDiv(o) { const d = el(o.cls, o.text); this.children.push(d); return d; }, createEl(_t, o) { return this.createDiv(o); } });
+    v.globals.FuzzySuggestModal = class {
+        constructor() { modal = this; this.modalEl = el("prompt"); this.containerEl = el(""); this.inputEl = el(""); this.resultContainerEl = el(""); this.scope = { register() {} }; this.chooser = {}; }
+        setPlaceholder() {} setInstructions() {} open() {}
+    };
+    v.globals.window = { setTimeout: (fn) => fn() };
+    v.globals.renderResults = (to, text, match) => { to.text = text; to.matches = JSON.stringify(match.matches); };
+    const m = menuOf(v);
+    m.anchor = () => () => {};
+    const due = { label: "🚩 Wed 9/30", kind: "due", file: null, line: null, link: null, day: "2026-09-30" };
+    const act = { label: "⚡ Schedule", kind: "", file: null, line: null, link: null, day: null, action: { hotkey: "⌘ S" } };
+    const picked = m.pick([due, act], "", "", {});
+    const draw = (item, matches) => { const row = el("row"); modal.renderSuggestion({ item, match: { score: 0, matches } }, row); return row.children.map((c) => `${c.cls}: ${c.text || c.children[0].text}`); };
+    assert.deepEqual(draw(due, [[12, 15]]), ["suggestion-icon plainday-menu-mark: 🚩", "suggestion-content: Wed 9/30"]);
+    assert.deepEqual(draw(act, []), ["suggestion-icon plainday-menu-mark: ⚡", "suggestion-content: Schedule", "suggestion-aux: ⌘ S"]);
+    assert.equal(modal.getItemText(due), "🚩 Wed 9/30 due");
+    modal.onClose();
+    await picked;
 });
