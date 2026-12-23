@@ -551,11 +551,9 @@ export default class TaskMenu {
                 left: box.left + px("--safe-area-inset-left") + edge, right: box.right - px("--safe-area-inset-right") - edge,
                 top: box.top + px("--safe-area-inset-top") + edge, bottom: Math.min(box.bottom, win.innerHeight - under) - edge,
             };
-            const head = cm.state.selection.main.head, block = cm.lineBlockAt(head);
-            const line = {
-                x: cm.coordsAtPos(head)?.left ?? cm.contentDOM.getBoundingClientRect().left,
-                top: cm.documentTop + block.top * cm.scaleY, bottom: cm.documentTop + block.bottom * cm.scaleY,
-            };
+            // The cursor first: asking for it makes CodeMirror measure what's waiting, which the line's box doesn't
+            const head = cm.state.selection.main.head, x = cm.coordsAtPos(head)?.left ?? cm.contentDOM.getBoundingClientRect().left;
+            const block = cm.lineBlockAt(head), line = { x, top: cm.documentTop + block.top, bottom: cm.documentTop + block.bottom };
             // The part of the note that shows, below a phone's header and above its keyboard
             const pane = cm.scrollDOM.getBoundingClientRect(), header = Math.max(0, ...cm.state.facet(EditorView.scrollMargins).map((f) => f(cm)?.top ?? 0));
             if (!shown && (line.bottom <= pane.top + header || line.top >= Math.min(pane.bottom, room.bottom))) { shown = true; scroll("center"); return; }
@@ -619,8 +617,10 @@ export default class TaskMenu {
                  * @param {MouseEvent | KeyboardEvent} evt
                  */
                 onChooseItem(item, evt) { chosen = true; resolve({ item, split: !!evt && !!Keymap.isModEvent(evt) }); }
+                // Before a phone slides it away, so nothing moves it, or the note, meanwhile
+                close() { stop(); super.close(); }
                 // Obsidian closes the modal before it reports the choice
-                onClose() { stop(); window.setTimeout(() => { if (!chosen) resolve(null); }, 0); }
+                onClose() { window.setTimeout(() => { if (!chosen) resolve(null); }, 0); }
             })(app);
             const chooser = /** @type {typeof modal & { chooser: Chooser }} */ (modal).chooser;
             const step = (/** @type {boolean} */ down) => (/** @type {KeyboardEvent} */ evt) => {

@@ -290,22 +290,23 @@ test("the name is drawn between the box and the list, outside the list Obsidian 
         setPlaceholder() {}
         setInstructions() { this.modalEl.createDiv({ cls: "prompt-instructions" }); }
         open() {}
+        close() { assert.equal(stopped, ++closed, "the popup is let go before Obsidian closes it"); this.onClose(); }
     };
-    let stopped = 0;
+    let stopped = 0, closed = 0;
     const m = menuOf(v);
     m.anchor = () => () => { stopped++; };
     v.globals.window = { setTimeout: (fn) => fn() };
     const drawn = async (name) => {
         const picked = m.pick([], "", name, {});
         const got = modal.modalEl.children.map((c) => (c.text ? `${c.cls}: ${c.text}` : c.cls));
-        modal.onClose();
+        modal.close();
         assert.equal(await picked, null);
         return got;
     };
     assert.deepEqual(await drawn("Write the category blurbs"), ["prompt-input-container", "plainday-menu-task: Write the category blurbs", "prompt-results", "prompt-instructions"]);
     assert.deepEqual(await drawn(""), ["prompt-input-container", "prompt-results", "prompt-instructions"]);
     assert.equal(modal.containerClass, "plainday-menu");
-    assert.equal(stopped, 2, "closing stops what keeps the popup beside the line");
+    assert.equal(stopped, 2);
 });
 
 test("one entry per note: a project note holding the task's sent line, its parent, shows once, as the project, and opens at that line", async () => {
