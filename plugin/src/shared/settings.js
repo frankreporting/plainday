@@ -361,10 +361,11 @@ export default class Settings {
         out.dates.format = format && (!parse || parse(format)) ? format : "";
         const note = this.text(obj(r.marks).note);
         if (!this.markProblem(note)) out.marks.note = note;
-        // The marks of a change that didn't finish (startNoteMark, OBS-415), only while there is one
+        // The marks of a change that didn't finish (startNoteMark, OBS-415): none once it did, and left out where
+        // the file or copy says nothing of them, as one from a release before it (keepChanging)
         const stored = /** @type {unknown} */ (obj(r.marks).changing);
         const changing = (Array.isArray(stored) ? /** @type {unknown[]} */ (stored) : []).map((m) => this.text(m)).filter((m) => m !== out.marks.note && !this.markProblem(m));
-        if (changing.length) out.marks.changing = changing;
+        if (Array.isArray(stored)) out.marks.changing = changing;
         const calendars = obj(r.calendars);
         out.calendars.range = this.rangeOf(calendars.range) ?? Settings.DEFAULT_RANGE;
         // Each calendar with an ID that can name its link, once; only the keys a calendar has, so no
@@ -1415,6 +1416,18 @@ export default class Settings {
         await this.save();
     }
 
+    // `marks` from Sync or a copy, with this device's change that didn't finish (OBS-415) where they say
+    // nothing of one: its lines still have either mark
+    /**
+     * @param {{ note: string, changing?: string[] }} marks
+     * @param {{ note: string, changing?: string[] }} before
+     * @returns {{ note: string, changing?: string[] }}
+     */
+    keepChanging(marks, before) {
+        if (marks.changing || !before.changing?.length) return marks;
+        return { ...marks, changing: [before.note, ...before.changing].filter((m) => m !== marks.note) };
+    }
+
     /**
      * Remembers, before the first line is changed, that some lines may soon have `note` while the mark is
      * still the one before: should the change not finish, the next one, whatever its mark, finds those too.
@@ -1439,7 +1452,7 @@ export default class Settings {
      */
     async setNoteMark(note) {
         const before = this.data.marks;
-        this.data.marks = { note };
+        this.data.marks = { note, changing: [] };
         try {
             await this.save();
         } catch (e) {
@@ -1520,6 +1533,7 @@ export default class Settings {
         if (!withCalendars) next.calendars = /** @type {(text: string) => typeof before.calendars} */ (JSON.parse)(JSON.stringify(before.calendars));
         // A copy from before recurring events were in the settings keeps this device's (OBS-275)
         else if (next.calendars.recurring === null) next.calendars.recurring = before.calendars.recurring;
+        next.marks = this.keepChanging(next.marks, before.marks);
         this.data = next;
         try {
             await this.save();
@@ -1578,6 +1592,8 @@ export default class Settings {
         if (keepMarks) kept.marks = this.marksSaved ? { ...this.data.marks } : { note: Settings.NOTE_MARK_BEFORE };
         // Saved when they were, or the next start would read such a file as ⋯
         const saveMarks = keepMarks && this.marksSaved;
+        const marks = this.keepChanging(kept.marks, this.data.marks), keepChanging = marks !== kept.marks;
+        kept.marks = marks;
         const newMark = kept.marks.note !== this.data.marks.note;
         this.data = kept;
         if (dropped) new Notice(Settings.DROPPED_SYNC, 0);
@@ -1585,7 +1601,7 @@ export default class Settings {
         if (clients) new Notice(clients, 0);
         // save() sets both flags once the write lands; until then they stay as they were, so a write
         // that fails can't let the next reload take the defaults over this device's (OBS-283)
-        if (keep || keepFolders || dropped || keepRecurring || saveMarks) await this.save();
+        if (keep || keepFolders || dropped || keepRecurring || saveMarks || keepChanging) await this.save();
         else { this.calendarsSaved = nowCalendars; this.foldersSaved = nowFolders; this.marksSaved = this.hasMarks(raw); }
         await plainday.ListCursor?.invoke();
         await plainday.TaskMarkers?.invoke();

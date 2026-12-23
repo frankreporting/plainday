@@ -1,3 +1,4 @@
+import { isolateHistory } from "@codemirror/commands";
 import { Transaction } from "@codemirror/state";
 import { app, plainday } from "../host.js";
 
@@ -50,7 +51,7 @@ export default class LineMarks {
         const { signs, NOTE, TRAIL_LINK } = this.reading();
         if (!signs.some((s) => text.includes(s))) return [];
         const lines = text.split("\n");
-        const { visible, hidden } = report.scan(lines);
+        const { hidden } = report.scan(lines);
         // Which lines are code or properties, and not in a comment: hidden with every comment's marks blanked too
         const code = report.scan(lines.map((l) => l.replace(/%%|<!--|-->/g, (m) => " ".repeat(m.length)))).hidden;
         /** @type {MarkAt[]} */
@@ -59,18 +60,17 @@ export default class LineMarks {
             if (!signs.some((s) => line.includes(s)) || (hidden[i] && code[i])) return;
             /** @type {Set<number>} */
             const found = new Set();
-            // As it's written, which the commands read, and as it shows, without its comments, which the report reads
-            for (const shown of new Set([line, visible[i]])) {
-                if (!LineMarks.TASK_LINE.test(shown) && report.eventKind(shown) !== "meeting") continue;
-                let rest = shown.trimEnd().replace(Report.BLOCK_ID, "").trimEnd(), before = line.length;
+            // As it's written, which the commands read, and as it shows, without its comments, which the report
+            // reads: with spaces for them, so a link is at the same place in both
+            const shown = line.replace(/%%.*?(?:%%|$)|<!--.*?(?:-->|$)/g, (m) => " ".repeat(m.length));
+            for (const text of new Set([line, shown])) {
+                if (!LineMarks.TASK_LINE.test(text) && report.eventKind(text) !== "meeting") continue;
+                let rest = text.trimEnd().replace(Report.BLOCK_ID, "").trimEnd();
                 for (;;) {
                     const link = report.trailLink(rest, read, TRAIL_LINK);
                     if (link) {
-                        // The link's place in the line as it's written, right to left
-                        const at = before < link[0].length ? -1 : line.lastIndexOf(link[0], before - link[0].length);
-                        if (at >= 0) before = at;
-                        if (at >= 0 && NOTE.test(link[2])) {
-                            const from = at + link[0].lastIndexOf(link[2]);
+                        if (NOTE.test(link[2])) {
+                            const from = Number(link.index) + link[0].lastIndexOf(link[2]);
                             if (!found.has(from)) out.push({ line: i, from, to: from + link[2].length });
                             found.add(from);
                         }
@@ -206,9 +206,10 @@ export default class LineMarks {
         if (!marks.length) return 0;
         const changes = marks.map((m) => ({ from: { line: m.line, ch: m.from }, to: { line: m.line, ch: m.to }, text: next }));
         const { editor } = view, origin = plainday.Schedule.constructor.ORIGIN;
-        // Left out of the note's undo history: ⌘Z there would bring back a mark that isn't read any more
+        // A step of its own in the note's undo history. Left out of it, undoing an earlier edit that wrote the link
+        // would take the link and leave its new mark behind in the line.
         const cm = /** @type {{ cm?: import("@codemirror/view").EditorView }} */ (/** @type {unknown} */ (editor)).cm;
-        if (cm) cm.dispatch({ changes: changes.map((c) => ({ from: editor.posToOffset(c.from), to: editor.posToOffset(c.to), insert: next })), annotations: [Transaction.addToHistory.of(false), Transaction.userEvent.of(origin)] });
+        if (cm) cm.dispatch({ changes: changes.map((c) => ({ from: editor.posToOffset(c.from), to: editor.posToOffset(c.to), insert: next })), annotations: [isolateHistory.of("full"), Transaction.userEvent.of(origin)] });
         else editor.transaction({ changes }, origin);
         await view.save();
         return new Set(marks.map((m) => m.line)).size;

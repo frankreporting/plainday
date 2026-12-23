@@ -314,6 +314,7 @@ class MarkModal extends Modal {
                 const said = `Not finished: ${messageOf(e)}. The mark is still ${plainday.Settings.get().marks.note}.`;
                 if (this.gone) {
                     new Notice(`${said} Change it again in Settings → Plainday → Marks to finish the rest.`, 0);
+                    this.closed();
                     return;
                 }
                 cancel.setDisabled(false);

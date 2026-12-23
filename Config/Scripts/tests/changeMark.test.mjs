@@ -44,6 +44,7 @@ const LINES = [
     ["- [-] 1:00pm\tPlanning [[2026-09-16 Planning|📝]]", true],
     ["10:00am\tPlanning [[2026-09-16 Planning|📝]]", true],
     ["- [ ] With a comment after [[Draft the brief|📝]] %%later%%", true],
+    ["- [ ] With one before %%[[Draft the brief|x]]%% [[Draft the brief|📝]] <!-- later -->", true],
     // In the text, in code, or on a line that isn't a task or an event
     ["- [ ] Ask about [[Draft the brief|📝]] today", false],
     ["- [ ] Write `[[Draft the brief|📝]]`", false],
@@ -146,7 +147,7 @@ test("a note that can't be written leaves the old mark in the settings, and chan
     v.app.vault.process = process;
     assert.equal(await v.marks.apply("💬"), 1);
     assert.deepEqual([v.plainday.Settings.get().marks.note, v.saves], ["💬", ["📝", "💬"]]);
-    assert.deepEqual(plain(v.plainday.Settings.get().marks), { note: "💬" });
+    assert.deepEqual(plain(v.plainday.Settings.get().marks), { note: "💬", changing: [] });
     // The mark changed by Sync while the lines are being changed: nothing is saved over it
     v.app.vault.process = async (f, fn) => { v.plainday.Settings.get().marks.note = "?"; return process(f, fn); };
     await assert.rejects(v.marks.apply("📝"), /settings changed meanwhile/);
@@ -165,7 +166,29 @@ test("after a change that didn't finish, one to another mark, or back, finds the
         v.app.vault.process = process;
         await v.marks.apply(to);
         for (const [p, text] of Object.entries(notes)) assert.equal(v.notes()[p], text.replace("📝", to), to);
-        assert.deepEqual(plain(v.plainday.Settings.get().marks), { note: to });
+        assert.deepEqual(plain(v.plainday.Settings.get().marks), { note: to, changing: [] });
+    }
+});
+
+test("a copy of the link in a comment on its line stays", async () => {
+    const v = vault({ [DAY]: "- [ ] A [[A|📝]] %% see [[A|📝]], [[A|📝]] in there %%" });
+    assert.equal(await v.marks.apply("💬"), 1);
+    assert.equal(v.notes()[DAY], "- [ ] A [[A|💬]] %% see [[A|📝]], [[A|📝]] in there %%");
+});
+
+test("a change that didn't finish is kept when Sync or a copy says nothing of it, and dropped when one says it did", async () => {
+    const S = () => { const { plainday } = vault({}); plainday.Settings.get().marks = { note: "📝", changing: ["💬"] }; return plainday; };
+    const after = async (how, marks) => {
+        const p = S(), raw = plain({ ...p.Settings.get(), marks });
+        p.plugin.loadData = async () => raw;
+        p.Settings.storedIds = () => [];
+        if (how === "Sync") await p.Settings.reload(); else await p.Settings.replaceWith(p.Settings.normalize(raw));
+        return plain(p.Settings.get().marks);
+    };
+    for (const how of ["Sync", "a copy"]) {
+        assert.deepEqual(await after(how, { note: "📝" }), { note: "📝", changing: ["💬"] }, how);
+        assert.deepEqual(await after(how, { note: "?" }), { note: "?", changing: ["📝", "💬"] }, how);
+        assert.deepEqual(await after(how, { note: "💬", changing: [] }), { note: "💬", changing: [] }, how);
     }
 });
 

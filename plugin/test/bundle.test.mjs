@@ -1322,7 +1322,7 @@ test("Settings → Plainday → Marks: only Change… saves the note mark, after
         d = await open();
         d.press("Change");
         await settle();
-        assert.deepEqual([applied, plugin.saved.at(-1).marks, field.getValue(), d.m.isOpen], [["💬"], { note: "💬" }, "💬", false]);
+        assert.deepEqual([applied, plugin.saved.at(-1).marks.note, field.getValue(), d.m.isOpen], [["💬"], "💬", "💬", false]);
         assert.equal(notices.at(-1), "Changed 📝 to 💬 in 3 lines");
 
         // No lines: it says so, and Change saves the mark
