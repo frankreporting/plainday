@@ -370,7 +370,7 @@ export function standIn({ notes = {}, open = null, at = 0, today = "2026-09-16",
         AddTaskNote: make("addTaskNote", "AddTaskNote"), Schedule: make("schedule", "Schedule"), TaskIds: make("taskIds", "TaskIds"), DueDate: make("setDueDate", "DueDate"),
         AddProjectLink: make("addProjectLink", "AddProjectLink"), MoveToProject: make("moveToProject", "MoveToProject"),
         TaskChange: make("taskChange", "TaskChange"), TaskBackfill: make("taskBackfill", "TaskBackfill"), Billing: make("billing", "Billing"), SyncArea: make("syncArea", "SyncArea"), SyncProjectName: make("syncProjectName", "SyncProjectName"),
-        PeriodicNotes: make("periodicNotes", "PeriodicNotes"), Plan: make("plan", "Plan"), EventLog: make("eventLog", "EventLog"),
+        PeriodicNotes: make("periodicNotes", "PeriodicNotes"), Plan: make("plan", "Plan"), EventLog: make("eventLog", "EventLog"), LineMarks: make("lineMarks", "LineMarks"),
         ProjectNotes: make("projectNotes", "ProjectNotes"), ConvertToProject: make("convertToProject", "ConvertToProject"),
         CheckOff: make("checkOff", "CheckOff"), CalendarSync: make("calendarSync", "CalendarSync"), Invoice: make("invoice", "Invoice"),
         // Its hooks run in every scenario (OBS-390); with no record open, they record nothing

@@ -29,7 +29,7 @@ export default class DueDate {
         const note = [...mark.replace(/\uFE0F/g, "")].map((c) => `\\u{${c.codePointAt(0).toString(16)}}\\uFE0F?`).join("");
         DueDate.made = {
             mark,
-            NOTE_LINK: new RegExp(String.raw`\[\[[^\]]*\|\s*(?:${note}|↗|⭕|🗃|➡)\uFE0F?[^\]]*\]\]|\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]`, "gu"),
+            NOTE_LINK: new RegExp(String.raw`\[\[[^\]]*\|\s*(?:${note}\s*|(?:↗|⭕|🗃|➡)[^\]]*)\]\]|\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]`, "gu"),
         };
         return DueDate.made;
     }

@@ -352,17 +352,25 @@ export default class TimeReport {
     static marked() {
         const mark = plainday?.Settings?.get?.()?.marks?.note ?? "📝";
         if (TimeReport.made?.mark === mark) return TimeReport.made;
-        const note = [...mark.replace(/\uFE0F/g, "")].map((c) => `\\u{${c.codePointAt(0).toString(16)}}\\uFE0F?`).join("");
-        TimeReport.made = {
+        TimeReport.made = TimeReport.markedWith([mark]);
+        return TimeReport.made;
+    }
+    // The same for any marks, read alike: `mark` and `sign` are the first's. Changing the mark (LineMarks,
+    // OBS-415) reads with two or more while one change is unfinished. The note mark is a link's whole label
+    // in each, so with @ for it, `[[Ana Ruiz|@Ana]]` is still a link in the text.
+    /** @param {string[]} marks */
+    static markedWith(marks) {
+        const mark = marks[0];
+        const note = `(?:${marks.map((m) => [...m.replace(/\uFE0F/g, "")].map((c) => `\\u{${c.codePointAt(0).toString(16)}}\\uFE0F?`).join("")).join("|")})`;
+        return {
             mark,
             // Its first character: a line without it has no note link, so a check can leave it unread
             sign: String.fromCodePoint(mark.codePointAt(0)),
-            SYMBOL_LINK: new RegExp(String.raw`\[\[[^\]|]*\|\s*(?:${note}|↗|⭕|🗃|🚩|➡)[^\]]*\]\]`, "gu"),
+            SYMBOL_LINK: new RegExp(String.raw`\[\[[^\]|]*\|\s*(?:${note}\s*|(?:↗|⭕|🗃|🚩|➡)[^\]]*)\]\]`, "gu"),
             TRAIL_LINK: new RegExp(String.raw`\[\[([^\]|]+)\|\s*(🚩️?\s*\d{1,2}[./-]\d{1,2}\.?|➡️?[^\]]*|${note}|↗️?|⭕️?|🗃️?|(\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4}))\s*\]\]$`, "u"),
             NOTE: new RegExp(String.raw`^${note}$`, "u"),
-            SHOWN: new RegExp(String.raw`^\s*(?:⭕|🗃|🚩|${note}|↗)`, "u"),
+            SHOWN: new RegExp(String.raw`^\s*(?:⭕|🗃|🚩|${note}\s*$|↗)`, "u"),
         };
-        return TimeReport.made;
     }
     // 📝, ↗, ⭕, 🗃️ and 🚩 links, which say nothing about what a line is; a sent line's forward date
     // doesn't either, and comes off by its name (withoutForwardDates)
@@ -1088,10 +1096,11 @@ export default class TimeReport {
     /**
      * @param {string} text
      * @param {NameReader} [read]
+     * @param {RegExp} [links] what reads the links, when the note mark isn't the settings' (markedWith)
      * @returns {RegExpMatchArray | null}
      */
-    trailLink(text, read) {
-        const m = text.match(TimeReport.TRAIL_LINK);
+    trailLink(text, read, links = TimeReport.TRAIL_LINK) {
+        const m = text.match(links);
         return m && (m[3] === undefined || this.periodicLine(m[1], read)) ? m : null;
     }
 

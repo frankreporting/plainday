@@ -90,6 +90,7 @@ class FakeEl {
     fire(type, ev = {}) { for (const fn of this.listeners[type] ?? []) fn({ preventDefault() {}, ...ev }); }
     focus() { fake.focused = this; }
     select() { fake.selected = this; }
+    contains(e) { return !!e && this.all().includes(e); }
     // Every element under it, itself first
     all() { return [this, ...this.children.flatMap((c) => c.all())]; }
 }
@@ -462,6 +463,7 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
             ["group", "Dates", ["Use custom display format", "Date format"]],
             ["group", "Invoices", ["Your name or company name", "Address", "Terms", "Note", "Invoice folder", "First invoice number"]],
             ["group", "Editor", ["Keep the cursor after a list line's bullet or checkbox", "Draw task markers"]],
+            ["group", "Marks", ["Note"]],
             ["group", "Calendars", ["Add calendar", "Sync range", "Sync calendars using this device", "Calendar list"]],
             ["group", "Other", ["Error log note", "Ask before creating a missing note"]],
         ]);
@@ -1268,6 +1270,109 @@ test("the demo names its own seven templates, shown as typed with no line under 
     }
 });
 
+test("Settings → Plainday → Marks: only Change… saves the note mark, after its dialog says what it changes (OBS-415)", async () => {
+    const { plugin, notices } = load(BUNDLE, { stored: { marks: { note: "📝" }, folders: { periodic: "daily-notes" } } });
+    await plugin.onload();
+    try {
+        const { LineMarks, Settings } = window.plainday, settings = Settings;
+        const s = new FakeSetting(new FakeEl());
+        plugin.tabs[0].getSettingDefinitions().find((g) => g.heading === "Marks").items[0].render(s);
+        const input = s.controlEl.all().find((e) => e.component), field = input.component, change = s.button("Change…")?.buttonEl ?? s.controlEl.all().find((e) => e.tag === "button");
+        const line = () => s.descEl.all().slice(1).filter((e) => !e.hidden).map((e) => e.text).join("");
+        const leave = (to = null) => s.controlEl.fire("focusout", { relatedTarget: to });
+        assert.deepEqual([field.getValue(), change.text, change.disabled], ["📝", "Change…", true]);
+        for (const [typed, why] of [["", /^Use one/], ["ab", /^Use one/], ["|", /^Obsidian reads/], ["⭕", /^⭕ already marks a line's project\.$/]]) {
+            field.type(typed);
+            assert.match(line(), why);
+            assert.equal(change.disabled, true, typed);
+        }
+        leave();
+        assert.deepEqual([field.getValue(), line(), change.disabled], ["📝", "", true], "leaving puts the saved mark back");
+        field.type("📝");
+        assert.equal(change.disabled, true, "the mark it is already");
+        field.type("💬");
+        assert.deepEqual([line(), change.disabled], ["", false]);
+        leave(change);
+        assert.equal(field.getValue(), "💬", "moving to Change… keeps it");
+        assert.deepEqual(plugin.saved, [], "nothing saved by typing or leaving");
+
+        // The dialog: what it changes, each note with its count; Cancel changes nothing
+        const file = (name) => ({ path: `${name}.md`, basename: name });
+        let plan = [{ file: file("2026-09-15"), lines: 2 }, { file: file("2026-09-16"), lines: 1 }];
+        const applied = [];
+        LineMarks.plan = async () => plan;
+        LineMarks.apply = async (mark) => { applied.push(mark); await settings.setNoteMark(mark); return 3; };
+        const settle = () => new Promise((r) => setTimeout(r, 0));
+        const open = async () => {
+            change.fire("pointerdown");
+            leave();
+            change.fire("click");
+            await settle();
+            const m = fake.modals.at(-1);
+            return { m, text: () => m.contentEl.all().map((e) => e.text).filter(Boolean), press: (t) => m.buttons().find((b) => b.text === t).fire("click") };
+        };
+        let d = await open();
+        assert.deepEqual([d.m.title, ...d.text()], ["Change the note mark", "This changes 📝 to 💬 in 3 lines in 2 notes. From then on, Plainday reads and writes only 💬.",
+            "2026-09-15", "2 lines", "2026-09-16", "1 line",
+            "Use Plainday on another device without syncing its settings? Afterwards, use Copy settings here and Paste settings there.", "Cancel", "Change"]);
+        d.press("Cancel");
+        assert.deepEqual([applied, plugin.saved, field.getValue(), change.disabled], [[], [], "📝", true]);
+
+        field.type("💬");
+        d = await open();
+        d.press("Change");
+        await settle();
+        assert.deepEqual([applied, plugin.saved.at(-1).marks.note, field.getValue(), d.m.isOpen], [["💬"], "💬", "💬", false]);
+        assert.equal(notices.at(-1), "Changed 📝 to 💬 in 3 lines");
+
+        // No lines: it says so, and Change saves the mark
+        plan = [];
+        LineMarks.apply = async (mark) => { await settings.setNoteMark(mark); return 0; };
+        field.type("?");
+        d = await open();
+        assert.equal(d.text()[0], "No lines have 💬, so none will change. From then on, Plainday reads and writes only ?.");
+        d.press("Change");
+        await settle();
+        assert.deepEqual([settings.get().marks.note, notices.at(-1)], ["?", "Plainday now marks a line's note with ?"]);
+
+        // One that fails: the dialog stays and says so; closed meanwhile, a notice does
+        LineMarks.apply = async () => { throw new Error("2026-09-15 couldn't be changed"); };
+        field.type("💬");
+        d = await open();
+        d.press("Change");
+        await settle();
+        assert.equal(d.m.isOpen, true);
+        assert.ok(d.text().includes("Not finished: 2026-09-15 couldn't be changed. The mark is still ?. Press Change to finish the rest, or Cancel and choose another."));
+        d.press("Change");
+        d.m.close();
+        await settle();
+        assert.match(notices.at(-1), /^Not finished: .*Settings → Plainday → Marks/);
+
+        // A change that didn't finish, found as the row is drawn: it says so, and the saved mark finishes it too
+        await settings.startNoteMark("💬");
+        const again = new FakeSetting(new FakeEl());
+        plugin.tabs[0].getSettingDefinitions().find((g) => g.heading === "Marks").items[0].render(again);
+        assert.match(again.descEl.all().map((e) => e.text).join(""), /Changing it to 💬 didn't finish/);
+        const go = again.controlEl.all().find((e) => e.tag === "button");
+        assert.equal(go.disabled, false);
+        go.fire("click");
+        await settle();
+        assert.match(fake.modals.at(-1).contentEl.all().map((e) => e.text).join(" "), /No lines have 💬/);
+        fake.modals.at(-1).close();
+        await settings.setNoteMark("?");
+
+        // With no periodic notes to find, it says so and opens nothing
+        settings.get().folders.periodic = "";
+        const count = fake.modals.length;
+        field.type("💬");
+        await open();
+        assert.equal(fake.modals.length, count);
+        assert.match(line(), /periodic notes/);
+    } finally {
+        plugin.onunload();
+    }
+});
+
 test("Settings → Plainday → Calendars: Add calendar, the range, the help, then each account's calendars; Copy carries their links (OBS-282)", async () => {
     // Every link here is invented
     const STUDIO = "https://calendar.google.com/calendar/ical/studio-owner%40example.com/private-0000invented/basic.ics";
@@ -1285,7 +1390,7 @@ test("Settings → Plainday → Calendars: Add calendar, the range, the help, th
         let redrawn = 0;
         tab.update = () => { redrawn++; };
         const defs = tab.getSettingDefinitions();
-        assert.deepEqual(defs.slice(6).map((g) => [g.heading, g.items.map((i) => [i.type ?? "row", i.name, i.desc])]), [
+        assert.deepEqual(defs.slice(7).map((g) => [g.heading, g.items.map((i) => [i.type ?? "row", i.name, i.desc])]), [
             ["Calendars", [
                 ["row", "Add calendar", undefined],
                 ["row", "Sync range", "How far ahead to write events into daily notes."],
@@ -1295,7 +1400,7 @@ test("Settings → Plainday → Calendars: Add calendar, the range, the help, th
             ["Other", [["row", "Error log note", undefined], ["row", "Ask before creating a missing note", "This setting is per-device. Jump to date asks before it creates a note that doesn't exist yet."]]],
         ]);
         // The calendar list: a page of its own, each account's calendars on it
-        const page = defs[6].items[3];
+        const page = defs[7].items[3];
         assert.deepEqual([page.displayValue, page.visible()], ["3 calendars", true]);
         assert.deepEqual(page.items.map((g) => [g.heading, g.items.map((i) => [i.name, i.desc])]), [
             ["No account", [["Library", "Add link on this device: Edit, then paste it"]]],
@@ -1303,7 +1408,7 @@ test("Settings → Plainday → Calendars: Add calendar, the range, the help, th
         ], "accounts and calendars in alphabetical order, each saying when this device has no link");
         // A link the last Sync calendars found stopped working on this device says so (OBS-275)
         plugin.app.saveLocalStorage("plainday-calendar-cache", { version: 3, dead: { studio0001: true } });
-        const dead = tab.getSettingDefinitions()[6].items[3].items.find((g) => g.heading === "Work").items.find((i) => i.name === "Studio");
+        const dead = tab.getSettingDefinitions()[7].items[3].items.find((g) => g.heading === "Work").items.find((i) => i.name === "Studio");
         assert.equal(dead.desc, "Link stopped working on this device: Edit, then paste a new one");
         plugin.app.saveLocalStorage("plainday-calendar-cache", null);
         const item = (group, name) => groupsOf(defs).find((g) => g.heading === group).items.find((i) => i.name === name);
@@ -1349,7 +1454,7 @@ test("Settings → Plainday → Calendars: Add calendar, the range, the help, th
 
         // With none left: no calendar list
         for (const id of ["home000001", "library001"]) await window.plainday.Settings.removeCalendar(id);
-        assert.equal(tab.getSettingDefinitions()[6].items[3].visible(), false);
+        assert.equal(tab.getSettingDefinitions()[7].items[3].visible(), false);
     } finally {
         plugin.onunload();
     }
@@ -1566,7 +1671,7 @@ test("Edit: a name typed while a new link is checked is the one saved; repeated 
     const p = await calendarPanel(stored);
     try {
         const defs = p.tab.getSettingDefinitions();
-        assert.deepEqual(defs[6].items[3].items.map((g) => [g.heading, g.items.map((i) => i.name)]), [["iCloud", ["Calendar", "Calendar (2)", "Calendar (2) (2)"]], ["Invoices calendars", ["Billing"]]]);
+        assert.deepEqual(defs[7].items[3].items.map((g) => [g.heading, g.items.map((i) => i.name)]), [["iCloud", ["Calendar", "Calendar (2)", "Calendar (2) (2)"]], ["Invoices calendars", ["Billing"]]]);
         await p.click(p.row("iCloud", "Calendar (2)").button("Edit").buttonEl);
         const dialog = fake.modals.at(-1);
         dialog.field("New link").type("https://example.org/new.ics");
@@ -1838,7 +1943,7 @@ test("a worker that doesn't build stops the build, and names its files for npm r
 });
 
 test("every class file passes the checks, and comments about CustomJS are left alone", () => {
-    assert.equal(classFiles.length, 48);
+    assert.equal(classFiles.length, 49);
     for (const f of classFiles) {
         assert.deepEqual(check(f, read(f)), [], f);
         assert.deepEqual(shapeProblems(f, read(f)), [], f);

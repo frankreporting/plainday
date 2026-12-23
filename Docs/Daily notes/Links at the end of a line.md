@@ -35,6 +35,7 @@ Kestrel Outfitters 2026   - [x] Draft homepage wireframes [[2026-09-15#^w2h5nf|9
 ```
 
 - **Typing them by hand,** with the plugin off: 📝 is the *memo* emoji, on a phone's emoji keyboard and in a Mac's Edit → Emoji & Symbols (⌃⌘Space). ↗ is U+2197, which isn't on a keyboard: Emoji & Symbols finds it by "north east arrow", and a text replacement types it anywhere. In System Settings → Keyboard → Text Replacements, add one (say `;ff` for ↗); with iCloud it reaches an iPhone too, or add it there under Settings → General → Keyboard → Text Replacement. The commands write both for you.
+- **To use another mark for a line's own note,** change it in *Settings → Plainday → Marks* (see *Changing the note mark* below).
 - **Only the links that end a line count.** A link in the text is part of the title, even a link to a project, and even with a ⭕: `Ask [[Kestrel Outfitters 2026]] about dates` counts toward no project. A block ID after the links (see *A task's ID* below) doesn't count as text, and the scripts keep it last. The links at the end are what *TrailingLinks* draws on the right, and what the time report reads.
 - **A line keeps its project next to its note.** A line in a periodic note that links a note also links the project or area the note is filed in: a copy of what the note's folder says, so the line says its project in text, and the project shown on the right is a link you can open. The ⭕ is what counts: a line with a 📝 and no ⭕ is Unassigned, and isn't listed. A line outside a periodic note gets no ⭕: its note's folder says the project. Every command that writes a note link keeps them together, on every line of the task it can find:
 	- *Add note* puts the 📝 on every line of the task, and files the note where the line says, or gives the task the note's project. A new log does the same for its line.
@@ -68,3 +69,16 @@ Kestrel Outfitters 2026   - [x] Draft homepage wireframes [[2026-09-15#^w2h5nf|9
 	- → from the end of the text opens the first link for editing, and the line reads as its markdown until the cursor leaves the links.
 	- *Task menu* opens any of them from anywhere on the line, past the ID too: its 📝, ⭕, 🚩 and ↗, and the task's other days (see *Task menu*).
 - **Elsewhere:** source mode and reading view show the links as written.
+
+## Changing the note mark
+
+📝 can be any mark you like: 💬, say. Type it in *Settings → Plainday → Marks → Note*, and press *Change…*:
+
+```markdown
+- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|📝]]
+- [ ] Renew car registration [[Household|🗃️]] [[2026-09-30|🚩 9/30]] [[Renew car registration|💬]]
+```
+
+- **The lines you have change with it.** *Change…* first lists the notes it will change, with how many lines in each. *Cancel* changes nothing.
+- **Plainday then reads only the new mark.**
+- **On a device whose settings don't sync,** use *Copy settings* here and *Paste settings* there after each change (see *Backup and another device*). Until then, each device misses the other's marks.

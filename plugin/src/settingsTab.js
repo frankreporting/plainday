@@ -17,7 +17,7 @@
 //
 // The sections, in order: Copy and Paste at the top, as links (for a backup, or another device), then
 // Folders and Note templates (OBS-283), Dates (OBS-309: the daily notes' names' format, or one typed while the
-// switch is on, saved only once Dates takes it), Invoices, Editor, and Calendars (OBS-282): Add calendar,
+// switch is on, saved only once Dates takes it), Invoices, Editor, Marks (OBS-415), and Calendars (OBS-282): Add calendar,
 // the sync range and the help, then a group for each account with its calendars.
 //
 // Folders: Projects, the Inbox and the archive, each a real folder, none inside another; the daily
@@ -255,6 +255,80 @@ class PasteModal extends Modal {
 
     onClose() {
         this.contentEl.empty();
+    }
+}
+
+// Marks' Change… (OBS-415): how many lines in how many notes would change, the notes, and what to do on another
+// device. Change changes them and saves the mark (LineMarks.apply); Cancel changes nothing. `closed` hears
+// that it closed, changed or not.
+class MarkModal extends Modal {
+    /** @param {import("obsidian").App} app @param {string} mark @param {() => void} closed */
+    constructor(app, mark, closed) {
+        super(app);
+        this.mark = mark;
+        this.closed = closed;
+        // Closed while it's changing (Esc): the change goes on, and a notice says how it ended
+        this.gone = false;
+    }
+
+    onOpen() {
+        const { note, changing = [] } = plainday.Settings.get().marks, mark = this.mark;
+        // The marks it changes: the one in use, and those of a change that didn't finish
+        const was = [note, ...changing].filter((m) => m !== mark).join(" and ");
+        /** @param {number} n @param {string} what */
+        const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+        this.setTitle("Change the note mark");
+        const said = this.contentEl.createEl("p", { text: "Counting…" });
+        const list = this.contentEl.createDiv({ cls: "plainday-mark-notes" });
+        list.hide();
+        this.contentEl.createEl("p", { cls: "setting-item-description", text: "Use Plainday on another device without syncing its settings? Afterwards, use Copy settings here and Paste settings there." });
+        const wrong = this.contentEl.createEl("p", { cls: "setting-item-description mod-warning" });
+        const row = this.contentEl.createDiv({ cls: "modal-button-container" });
+        const cancel = new ButtonComponent(row).setButtonText("Cancel").onClick(() => this.close());
+        const change = new ButtonComponent(row).setButtonText("Change").setCta().setDisabled(true);
+        const show = async () => {
+            const notes = await plainday.LineMarks.plan(mark);
+            const lines = notes.reduce((n, x) => n + x.lines, 0);
+            said.setText(`${lines ? `This changes ${was} to ${mark} in ${count(lines, "line")} in ${count(notes.length, "note")}.` : `No lines have ${was}, so none will change.`} From then on, Plainday reads and writes only ${mark}.`);
+            list.empty();
+            list.toggle(lines > 0);
+            for (const { file, lines: n } of notes) {
+                list.createDiv({}, (el) => {
+                    el.createSpan({ text: file.basename });
+                    el.createSpan({ cls: "plainday-mark-count", text: count(n, "line") });
+                });
+            }
+            change.setDisabled(false);
+        };
+        /** @param {unknown} e */
+        const failed = (e) => wrong.setText(`Couldn't read your notes: ${messageOf(e)}`);
+        change.onClick(() => {
+            change.setDisabled(true);
+            cancel.setDisabled(true);
+            wrong.setText("");
+            plainday.LineMarks.apply(mark).then((lines) => {
+                new Notice(lines ? `Changed ${was} to ${mark} in ${count(lines, "line")}` : `Plainday now marks a line's note with ${mark}`);
+                if (this.gone) this.closed();
+                else this.close();
+            }, async (e) => {
+                const said = `Not finished: ${messageOf(e)}. The mark is still ${plainday.Settings.get().marks.note}.`;
+                if (this.gone) {
+                    new Notice(`${said} Change it again in Settings → Plainday → Marks to finish the rest.`, 0);
+                    this.closed();
+                    return;
+                }
+                cancel.setDisabled(false);
+                wrong.setText(`${said} Press Change to finish the rest, or Cancel and choose another.`);
+                await show().catch(failed);
+            });
+        });
+        show().catch(failed);
+    }
+
+    onClose() {
+        this.gone = true;
+        this.contentEl.empty();
+        this.closed();
     }
 }
 
@@ -820,6 +894,58 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                         (s) => s.addToggle((t) => t.setValue(now().editor.taskMarkers).onChange((v) => {
                             void store(s, "editor", { taskMarkers: v }).then(() => plainday.TaskMarkers.invoke());
                         }))),
+                ],
+            },
+            {
+                heading: "Marks",
+                rows: [
+                    // Only Change… saves it, with the lines already written (OBS-415): leaving the field any other
+                    // way puts the saved mark back
+                    row("Note", "Links a task or event to its own note, at the end of its line. Changing it updates the lines already written.", (s) => {
+                        const saved = () => now().marks.note;
+                        // A press on Change…, which takes the focus from the field before its click comes
+                        let pressing = false;
+                        const input = new TextComponent(s.controlEl).setValue(saved());
+                        input.inputEl.addClass("plainday-mark");
+                        input.inputEl.setAttribute("aria-label", "Note mark");
+                        const change = new ButtonComponent(s.controlEl).setButtonText("Change…").setDisabled(true);
+                        const typed = () => input.getValue().trim();
+                        // A change that didn't finish (OBS-415): either mark finishes it, the saved one too
+                        const unfinished = () => {
+                            const { changing = [] } = now().marks;
+                            return changing.length && !plainday.LineMarks.running ? `Changing it to ${changing.join(" and ")} didn't finish, so some lines have that mark. Press Change… to finish, with either mark or another.` : "";
+                        };
+                        const back = () => {
+                            input.setValue(saved());
+                            change.setDisabled(!unfinished());
+                            problem(s, unfinished());
+                        };
+                        input.onChange(() => {
+                            const wrong = settings.markProblem(typed());
+                            problem(s, wrong);
+                            change.setDisabled(!!wrong || (typed() === saved() && !unfinished()));
+                        });
+                        back();
+                        change.buttonEl.addEventListener("pointerdown", () => { pressing = true; });
+                        s.controlEl.addEventListener("focusout", (e) => {
+                            if (pressing || s.controlEl.contains(/** @type {Node | null} */ (e.relatedTarget))) return;
+                            back();
+                        });
+                        input.inputEl.addEventListener("focus", () => { pressing = false; });
+                        change.onClick(() => {
+                            pressing = false;
+                            const mark = typed();
+                            if (settings.markProblem(mark) || (mark === saved() && !unfinished())) return back();
+                            // While Plainday can't find the periodic notes, their lines would be left with the old mark
+                            const missing = plainday.LineMarks.running ? "The last change is still going on." : settings.periodicNotice();
+                            if (missing) {
+                                back();
+                                problem(s, missing);
+                                return;
+                            }
+                            new MarkModal(this.app, mark, back).open();
+                        });
+                    }),
                 ],
             },
             ...this.calendarSections(store),
