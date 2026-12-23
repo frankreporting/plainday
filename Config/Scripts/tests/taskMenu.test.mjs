@@ -549,6 +549,19 @@ test("the timer says when it works on the line's parent, and starts and stops it
     assert.deepEqual(onTime(x, today, 2), ["Stop timer", free]);
 });
 
+test("on an iPhone an action waits for iOS's search field to go, and elsewhere for a frame", async () => {
+    const path = day("2026-09-17");
+    for (const [platform, want] of [[{ isIosApp: true, isPhone: true }, [350]], [{ isIosApp: true, isPhone: false }, ["frame"]], [{ isIosApp: false, isPhone: true }, ["frame"]]]) {
+        const v = standIn({ notes: NOTES, open: path }), waits = [];
+        v.globals.Platform = platform;
+        v.globals.window = { setTimeout: (fn, ms) => { waits.push(ms); fn(); }, requestAnimationFrame: (fn) => { waits.push("frame"); fn(); } };
+        const m = menuOf(v), action = { name: "Complete", run: null, id: null, mark: "x", line: 0, text: "- [ ] A task", hotkey: "" };
+        const set = [];
+        await m.run(action, { getLine: () => "- [ ] A task", replaceRange: (c) => set.push(c) });
+        assert.deepEqual([waits, set], [want, ["x"]]);
+    }
+});
+
 test("picked from the menu, Toggle non-billable marks the entry or the parent, and again takes it off (OBS-414)", async () => {
     const path = day("2026-09-17");
     const pick = async (v, at) => {
@@ -667,10 +680,10 @@ test("where neither side holds it all, it takes the larger one, cut to the room 
 test("its sides stay in the window", () => {
     assert.equal(placed({ x: 1100, top: 100, bottom: 130 }).x, 830);
     assert.equal(placed({ x: 2, top: 100, bottom: 130 }).x, 10);
-    assert.equal(placed({ x: 200, top: 100, bottom: 130 }, { width: 370 }, { right: 380 }).x, 10, "a phone's, as wide as the screen");
+    assert.equal(placed({ x: 200, top: 100, bottom: 130 }, { width: 370 }, { right: 380 }).x, 10, "one as wide as the window");
 });
 
-test("with room for only a few entries on both sides, as over a phone's keyboard, it says so and stays inside the room", () => {
+test("with room for only a few entries on both sides, as in a very short window, it says so and stays inside the room", () => {
     const p = placed({ x: 10, top: 200, bottom: 230 }, {}, { bottom: 430 });
     assert.deepEqual(p, { x: 10, y: 30, height: 400, above: false, tight: true });
     assert.equal(placed({ x: 10, top: 20, bottom: 50 }, {}, { bottom: 430 }).tight, false, "scrolled to the top, it fits below");
@@ -681,6 +694,24 @@ test("with room for only a few entries on both sides, as over a phone's keyboard
 test("a line behind the keyboard puts nothing past the room", () => {
     const p = placed({ x: 10, top: 700, bottom: 730 }, {}, { bottom: 430 });
     assert.deepEqual([p.above, p.y, p.height], [true, 430, 420]);
+});
+
+test("on a phone it goes over the note, up from just above the keyboard, and follows it, never scrolling the note", () => {
+    const v = standIn({ notes: NOTES }), css = { "--keyboard-height": "336px", "--safe-area-inset-top": "50px", "--safe-area-inset-bottom": "34px" };
+    const win = { innerHeight: 844, getComputedStyle: () => ({ getPropertyValue: (n) => css[n] ?? "" }), addEventListener() {}, removeEventListener() {}, requestAnimationFrame: () => assert.fail("it waits for no scroll") };
+    let moved = null, set = null, above = null;
+    v.globals.MutationObserver = class { constructor(fn) { moved = fn; } observe() {} disconnect() {} };
+    v.globals.Platform = { isPhone: true };
+    const containerEl = { win, doc: { documentElement: {}, body: {} }, addClass: () => assert.fail("nothing hides it"), removeClass() {}, toggleClass: (_c, on) => { above = on; }, getBoundingClientRect: () => ({ left: 0, top: 0, right: 390, bottom: 844 }) };
+    const modalEl = { hasClass: () => true, setCssProps: (p) => { set = { ...p }; } };
+    // An editor that's only there: reading the line or scrolling to it would throw
+    const stop = menuOf(v).anchor({ containerEl, modalEl, resultContainerEl: {} }, { dom: { isConnected: true } });
+    // 844 less the keyboard (336), iOS's search field (72) and the margin (10), up to the status bar and the margin (60)
+    assert.deepEqual([above, set], [true, { "--plainday-menu-x": "10px", "--plainday-menu-y": "418px", "--plainday-menu-h": "366px" }]);
+    css["--keyboard-height"] = "0px";
+    moved();
+    assert.deepEqual([set["--plainday-menu-y"], set["--plainday-menu-h"]], ["116px", "668px"], "the keyboard down");
+    stop();
 });
 
 test("an entry's mark and name are drawn apart, and a match keeps to the name", () => {

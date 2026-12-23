@@ -1,7 +1,7 @@
 ---
 publish: true
 ---
-Opens a small list beside the cursor's line of everything its task connects to, and what you can do to it, under three headings: *Links*, *Actions* and *Days worked*. Enter opens the link you pick in the pane you're in, or runs the action; `⌘↵` opens a link in a split to the right. Typing narrows the list, by name or by kind. The task it acts on is named at the top, and stays there while you type. Plainday sets no hotkeys: give it `⌘Y` in *Settings → Hotkeys*, and *Open today's daily note* another key, such as `⇧⌘Y`, if it had that one. On a phone or tablet, tap the ⋮ beside the line, or put *Task menu* in the toolbar.
+Opens a small list of everything the task on the cursor's line connects to, and what you can do to it, under three headings: *Links*, *Actions* and *Days worked*. Enter opens the link you pick in the pane you're in, or runs the action; `⌘↵` opens a link in a split to the right. Typing narrows the list, by name or by kind. The task it acts on is named at the top, and stays there while you type. Plainday sets no hotkeys: give it `⌘Y` in *Settings → Hotkeys*, and *Open today's daily note* another key, such as `⇧⌘Y`, if it had that one. On a phone or tablet, tap the ⋮ beside the line, or put *Task menu* in the toolbar.
 
 On the open line of a task sent from a log to 9/19, given a due date, worked on there and sent on to 9/21, with the hotkeys suggested in the README:
 
@@ -26,7 +26,7 @@ Days worked
 ⏱️ Sat 9/19
 ```
 
-- **Where it opens:** just below the line, with its left edge at the cursor, or above the line where there's more room. It doesn't cover the line. With the cursor scrolled out of view, the note scrolls back to it first. `Esc` or a click outside the list closes it.
+- **Where it opens:** just below the line, with its left edge at the cursor, or above the line where there's more room. It doesn't cover the line. With the cursor scrolled out of view, the note scrolls back to it first. On a phone, it opens over the note instead, just above the keyboard, with the task's name at its top. `Esc` or a click outside the list closes it.
 - **The order:** where the task is scheduled (the day, week, month or year with its open line; once it's done, the day it was done), then upward from the task: its note (📝), its parent (the note it was sent from), its project or area and the project's area; then its due date's day and the links in its text. The actions come next, and the days it was worked on last, newest first. The links are read from every line of the task, so the line it was sent from, which has no ⭕, still lists the project. On 9/19's `[>]` line, 🗓️ *Mon 9/21* comes first; on the log's line too, with ⏱️ *Sat 9/19* still last.
 - **Marks:** each entry starts with a mark that says what it is. Typing its word finds it too, such as *due*.
 	- 🗓️ where the task is *scheduled*

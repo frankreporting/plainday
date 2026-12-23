@@ -1,5 +1,5 @@
 import { EditorView } from "@codemirror/view";
-import { FuzzySuggestModal, Keymap, MarkdownView, moment, Notice, renderResults } from "obsidian";
+import { FuzzySuggestModal, Keymap, MarkdownView, moment, Notice, Platform, renderResults } from "obsidian";
 import { app, plainday } from "../host.js";
 
 /** @import { Editor, FuzzyMatch, TFile } from "obsidian" */
@@ -92,6 +92,8 @@ export default class TaskMenu {
     static GAP_PX = 4;
     static EDGE_PX = 10;
     static SEARCH_PX = 72;
+    // How long an iPhone takes to put that field away: Obsidian asks 100 ms after the menu closes, then it slides
+    static IOS_SEARCH_MS = 350;
 
     async invoke() {
         const view = app.workspace.getActiveViewOfType(MarkdownView);
@@ -213,7 +215,8 @@ export default class TaskMenu {
     }
 
     // Runs an action, a frame after the menu has closed, so the Enter that picked it can't reach a box its command
-    // opens (OBS-50). A command runs as its hotkey runs it, on the line the cursor is on, which the menu never
+    // opens (OBS-50). On an iPhone it waits for iOS to put its own search field away, which Obsidian asks for only
+    // after the menu has closed: a box that takes the keyboard sooner leaves the field's ✕ on screen. A command runs as its hotkey runs it, on the line the cursor is on, which the menu never
     // moves. Complete and Cancel set the box through the editor, as your own edit, so CheckOff follows them to the
     // task's other lines as it follows a click (OBS-232), unless the line changed while the menu was open.
     /**
@@ -222,7 +225,10 @@ export default class TaskMenu {
      * @returns {Promise<void>}
      */
     async run(action, editor) {
-        await new Promise((done) => window.requestAnimationFrame(() => done(undefined)));
+        await new Promise((done) => {
+            if (Platform.isIosApp && Platform.isPhone) window.setTimeout(() => done(undefined), TaskMenu.IOS_SEARCH_MS);
+            else window.requestAnimationFrame(() => done(undefined));
+        });
         // Through Undo, as from the palette: ⌘Z takes back what Schedule or Due date wrote in every note (OBS-390)
         if (action.run) {
             const script = plainday[action.run];
@@ -521,7 +527,19 @@ export default class TaskMenu {
         return { x, y, height: Math.min(TaskMenu.MAX_PX, room.bottom - y), above: false, tight: true };
     }
 
-    // Puts the open prompt beside the cursor's line in `cm`, and keeps it there while the window's size or a
+    // Where it goes on a phone, whose screen has no room for both the line and a useful list (Brian, 12/23): over
+    // the note, up from the room's bottom, just above the keyboard, as tall as its list needs and the room
+    // allows. The task's name at its top says what it acts on. Pure.
+    /**
+     * @param {{ left: number, top: number, right: number, bottom: number }} room
+     * @returns {Place}
+     */
+    static fill(room) {
+        return { x: room.left, y: room.bottom, height: Math.max(0, room.bottom - room.top), above: true, tight: false };
+    }
+
+    // Puts the open prompt beside the cursor's line in `cm`, or on a phone over the note (fill), which then never
+    // scrolls, and keeps it there while the window's size or a
     // phone's keyboard changes: Obsidian gives the keyboard's height in --keyboard-height, on the root element,
     // and no resize comes with it. The line's box is the whole line's, with its wrapped rows and the row its
     // links may take. A line scrolled out of view is brought back first, and one with too little room on both
@@ -541,6 +559,11 @@ export default class TaskMenu {
             // Placed two frames on, once CodeMirror has scrolled and measured
             win.requestAnimationFrame(() => win.requestAnimationFrame(place));
         };
+        const put = (/** @type {Place} */ at, /** @type {DOMRect} */ box) => {
+            containerEl.toggleClass("plainday-menu-above", at.above);
+            const y = at.above ? box.bottom - at.y : at.y - box.top;
+            modalEl.setCssProps({ "--plainday-menu-x": `${at.x - box.left}px`, "--plainday-menu-y": `${y}px`, "--plainday-menu-h": `${at.height}px` });
+        };
         const place = () => {
             if (!open || !cm.dom.isConnected) return;
             containerEl.removeClass("plainday-menu-moving");
@@ -551,6 +574,7 @@ export default class TaskMenu {
                 left: box.left + px("--safe-area-inset-left") + edge, right: box.right - px("--safe-area-inset-right") - edge,
                 top: box.top + px("--safe-area-inset-top") + edge, bottom: Math.min(box.bottom, win.innerHeight - under) - edge,
             };
+            if (Platform.isPhone) { put(TaskMenu.fill(room), box); return; }
             // The cursor first: asking for it makes CodeMirror measure what's waiting, which the line's box doesn't
             const head = cm.state.selection.main.head, x = cm.coordsAtPos(head)?.left ?? cm.contentDOM.getBoundingClientRect().left;
             const block = cm.lineBlockAt(head), line = { x, top: cm.documentTop + block.top, bottom: cm.documentTop + block.bottom };
@@ -562,9 +586,7 @@ export default class TaskMenu {
             full = Math.max(full, rest + list.scrollHeight);
             const at = TaskMenu.place(line, { width: modalEl.offsetWidth, height: full, least: rest + TaskMenu.LIST_PX }, room);
             if (at.tight && !raised) { raised = true; scroll("start"); return; }
-            containerEl.toggleClass("plainday-menu-above", at.above);
-            const y = at.above ? box.bottom - at.y : at.y - box.top;
-            modalEl.setCssProps({ "--plainday-menu-x": `${at.x - box.left}px`, "--plainday-menu-y": `${y}px`, "--plainday-menu-h": `${at.height}px` });
+            put(at, box);
         };
         const keyboard = new MutationObserver(place);
         keyboard.observe(root, { attributes: true, attributeFilter: ["style"] });
@@ -574,7 +596,7 @@ export default class TaskMenu {
     }
 
     // The type-to-filter list, an action's hotkey beside it; an entry's kind isn't drawn, since its mark says it,
-    // but typing it finds the entry. It opens beside the cursor's line in `cm` (anchor). While nothing is typed, a heading above each group (OBS-356, Brian, 11/28); typing ranks the entries
+    // but typing it finds the entry. It opens beside the cursor's line in `cm`, or over the note on a phone (anchor). While nothing is typed, a heading above each group (OBS-356, Brian, 11/28); typing ranks the entries
     // by how well they match, so the groups break up and the headings go. A heading is drawn before its group's
     // first entry, outside Obsidian's list of entries, so ↑ and ↓ pass over it. `name` (nameLine), unless it's
     // "", goes between the box and the list, outside the part Obsidian redraws as you type, so it stays.

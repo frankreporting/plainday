@@ -578,7 +578,7 @@ body.plainday-task-markers .markdown-source-view.mod-cm6.is-live-preview .cm-lin
 }
 
 /* Task menu (OBS-411): Obsidian's prompt drawn as a small popup beside the cursor's line, with the slash
-   command menu's look, on every device. TaskMenu measures the line and sets on the prompt --plainday-menu-x and
+   command menu's look, on every device; on a phone it goes over the note, just above the keyboard. TaskMenu measures the line and sets on the prompt --plainday-menu-x and
    --plainday-menu-y, where it goes, and --plainday-menu-h, the room it has there. Above the line it hangs by its
    bottom edge (.plainday-menu-above), so it stays at the line as typing shortens the list. The backdrop is
    clear but still takes the click that closes the menu. .plainday-menu-moving hides the popup for the moment
