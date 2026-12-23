@@ -116,7 +116,7 @@ export default class Settings {
     static USED_MARKS = { "⭕": "a line's project", "🗃": "a line's area", "🚩": "a line's due date", "↗": "the note a line was sent from", "➡": "a line's forward date", "🆓": "time you don't bill", "ℹ": "an event you're free during" };
     static OLD_MARKS = ["🗒", "🔗"];
     static LINK_SIGNS = ["[", "]", "|", "\\"];
-    static FORMAT_SIGNS = ["`", "$"];
+    static FORMAT_SIGNS = ["`", "$", "*", "_"];
     // A calendar's ID, which also names its link in secret storage: lowercase letters and digits, as
     // secret storage's names must be
     static ID = /^[a-z0-9]{1,32}$/;

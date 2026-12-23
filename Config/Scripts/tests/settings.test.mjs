@@ -171,11 +171,11 @@ test("the note mark (OBS-412): 📝 in a new vault, ⋯ in one saved before it, 
 
 test("what the note mark can and can't be, and why (OBS-415)", () => {
     const why = (mark) => settings.markProblem(mark);
-    for (const mark of ["📝", "💬", "⋯", "✏️", "✏", "👩‍💻", "1️⃣", "🇫🇷", "👍🏽", "™️", "§", "→", " 💬 ", ..."!\"#%&'()*+,-./:;<=>?@^_{}~"]) assert.equal(why(mark), "", mark);
+    for (const mark of ["📝", "💬", "⋯", "✏️", "✏", "👩‍💻", "1️⃣", "🇫🇷", "👍🏽", "™️", "§", "→", " 💬 ", ..."!\"#%&'()+,-./:;<=>?@^{}~"]) assert.equal(why(mark), "", mark);
     const ONE = "Use one emoji, symbol or punctuation mark, not a letter, number or space.";
     for (const mark of ["", "  ", "a", "é", "é", "字", "7", "½", "ab", "💬💬", "💬 📝", "--", "\u200B", "\u2800", "\u0301", "\uFE0F"]) assert.equal(why(mark), ONE, JSON.stringify(mark));
     for (const mark of ["[", "]", "|", "\\"]) assert.equal(why(mark), `Obsidian reads ${mark} as part of a link. Use another mark.`);
-    for (const mark of ["`", "$"]) assert.equal(why(mark), `Obsidian reads ${mark} as formatting. Use another mark.`);
+    for (const mark of ["`", "$", "*", "_"]) assert.equal(why(mark), `Obsidian reads ${mark} as formatting. Use another mark.`);
     // Plainday's other marks, with or without the U+FE0F a phone may add or drop
     const used = { "⭕": "a line's project", "🗃️": "a line's area", "🗃": "a line's area", "⭕\uFE0E": "a line's project", "🚩": "a line's due date", "↗": "the note a line was sent from", "↗️": "the note a line was sent from", "➡️": "a line's forward date", "🆓": "time you don't bill", "ℹ️": "an event you're free during" };
     for (const [mark, what] of Object.entries(used)) assert.equal(why(mark), `${mark} already marks ${what}.`);
