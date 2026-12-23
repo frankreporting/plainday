@@ -40,26 +40,47 @@ export default class AddTaskNote {
     static LOGS_FOLDER = "›logs";
     // Notebook Navigator's icon for a logs folder the system makes (a Lucide name)
     static LOGS_ICON = "history";
-    // A line's link to its own note: a task's note, or an event's event log (OBS-57), marked ⋯
+    // What reads the mark for a line's own note, made from the one in Plainday's settings (`marks.note`,
+    // OBS-412) and made again only when that changes; without Plainday's settings it's a new vault's, 📝. A
+    // phone may add or drop the U+FE0F. The classes that read it each have a copy (noteLink.test.mjs).
+    /** @type {{ mark: string, NOTE_LINK: RegExp, OWN_NOTE_LINK: RegExp, AFTER_HOME: RegExp, TRAIL_ITEM: RegExp, MARK_LABEL: RegExp } | null} */
+    static made = null;
+    static marked() {
+        const mark = plainday?.Settings?.get?.()?.marks?.note ?? "📝";
+        if (AddTaskNote.made?.mark === mark) return AddTaskNote.made;
+        const note = [...mark.replace(/\uFE0F/g, "")].map((c) => `\\u{${c.codePointAt(0).toString(16)}}\\uFE0F?`).join("");
+        AddTaskNote.made = {
+            mark,
+            NOTE_LINK: new RegExp(String.raw`\[\[[^\]]*\|\s*(?:${note}|↗\uFE0F?)\s*\]\]`, "u"),
+            OWN_NOTE_LINK: new RegExp(String.raw`\[\[[^\]]*\|\s*${note}\s*\]\]`, "u"),
+            AFTER_HOME: new RegExp(String.raw`\|\s*(?:🚩|➡|${note}|↗)`, "u"),
+            TRAIL_ITEM: new RegExp(String.raw`(?:\[\[[^\]|]+\|\s*(?:🚩\uFE0F?\s*\d{1,2}[./-]\d{1,2}\.?|➡\uFE0F?[^\]]*|${note}|↗\uFE0F?|⭕\uFE0F?|🗃\uFE0F?)\s*\]\]|\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]|(?:ℹ|🆓)\uFE0F?)$`, "u"),
+            MARK_LABEL: new RegExp(String.raw`^(?:${note}|↗|⭕|🗃|🚩)`, "u"),
+        };
+        return AddTaskNote.made;
+    }
+    // A line's link to its own note: a task's note, or an event's event log (OBS-57), marked 📝
     // (OBS-208). FROM_MARK, ↗, links the note Schedule sent the line from (Schedule.FROM_MARK). NOTE_LINK
     // reads either, for where the marks sit in a line's run; OWN_NOTE_LINK and FROM_LINK read one each, and
-    // only the ⋯ is a line's own note. A phone may add the U+FE0F to ↗.
+    // only the 📝 is a line's own note. A phone may add the U+FE0F to ↗.
     // 🗒️ and 🔗, the marks before, mean nothing now: the one-time conversion replaced them.
-    static NOTE_MARK = "⋯";
+    static get NOTE_MARK() { return AddTaskNote.marked().mark; }
+    // A label that starts with one of the marks (AddProjectLink.label)
+    static get MARK_LABEL() { return AddTaskNote.marked().MARK_LABEL; }
     static FROM_MARK = "↗";
-    static NOTE_LINK = /\[\[[^\]]*\|\s*(?:⋯|↗\uFE0F?)\s*\]\]/u;
-    static OWN_NOTE_LINK = /\[\[[^\]]*\|\s*⋯\s*\]\]/u;
+    static get NOTE_LINK() { return AddTaskNote.marked().NOTE_LINK; }
+    static get OWN_NOTE_LINK() { return AddTaskNote.marked().OWN_NOTE_LINK; }
     static FROM_LINK = /\[\[[^\]]*\|\s*↗\uFE0F?\s*\]\]/u;
-    // An item of the run that comes after the ⭕ or 🗃️ (withHome): a 🚩, a forward date written with a ➡️, a ⋯
+    // An item of the run that comes after the ⭕ or 🗃️ (withHome): a 🚩, a forward date written with a ➡️, a 📝
     // or a ↗. A forward date to a periodic note's line is told by its shape (TRAIL_ITEM's group 1).
-    static AFTER_HOME = /\|\s*(?:🚩|➡|⋯|↗)/u;
-    // One item of the run that ends a line: a ⋯, ↗, 🚩, ⭕ or 🗃️ link
+    static get AFTER_HOME() { return AddTaskNote.marked().AFTER_HOME; }
+    // One item of the run that ends a line: a 📝, ↗, 🚩, ⭕ or 🗃️ link
     // shaped as the time report reads them (TimeReport.TRAIL_LINK), or the ℹ️ or 🆓 mark (OBS-90). And a
     // sent line's forward date (OBS-181): a link to a periodic note's line with a date for its label,
     // `[[2026-10-08#^k3x9m2|10/8]]`, or one written with a ➡️ before its date. Read with trailItem,
     // which adds the spaces before it and checks what's before a mark. A forward date is taken by its shape,
     // its name in group 1, and runItem reads the name (OBS-297): walk a run with runItem.
-    static TRAIL_ITEM = /(?:\[\[[^\]|]+\|\s*(?:🚩\uFE0F?\s*\d{1,2}[./-]\d{1,2}\.?|➡\uFE0F?[^\]]*|⋯|↗\uFE0F?|⭕\uFE0F?|🗃\uFE0F?)\s*\]\]|\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]|(?:ℹ|🆓)\uFE0F?)$/u;
+    static get TRAIL_ITEM() { return AddTaskNote.marked().TRAIL_ITEM; }
     // The item of the run that ends `text`, with the spaces before it, or null. An ℹ️ or 🆓 is one only
     // after a space or a tab: stuck to a word, it's part of the text. Both are found here, not in the
     // pattern: older iPhones can't run a lookbehind (OBS-199), and spaces in it would be tried again from
@@ -107,10 +128,10 @@ export default class AddTaskNote {
     static preset = null;
 
     // On a task line: link the task's note, making it first when there isn't one (createTaskNote),
-    // and put its ⋯ on every line of the task, ahead of any ↗ (rule 8). The cursor stays where it was.
+    // and put its 📝 on every line of the task, ahead of any ↗ (rule 8). The cursor stays where it was.
     // The name is the selected text or, with nothing selected, the task's text, wherever the cursor is on the
     // line (OBS-348: no empty link to type another note's name into; other notes go in a nested bullet). On a
-    // line that already has a ⋯, that note's ⋯ goes on the task's other lines (spread). A new note is filed in
+    // line that already has a 📝, that note's 📝 goes on the task's other lines (spread). A new note is filed in
     // the line's project, or waits in Inbox. A note of that name already there is settled (attach).
     // On an event line (`- [<]`), link a event log named with the daily note's day and the event's title
     // (the selection, or the text after its time), at the end of the line like a task's note (OBS-57), and
@@ -168,7 +189,7 @@ export default class AddTaskNote {
             return;
         }
 
-        // A line with a ⋯ is left alone, whatever's selected (rule 8)
+        // A line with a 📝 is left alone, whatever's selected (rule 8)
         if (AddTaskNote.OWN_NOTE_LINK.test(lineText)) {
             await this.spread(line);
             return;
@@ -218,7 +239,7 @@ export default class AddTaskNote {
     }
 
     // The task's line once it links its note: `span` of its text gives way to the name without its dates, and
-    // every line of the task takes the ⋯. `text` is what names the note; a date in it is the task's due date,
+    // every line of the task takes the 📝. `text` is what names the note; a date in it is the task's due date,
     // not part of its name, so the note is looked up without it, and a new one is made (createTaskNote) from
     // the name with the dates after it, so the last can be its `due` (the line's 🚩 wins) and the name keeps
     // no doubled space where a date was. The note's name is that name cleaned for a file name (fileName), so a
@@ -284,7 +305,7 @@ export default class AddTaskNote {
             const make = async () => {
                 note = await this.createTaskNote(title, home, this.flagDay(lineText));
                 if (!note) return false;
-                // No notice for the note itself: the ⋯ on the line shows it's there
+                // No notice for the note itself: the 📝 on the line shows it's there
                 // Making it took a moment; don't write into a line that changed in the meantime
                 if (editor.getLine(at) === lineText) return true;
                 new Notice(`${note.basename} is ready, but the line changed, so it wasn't linked`);
@@ -372,8 +393,8 @@ export default class AddTaskNote {
         return this.projectOfLine(editor, source, at) ?? plainday.TaskChange.agreedHome(found);
     }
 
-    // On a line that already has a ⋯: that note's ⋯ on the task's other lines, and the task takes the note's
-    // project, as a change does (rule 9). A line with a ⋯ is left alone.
+    // On a line that already has a 📝: that note's 📝 on the task's other lines, and the task takes the note's
+    // project, as a change does (rule 9). A line with a 📝 is left alone.
     /**
      * @param {EditorLine} line
      * @param {TFile | null} [note]
@@ -411,9 +432,9 @@ export default class AddTaskNote {
     }
 
     // The note a nested task goes into when Schedule sends it on its own (OBS-254): the note line `at` of `source`,
-    // open in `editor`, links with its ⋯, made first when it has none, the way Add note makes one: a task's note
+    // open in `editor`, links with its 📝, made first when it has none, the way Add note makes one: a task's note
     // filed in its project (or the Inbox), asking what Add note asks; an event's log. The cursor stays where it was.
-    // Null, having said why, when Add note stops or is cancelled, or the ⋯ links no note.
+    // Null, having said why, when Add note stops or is cancelled, or the 📝 links no note.
     /**
      * @param {Editor} editor
      * @param {TFile} source
@@ -423,7 +444,7 @@ export default class AddTaskNote {
     async noteFor(editor, source, at) {
         const lineText = editor.getLine(at);
         const own = () => plainday.TaskChange.linked(editor.getLine(at), source.path)[0] ?? null;
-        // Its ⋯, or for a meeting line in the form used before August 2025, the log its title is wrapped in
+        // Its 📝, or for a meeting line in the form used before August 2025, the log its title is wrapped in
         if (AddTaskNote.OWN_NOTE_LINK.test(lineText) || AddTaskNote.LOG_TITLE.test(lineText)) {
             const note = own();
             if (!note) new Notice("This task's note doesn't exist yet: click its link to make it, then schedule again");
@@ -551,7 +572,7 @@ export default class AddTaskNote {
         return !!file && file.path.startsWith(`${plainday.Settings.folders().projects}/`);
     }
 
-    // The note a line's ⋯ links, or null
+    // The note a line's 📝 links, or null
     /**
      * @param {string} lineText
      * @param {string} from
@@ -634,8 +655,8 @@ export default class AddTaskNote {
     }
 
     // `lineText` with `link` ([[Project|⭕]] or [[Area|🗃️]], as homeLink writes it) as its project link
-    // and `drop` (links as written) taken off: `link` goes before the first 🚩, forward date or note link (⋯ or ↗)
-    // in the run of links that ends the line (⋯, ↗, 🚩, ⭕, 🗃️, a forward date, and the ℹ️ and 🆓 marks among
+    // and `drop` (links as written) taken off: `link` goes before the first 🚩, forward date or note link (📝 or ↗)
+    // in the run of links that ends the line (📝, ↗, 🚩, ⭕, 🗃️, a forward date, and the ℹ️ and 🆓 marks among
     // them), or at its end when that run has none: the order Plainday shows them in (OBS-90, OBS-208, OBS-382).
     // An event's ℹ️ and 🆓 stay ahead of it. A block ID stays at the very end. With no `link`, only `drop` comes
     // off. Trailing spaces go; an event's tab after its time stays.
@@ -1144,7 +1165,7 @@ export default class AddTaskNote {
     // With nothing selected, what to link, wherever the cursor is on the line (OBS-348):
     //   { kind, mode: "text", from, to, name }: the task's text (up to its first link); on an event line,
     //     its title (after its time)
-    //   { kind: "task", mode: "own" }: the task has a ⋯ already, so that note goes on its other lines
+    //   { kind: "task", mode: "own" }: the task has a 📝 already, so that note goes on its other lines
     //     (spread). A ↗ is no note of its own: it's where the line was sent from.
     //   { error }: there's no text to use, or the event links a log already
     // `kind` is "task" or "event".
@@ -1178,7 +1199,7 @@ export default class AddTaskNote {
     }
 
     // The target of the note link in the run of links that ends `lineText` (the first, when there are
-    // several: its ⋯, else its ↗), or null when that run has none. `link` picks one mark: OWN_NOTE_LINK
+    // several: its 📝, else its ↗), or null when that run has none. `link` picks one mark: OWN_NOTE_LINK
     // for its own note only (Schedule, OBS-208).
     /**
      * @param {string} lineText
@@ -1196,7 +1217,7 @@ export default class AddTaskNote {
         return note?.match(/^\[\[([^\]|#^]*)/)?.[1].trim() || null;
     }
 
-    // `lineText` with `link`, a ↗ to the note it was sent from, in its run (OBS-208): after its ⋯, else at
+    // `lineText` with `link`, a ↗ to the note it was sent from, in its run (OBS-208): after its 📝, else at
     // the end, after its ⭕ or 🗃️, 🚩 and forward date (OBS-382), before a block ID. A ↗ it had already gives
     // way: a line was sent from one note.
     /**
@@ -1221,8 +1242,8 @@ export default class AddTaskNote {
         return `${text.replace(/\s+$/, "")}${gap}${run.join(" ")}${block}`;
     }
 
-    // `lineText` with `link`, a ⋯ to its own note, in its run: ahead of a ↗, else at the end, before a block ID.
-    // A line with a ⋯ is left alone (rule 8).
+    // `lineText` with `link`, a 📝 to its own note, in its run: ahead of a ↗, else at the end, before a block ID.
+    // A line with a 📝 is left alone (rule 8).
     /**
      * @param {string} lineText
      * @param {string} link
@@ -1319,7 +1340,7 @@ export default class AddTaskNote {
         }
     }
 
-    // The event line with a link to its event log, `[[linktext|⋯]]` (the log's name, EventLog.nameFor, or
+    // The event line with a link to its event log, `[[linktext|📝]]` (the log's name, EventLog.nameFor, or
     // a path): at the end, after the title, its ℹ️ or 🆓 and any ⭕ or 🗃️ links, so the note link ends
     // the line (OBS-90) and the calendar sync reads it (OBS-57). { error } when the line already links a log.
     /**

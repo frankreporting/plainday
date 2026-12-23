@@ -687,7 +687,7 @@ export default class CheckOff {
     }
 
     // A subtask's day [>] line (`old`) as it's finished under its task (OBS-353): `mark` in its box, and the text,
-    // 🚩 and ⋯ of `moving`, its open line coming back (its ⋯ stays when that line has none, as Schedule.keepLinks
+    // 🚩 and 📝 of `moving`, its open line coming back (its 📝 stays when that line has none, as Schedule.keepLinks
     // keeps it), but no ⭕, 🗃️, ↗, 🆓 or forward date, which a nested line never carries; its ID last
     /** @param {string} moving @param {string} old @param {string} mark @returns {string} */
     static finishedSub(moving, old, mark) {

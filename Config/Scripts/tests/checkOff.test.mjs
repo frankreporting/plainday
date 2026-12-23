@@ -294,7 +294,7 @@ scenario("a line that changed while the question was up gets nothing written", a
 
 // ------------------------------------------------------------------ a finished task
 
-const WIRE = "Draft homepage wireframes [[Kestrel|⭕]] [[2026-09-18|🚩 9/18]] [[Draft homepage wireframes|⋯]] ^w2h5nf";
+const WIRE = "Draft homepage wireframes [[Kestrel|⭕]] [[2026-09-18|🚩 9/18]] [[Draft homepage wireframes|📝]] ^w2h5nf";
 const WIRE_NOTES = () => notes({ [day("2026-09-14")]: `- [>] ${WIRE}\n\t- 11:00am - 12:30pm\n`, [day("2026-09-15")]: `- [x] ${WIRE}\n\t- 9:15am - 11:15am\n`, "Projects/Freelance/Kestrel/Kestrel.md": "---\ntags: [project]\n---\n", "Projects/Freelance/Kestrel/Draft homepage wireframes.md": "---\ntags: [task]\n---\n" });
 
 scenario("a click on an earlier day's [>] line of a finished task asks Do nothing or Reopen today, and Do nothing changes nothing", async ({ lag }) => {
@@ -309,7 +309,7 @@ scenario("Reopen today on a finished task brings it to today's note, open, as Sc
     const v = standIn({ notes: WIRE_NOTES(), open: day("2026-09-14"), at: 0, lag });
     await v.click({ answer: "Reopen today" });
     assert.equal(v.notes()[day("2026-09-14")], `- [>] ${WIRE}\n\t- 11:00am - 12:30pm\n`, "the clicked line stays [>]");
-    assert.equal(v.notes()[day("2026-09-15")], `- [>] ${WIRE.replace(" [[Draft homepage wireframes|⋯]]", " [[2026-09-16#^w2h5nf|9/16]] [[Draft homepage wireframes|⋯]]")}\n\t- 9:15am - 11:15am\n`);
+    assert.equal(v.notes()[day("2026-09-15")], `- [>] ${WIRE.replace(" [[Draft homepage wireframes|📝]]", " [[2026-09-16#^w2h5nf|9/16]] [[Draft homepage wireframes|📝]]")}\n\t- 9:15am - 11:15am\n`);
     assert.equal(v.notes()[TODAY], `- [ ] Water the plants\n- [/] ${WIRE}\n`);
     assert.deepEqual(plain(v.notices), ["Reopened on 9/16"], "the line moved, so Schedule's notice says where");
     assert.deepEqual(v.check(), []);

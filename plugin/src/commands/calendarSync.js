@@ -89,7 +89,7 @@ export default class CalendarSync {
     // Writes calendar events into daily notes and keeps them current. A convention says which part of
     // an event line is whose, so the sync never has to guess (OBS-275, Part 2 of OBS-231's plan, 11/19):
     //
-    //   - [<] 10:00am⇥Kestrel standup bring laptop ℹ️ [[Kestrel Outfitters 2026|⭕]] [[2026-09-16 Standup|⋯]] ^e-q7m2xk
+    //   - [<] 10:00am⇥Kestrel standup bring laptop ℹ️ [[Kestrel Outfitters 2026|⭕]] [[2026-09-16 Standup|📝]] ^e-q7m2xk
     //   ⇥- 10:20am: a note after the end time
     //   ⇥- 10:00am - 10:20am
     //
@@ -122,7 +122,7 @@ export default class CalendarSync {
     // unless time entries are under it, and comes back when its day is in range. A series split by a
     // "this and future events" edit keeps its lines (handOver). A new line for a recurring series gets
     // the series' ⭕ from the settings. Lines from before IDs (no ID at all) are taken over by their exact start and title, and a
-    // log's line with no time (`- [<] Title [[log|⋯]]`, a new log writes one when the calendar has
+    // log's line with no time (`- [<] Title [[log|📝]]`, a new log writes one when the calendar has
     // no event of that title, OBS-10) by its title. A log a line links takes the line's times (fillLog).
     //
     // Where the events come from: every calendar in Settings → Plainday → Calendars that's on and has a
@@ -176,22 +176,40 @@ export default class CalendarSync {
     // A ⭕ project link, or a 🗃️ area link (OBS-36), at the end of a title (a phone may add or
     // drop the U+FE0F)
     static PROJECT_LINK = /\s*\[\[[^[\]|]+\|\s*(?:⭕|🗃)️?\s*\]\]$/u;
+    // What reads the mark for a line's own note, made from the one in Plainday's settings (`marks.note`,
+    // OBS-412) and made again only when that changes; without Plainday's settings it's a new vault's, 📝. A
+    // phone may add or drop the U+FE0F. The classes that read it each have a copy (noteLink.test.mjs).
+    /** @type {{ mark: string, FIRST_MARK: RegExp, NOTE_LINKS: RegExp, RUN_END: RegExp, NOTE_LINK: RegExp } | null} */
+    static made = null;
+    static marked() {
+        const mark = plainday?.Settings?.get?.()?.marks?.note ?? "📝";
+        if (CalendarSync.made?.mark === mark) return CalendarSync.made;
+        const note = [...mark.replace(/\uFE0F/g, "")].map((c) => `\\u{${c.codePointAt(0).toString(16)}}\\uFE0F?`).join("");
+        CalendarSync.made = {
+            mark,
+            FIRST_MARK: new RegExp(String.raw`\s(?:\[\[[^[\]|]+\|\s*(?:⭕|🗃|${note}|↗)️?\s*\]\]|(?:🆓|ℹ)️?(?=\s|$))`, "u"),
+            NOTE_LINKS: new RegExp(String.raw`\[\[[^[\]|]+\|\s*(?:${note}|↗)️?\s*\]\]`, "gu"),
+            RUN_END: new RegExp(String.raw`\s+(?:\[\[[^[\]|]+\|\s*(?:⭕|🗃|${note}|↗)️?\s*\]\]|(?:🆓|ℹ)️?)$`, "u"),
+            NOTE_LINK: new RegExp(String.raw`\s+\[\[[^[\]|]+\|\s*(?:${note}|↗️?)\s*\]\]$`, "u"),
+        };
+        return CalendarSync.made;
+    }
     // Where your part of an event line starts when its title isn't one the sync knows (you edited it):
-    // your first ⭕, 🗃️ or note link (⋯, or a ↗ read alike, OBS-208), or 🆓 or ℹ️, with the space before it
-    static FIRST_MARK = /\s(?:\[\[[^[\]|]+\|\s*(?:⭕|🗃|⋯|↗)️?\s*\]\]|(?:🆓|ℹ)️?(?=\s|$))/u;
+    // your first ⭕, 🗃️ or note link (📝, or a ↗ read alike, OBS-208), or 🆓 or ℹ️, with the space before it
+    static get FIRST_MARK() { return CalendarSync.marked().FIRST_MARK; }
     // Note links anywhere in your part of a line, and one ending the run of links and marks that ends it
-    static NOTE_LINKS = /\[\[[^[\]|]+\|\s*(?:⋯|↗)️?\s*\]\]/gu;
-    static RUN_END = /\s+(?:\[\[[^[\]|]+\|\s*(?:⭕|🗃|⋯|↗)️?\s*\]\]|(?:🆓|ℹ)️?)$/u;
+    static get NOTE_LINKS() { return CalendarSync.marked().NOTE_LINKS; }
+    static get RUN_END() { return CalendarSync.marked().RUN_END; }
     // A title wrapped in a link to its log, the way lines were written before OBS-57:
     // `[[2026-09-16 Planning|Planning]]`. CalNav reads titles with this too. Only a link to a
     // log's name (its date first, LOG_NAME) is the event's log.
     static LOG_LINK = /^\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]$/;
     static LOG_NAME = /^\[\[(?:[^[\]|#]*\/)?\d{4}-\d{2}-\d{2} /;
     // A note link at the end of a line: an event's log, the way a task links its note (OBS-57).
-    // ⋯ is written, and a ↗ is read alike (OBS-208); a phone may add or drop the U+FE0F after ↗. It
+    // 📝 is written, and a ↗ is read alike (OBS-208); a phone may add or drop the U+FE0F after ↗. It
     // needs a space before it, so a title that is only a link keeps it.
-    static NOTE_MARK = "⋯";
-    static NOTE_LINK = /\s+\[\[[^[\]|]+\|\s*(?:⋯|↗️?)\s*\]\]$/u;
+    static get NOTE_MARK() { return CalendarSync.marked().mark; }
+    static get NOTE_LINK() { return CalendarSync.marked().NOTE_LINK; }
     // ℹ️ after the title marks an event you're free during (Show As: Free): not your time, so TimeReport
     // never counts it or checks it for overlaps (OBS-47). The sync writes it on timed events the
     // calendar shows as free; an all-day event has no time to count, so it gets none. Tentative and
@@ -1722,7 +1740,7 @@ export default class CalendarSync {
         return { start: match[1].toLowerCase(), title: this.display(this.splitTail(match[2], true).rest) };
     }
 
-    // An event line with no time: `- [<] Title [[log|⋯]]`, which a new log writes for a
+    // An event line with no time: `- [<] Title [[log|📝]]`, which a new log writes for a
     // log whose event the calendar doesn't have (OBS-10). Sorts after the timed events.
     /**
      * @param {string} line
@@ -1778,7 +1796,7 @@ export default class CalendarSync {
         return { rest: rest.trim(), projects, free, nonbillable, log };
     }
 
-    // An event's log link as the sync writes it, `[[target|⋯]]`, from either form (the note link
+    // An event's log link as the sync writes it, `[[target|📝]]`, from either form (the note link
     // at the end, or a title wrapped in the link), whatever its alias; null for no link
     /**
      * @param {string | null} link
@@ -1885,7 +1903,7 @@ export default class CalendarSync {
     // its event reached the calendar, or whose event was retimed or moved, says when the event
     // is. An all-day event says nothing about time, and an event with no end line (it ends on
     // another day) leaves `endTime` alone. `lines` are the sync's own for the event. Only a log
-    // is changed (see isLog): a ⋯ on an event line can point at any note. Returns whether the
+    // is changed (see isLog): a 📝 on an event line can point at any note. Returns whether the
     // log changed; checking the cached frontmatter first keeps an unchanged log unread.
     /**
      * @param {string} log

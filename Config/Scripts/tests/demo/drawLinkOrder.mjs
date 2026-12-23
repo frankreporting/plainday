@@ -21,7 +21,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const out = path.resolve(process.argv[2] ?? path.join(root, "Docs/Images/link-order.png"));
 
 // The demo line: Draft homepage wireframes on 9/14, as Plainday writes it
-const LINE = "- [>] Draft homepage wireframes [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[2026-09-15#^w2h5nf|9/15]] [[Draft homepage wireframes|⋯]] ^w2h5nf";
+const LINE = "- [>] Draft homepage wireframes [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[2026-09-15#^w2h5nf|9/15]] [[Draft homepage wireframes|📝]] ^w2h5nf";
 const DAY = path.join(root, "Reference/Planner/days/2026-09-14.md");
 if (!fs.readFileSync(DAY, "utf8").split("\n").includes(LINE)) throw new Error(`The demo's line on 9/14 isn't ${LINE}: draw the line it has`);
 
@@ -30,7 +30,7 @@ const PARTS = [
     { key: "project", label: "project", kind: "project", target: "Kestrel Outfitters 2026", alias: "⭕", name: "Kestrel Outfitters 2026" },
     { key: "due", label: "due date", kind: "due", target: "2026-09-18", alias: "🚩 9/18" },
     { key: "forward", label: "forward date", kind: "forward", target: "2026-09-15#^w2h5nf", alias: "9/15" },
-    { key: "note", label: "task note", kind: "note", target: "Draft homepage wireframes", alias: "⋯" },
+    { key: "note", label: "task note", kind: "note", target: "Draft homepage wireframes", alias: "📝" },
     { key: "id", label: "task ID", id: "w2h5nf" },
 ];
 const written = `- [>] Draft homepage wireframes ${PARTS.map((p) => (p.id ? `^${p.id}` : `[[${p.target}|${p.alias}]]`)).join(" ")}`;

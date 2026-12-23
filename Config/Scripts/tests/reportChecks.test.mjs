@@ -236,7 +236,7 @@ test("where the new checks are listed: a line's own periods and its projects, ne
     assert.deepEqual(listing(stray, /says nothing outside/), ["Kestrel.md"]);
     // Check 4 with a 🚩 on the project note's To Do line: the days' periods and the project
     // (with an hour in week 38, which a week needs for a report of its own)
-    const dl = blocks({ ...DEADLINES("2026-09-18", { toDo: "- [ ] Draft wireframes [[2026-09-25|🚩 9/25]] [[Draft wireframes|⋯]]" }), [day("2026-09-16")]: "- [x] Other [[Kestrel|⭕]]\n\t- 9:00am - 10:00am\n" });
+    const dl = blocks({ ...DEADLINES("2026-09-18", { toDo: "- [ ] Draft wireframes [[2026-09-25|🚩 9/25]] [[Draft wireframes|📝]]" }), [day("2026-09-16")]: "- [x] Other [[Kestrel|⭕]]\n\t- 9:00am - 10:00am\n" });
     assert.deepEqual(listing(dl, /deadlines differ/), ["2026.md", "2026-09.md", "2026w38.md", "Kestrel.md"].sort());
     for (const [p, text] of dl) if (/deadlines differ/.test(text)) assert.equal(text.match(/deadlines differ/g).length, 1, `${p} says it once`);
     // Check 3 on a week's line: that week's month and year, and both projects
@@ -267,11 +267,11 @@ test("check 3 is on both projects' timesheets, and its entries ⚠️ where they
 // ------------------------------------------------------------------ 4. two deadlines on one task
 
 const WIRE = "Projects/Freelance/Kestrel/Draft wireframes.md";
-const DEADLINES = (d14 = "2026-09-18", { due = "2026-09-18", toDo = "- [ ] Draft wireframes [[Draft wireframes|⋯]]" } = {}) => ({
+const DEADLINES = (d14 = "2026-09-18", { due = "2026-09-18", toDo = "- [ ] Draft wireframes [[Draft wireframes|📝]]" } = {}) => ({
     [KES]: `${PROJECT}## To Do\n\n${toDo}\n`,
     [WIRE]: `---\ntags: [task]\n${due === null ? "" : `due: ${due}\n`}---\nThe wireframes.\n`,
-    [day("2026-09-14")]: `- [>] Draft wireframes [[${d14}|🚩 ${+d14.slice(5, 7)}/${+d14.slice(8)}]] [[Kestrel|⭕]] [[Draft wireframes|⋯]] [[2026-09-15#^w2h5nf|9/15]] ^w2h5nf\n`,
-    [day("2026-09-15")]: "- [x] Draft wireframes [[2026-09-18|🚩 9/18]] [[Kestrel|⭕]] [[Draft wireframes|⋯]] ^w2h5nf\n",
+    [day("2026-09-14")]: `- [>] Draft wireframes [[${d14}|🚩 ${+d14.slice(5, 7)}/${+d14.slice(8)}]] [[Kestrel|⭕]] [[Draft wireframes|📝]] [[2026-09-15#^w2h5nf|9/15]] ^w2h5nf\n`,
+    [day("2026-09-15")]: "- [x] Draft wireframes [[2026-09-18|🚩 9/18]] [[Kestrel|⭕]] [[Draft wireframes|📝]] ^w2h5nf\n",
 });
 
 test("check 4: a task's 🚩 and its task note's due that differ are one Problem, on each day with a 🚩, said once in a report", () => {
@@ -298,9 +298,9 @@ test("check 4: two 🚩 on one line, a done line, a 🚩 linking a day by its pa
     const more = run({ [KES]: PROJECT, [day("2026-09-14")]: "- [>] Call the printer [[2026-09-18|🚩 9/18]] [[2026-09-20|🚩 9/20]] [[Kestrel|⭕]] ^pr1nt3\n", [day("2026-09-15")]: "- [ ] Call the printer [[2026-09-18|🚩 9/18]] [[Kestrel|⭕]] ^pr1nt3\n" });
     assert.match(messages(more.model, "deadline")[0], /deadlines differ, 9\/18\/26 and 9\/20\/26: run DueDate/);
     // By its path, the same day: nothing to say
-    assert.deepEqual(run({ ...DEADLINES(), [day("2026-09-15")]: `- [x] Draft wireframes [[${PLANNER}/days/2026-09-18|🚩 9/18]] [[Kestrel|⭕]] [[Draft wireframes|⋯]] ^w2h5nf\n` }).rows, []);
-    // A project note's line with no ID, joined by its ⋯ alone, against the days
-    const toDo = run(DEADLINES("2026-09-18", { toDo: "- [x] Draft wireframes [[2026-09-25|🚩 9/25]] [[Draft wireframes|⋯]]" }));
+    assert.deepEqual(run({ ...DEADLINES(), [day("2026-09-15")]: `- [x] Draft wireframes [[${PLANNER}/days/2026-09-18|🚩 9/18]] [[Kestrel|⭕]] [[Draft wireframes|📝]] ^w2h5nf\n` }).rows, []);
+    // A project note's line with no ID, joined by its 📝 alone, against the days
+    const toDo = run(DEADLINES("2026-09-18", { toDo: "- [x] Draft wireframes [[2026-09-25|🚩 9/25]] [[Draft wireframes|📝]]" }));
     assert.deepEqual(toDo.rows.map((r) => r.slice(0, 3)), [["day", "2026-09-14", day("2026-09-14")], ["day", "2026-09-15", day("2026-09-15")], ["project", KES, KES]]);
     assert.match(messages(toDo.model, "deadline")[0], /deadlines differ, 9\/18\/26 and 9\/25\/26: run DueDate on any of its lines to give it one$/);
 });
@@ -311,7 +311,7 @@ test("check 4: what isn't compared", () => {
     assert.deepEqual(run({ ...DEADLINES(), [WIRE]: "---\ntags: [task]\ndue:\n  - 2026-09-30\n---\n" }).rows, [], "a list");
     // A log's, a plain note's, a project note's due, and a note tagged both #task and #log
     for (const tags of ["[log]", "[reading-log]", "[task, log]"]) assert.deepEqual(run({ ...DEADLINES(), [WIRE]: `---\ntags: ${tags}\ndue: 2026-09-30\n---\n` }).rows, [], tags);
-    assert.deepEqual(run({ ...DEADLINES(), [KES]: "---\ntags: [project]\ndue: 2026-12-31\n---\n- [ ] Draft wireframes [[Draft wireframes|⋯]]\n" }).rows, [], "a project's own deadline");
+    assert.deepEqual(run({ ...DEADLINES(), [KES]: "---\ntags: [project]\ndue: 2026-12-31\n---\n- [ ] Draft wireframes [[Draft wireframes|📝]]\n" }).rows, [], "a project's own deadline");
     // A subtask keeps its own deadline: its lines aren't compared with its task note's due
     assert.deepEqual(run({
         [KES]: PROJECT,
@@ -319,7 +319,7 @@ test("check 4: what isn't compared", () => {
         [day("2026-09-17")]: "- [ ] Mobile layout [[2026-09-30|🚩 9/30]] [[Kestrel|⭕]] [[Draft wireframes#^m0b1le|↗]] ^m0b1le\n",
     }).rows, []);
     // A 🚩 in the text, a line with no 🚩, and an event line
-    assert.deepEqual(run({ [KES]: PROJECT, [day("2026-09-14")]: "- [ ] Due [[2026-09-20|🚩 9/20]] for sure [[2026-09-18|🚩 9/18]] [[Kestrel|⭕]]\n- [<] 9:00am\tReview [[Kestrel|⭕]] [[2026-09-14 Review|⋯]]\n" }).rows, []);
+    assert.deepEqual(run({ [KES]: PROJECT, [day("2026-09-14")]: "- [ ] Due [[2026-09-20|🚩 9/20]] for sure [[2026-09-18|🚩 9/18]] [[Kestrel|⭕]]\n- [<] 9:00am\tReview [[Kestrel|⭕]] [[2026-09-14 Review|📝]]\n" }).rows, []);
 });
 
 test("check 4: a due written another way than DueDate writes it is set by hand, and the Problem says so", () => {
@@ -335,15 +335,15 @@ test("check 4: a due written another way than DueDate writes it is set by hand, 
 test("check 4: lines in Archive, which DueDate never reads, join only each other", () => {
     const OLD = "Archive/Freelance/Old/Old.md", NOTE4 = "Projects/Freelance/Kestrel/Task note.md";
     const notes = {
-        [KES]: PROJECT, [OLD]: `${PROJECT}- [>] Task [[Task note|⋯]] [[2026-09-14#^abc123|9/14]] ^abc123\n`,
+        [KES]: PROJECT, [OLD]: `${PROJECT}- [>] Task [[Task note|📝]] [[2026-09-14#^abc123|9/14]] ^abc123\n`,
         [NOTE4]: "---\ntags: [task]\ndue: 2026-09-25\n---\n",
         [day("2026-09-14")]: "- [ ] Task [[2026-09-18|🚩 9/18]] [[Kestrel|⭕]] ^abc123\n",
-        [day("2026-09-20")]: "- [ ] Task [[2026-09-25|🚩 9/25]] [[Kestrel|⭕]] [[Task note|⋯]]\n",
+        [day("2026-09-20")]: "- [ ] Task [[2026-09-25|🚩 9/25]] [[Kestrel|⭕]] [[Task note|📝]]\n",
     };
     // 9/14 is tied to the note only through the line in Archive: two tasks, each agreeing with itself
     assert.deepEqual(run(notes).rows, []);
     // An Archive line's own 🚩 is compared with the other lines in Archive and the note's due
-    const old = run({ ...notes, [OLD]: `${PROJECT}- [>] Task [[2026-09-30|🚩 9/30]] [[Task note|⋯]] [[2026-09-14#^abc123|9/14]] ^abc123\n` });
+    const old = run({ ...notes, [OLD]: `${PROJECT}- [>] Task [[2026-09-30|🚩 9/30]] [[Task note|📝]] [[2026-09-14#^abc123|9/14]] ^abc123\n` });
     // On the archived project, and on the project its task note is filed in
     assert.deepEqual(old.rows.map((r) => r.slice(0, 3)), [["project", OLD, OLD], ["project", KES, OLD]]);
     assert.match(messages(old.model, "deadline")[0], /deadlines differ, 9\/25\/26 and 9\/30\/26: change \[\[Old\]\] by hand, since DueDate doesn't change a note in Archive$/);
@@ -429,13 +429,13 @@ const NESTED = (line, extra = {}) => ({
 });
 
 test("a nested task's deadline is its own: compared with its note's due and the other lines that link the note, never with its task's (OBS-194)", () => {
-    const line = "\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[Pick a hero image|⋯]]";
+    const line = "\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[Pick a hero image|📝]]";
     assert.deepEqual(run(NESTED(line, { [HERO]: heroNote() })).rows, [], "due after or before its task's: nothing compares them");
     const differs = run(NESTED(line, { [HERO]: heroNote("2026-09-27") }));
     assert.deepEqual(differs.rows, [["day", "2026-09-17", day("2026-09-17"), 2, "deadline", [KES]]]);
     assert.match(messages(differs.model, "deadline")[0], /deadlines differ, 9\/25\/26 and 9\/27\/26: run DueDate on any of its lines to give it one$/);
     // A line at the left edge elsewhere that links the same note is the same task's
-    const two = run(NESTED(line, { [HERO]: heroNote(), [day("2026-09-18")]: "- [ ] Ask about the hero image [[2026-09-26|🚩 9/26]] [[Kestrel|⭕]] [[Pick a hero image|⋯]]\n" }));
+    const two = run(NESTED(line, { [HERO]: heroNote(), [day("2026-09-18")]: "- [ ] Ask about the hero image [[2026-09-26|🚩 9/26]] [[Kestrel|⭕]] [[Pick a hero image|📝]]\n" }));
     assert.deepEqual(two.rows.map((r) => r.slice(0, 4)), [["day", "2026-09-17", day("2026-09-17"), 2], ["day", "2026-09-18", day("2026-09-18"), 1]]);
     // Two 🚩 on a nested line; and under an event, in a project note, two deep
     assert.equal(run(NESTED("\t- [ ] Pick a hero image [[2026-09-25|🚩 9/25]] [[2026-09-26|🚩 9/26]]")).rows.length, 1);
@@ -446,7 +446,7 @@ test("a nested task's deadline is its own: compared with its note's due and the 
 });
 
 test("a nested task's note filed in another project than its task, or waiting in the Inbox, is listed on both projects, with MoveToProject as the fix (OBS-194)", () => {
-    const line = "\t- [ ] Pick a hero image [[Pick a hero image|⋯]]";
+    const line = "\t- [ ] Pick a hero image [[Pick a hero image|📝]]";
     assert.deepEqual(run(NESTED(line, { [HERO]: heroNote() })).rows, [], "in its task's project");
     const AWAY = "Projects/Freelance/Pinecrest/Pick a hero image.md";
     const away = run(NESTED(line, { [AWAY]: heroNote() }));
@@ -470,17 +470,17 @@ test("a nested task's note filed in another project than its task, or waiting in
 });
 
 test("a nested task's note isn't compared when its task has no project, when the note is a plain reference outside the system, or on the line Schedule left behind (OBS-194)", () => {
-    const line = "\t- [ ] Pick a hero image [[Pick a hero image|⋯]]";
+    const line = "\t- [ ] Pick a hero image [[Pick a hero image|📝]]";
     const AWAY = "Projects/Freelance/Pinecrest/Pick a hero image.md";
-    assert.deepEqual(run({ [KES]: PROJECT, [PINE]: PROJECT, [AWAY]: heroNote(), [day("2026-09-17")]: `- [ ] Homepage build\n${line}\n` }).rows, [], "no project on its task: like a line at the left edge with a ⋯ and none");
+    assert.deepEqual(run({ [KES]: PROJECT, [PINE]: PROJECT, [AWAY]: heroNote(), [day("2026-09-17")]: `- [ ] Homepage build\n${line}\n` }).rows, [], "no project on its task: like a line at the left edge with a 📝 and none");
     assert.deepEqual(run(NESTED(line, { "Clippings/Pick a hero image.md": "Text.\n" })).rows, []);
-    assert.deepEqual(run(NESTED("\t- [ ] Pick a hero image [[Pinecrest|⋯]]")).rows, [], "a project's own note is a reference");
+    assert.deepEqual(run(NESTED("\t- [ ] Pick a hero image [[Pinecrest|📝]]")).rows, [], "a project's own note is a reference");
     // A nested task Schedule sent on its own stays as [>] with its subtask's ID: that subtask's line, compared as one
     const sent = run({
         [KES]: PROJECT, [PINE]: PROJECT, [AWAY]: heroNote(),
-        "Projects/Freelance/Kestrel/Homepage build.md": "---\ntags: [task]\n---\n- [>] Pick a hero image [[2026-09-18#^h3r0aa|9/18]] [[Pick a hero image|⋯]] ^h3r0aa\n",
-        [day("2026-09-17")]: "- [ ] Homepage build [[Kestrel|⭕]] [[Homepage build|⋯]]\n\t- [>] Pick a hero image [[2026-09-18#^h3r0aa|9/18]] [[Pick a hero image|⋯]] ^h3r0aa\n",
-        [day("2026-09-18")]: "- [ ] Pick a hero image [[Kestrel|⭕]] [[Pick a hero image|⋯]] [[Homepage build#^h3r0aa|↗]] ^h3r0aa\n",
+        "Projects/Freelance/Kestrel/Homepage build.md": "---\ntags: [task]\n---\n- [>] Pick a hero image [[2026-09-18#^h3r0aa|9/18]] [[Pick a hero image|📝]] ^h3r0aa\n",
+        [day("2026-09-17")]: "- [ ] Homepage build [[Kestrel|⭕]] [[Homepage build|📝]]\n\t- [>] Pick a hero image [[2026-09-18#^h3r0aa|9/18]] [[Pick a hero image|📝]] ^h3r0aa\n",
+        [day("2026-09-18")]: "- [ ] Pick a hero image [[Kestrel|⭕]] [[Pick a hero image|📝]] [[Homepage build#^h3r0aa|↗]] ^h3r0aa\n",
     });
     assert.deepEqual(sent.rows.filter((r) => r[2] === day("2026-09-17")), []);
 });

@@ -65,8 +65,8 @@ test("target: with nothing selected, the task's text names the note, wherever th
     // A block ID at the end isn't part of the name
     assert.equal(name("- [ ] Order toner ^abc123"), "Order toner");
     assert.equal(t("- [<] 2:00pm\tReview ^mtg1").name, "Review");
-    // A ⋯ already there: that note goes on the task's other lines, and no second link
-    for (const line of ["- [>] Order paper samples [[Order paper samples|⋯]]", "- [ ] Order paper samples [[Order paper samples|⋯]]   ", "- [x] A [[2026-09-30|🚩 9/30]] [[A|⋯]]"]) {
+    // A 📝 already there: that note goes on the task's other lines, and no second link
+    for (const line of ["- [>] Order paper samples [[Order paper samples|📝]]", "- [ ] Order paper samples [[Order paper samples|📝]]   ", "- [x] A [[2026-09-30|🚩 9/30]] [[A|📝]]"]) {
         assert.deepEqual(t(line), { kind: "task", mode: "own" }, line);
     }
     // A ↗ is where the line was sent from, no note of its own
@@ -90,80 +90,80 @@ test("target: on an event line the time is skipped and the title is used", () =>
     // An event never gets an empty link (it would point at the daily note): with no title, it says so
     assert.deepEqual(t("- [<] 3:00pm\t"), { error: "This event has no title to name its log" });
     assert.ok(t("- [<] 1:00pm\t[[2026-09-14 Standup|Standup]]").error, "title already a log link");
-    for (const mark of ["⋯", "↗", "↗\uFE0F"]) {
+    for (const mark of ["📝", "↗", "↗\uFE0F"]) {
         assert.equal(t(`- [<] 1:00pm\tStandup [[2026-09-14 Standup|${mark}]] [[Hawk Ledger|⭕]]`).error, "This event already links a log", mark);
     }
 });
 
 test("eventLine: the log link ends the line, after the title, its marks and any ⭕ or 🗃️ links (OBS-57, OBS-90)", () => {
-    assert.equal(add.eventLine("- [<] 9:00am\tStandup", "2026-09-14 Standup"), "- [<] 9:00am\tStandup [[2026-09-14 Standup|⋯]]");
-    assert.equal(add.eventLine("- [<] 9:00am\tStandup   ", "2026-09-14 Standup"), "- [<] 9:00am\tStandup [[2026-09-14 Standup|⋯]]");
+    assert.equal(add.eventLine("- [<] 9:00am\tStandup", "2026-09-14 Standup"), "- [<] 9:00am\tStandup [[2026-09-14 Standup|📝]]");
+    assert.equal(add.eventLine("- [<] 9:00am\tStandup   ", "2026-09-14 Standup"), "- [<] 9:00am\tStandup [[2026-09-14 Standup|📝]]");
     assert.equal(add.eventLine("- [<] 2:00pm\tDelivery window ℹ️ 🆓 [[Hawk Ledger|⭕]] [[Home|🗃️]]", "2026-09-14 Delivery window"),
-        "- [<] 2:00pm\tDelivery window ℹ️ 🆓 [[Hawk Ledger|⭕]] [[Home|🗃️]] [[2026-09-14 Delivery window|⋯]]");
+        "- [<] 2:00pm\tDelivery window ℹ️ 🆓 [[Hawk Ledger|⭕]] [[Home|🗃️]] [[2026-09-14 Delivery window|📝]]");
     assert.equal(add.eventLine("\t- [<] All day\tOffsite [[Hawk Ledger|⭕]]", "2026-09-14 Offsite"),
-        "\t- [<] All day\tOffsite [[Hawk Ledger|⭕]] [[2026-09-14 Offsite|⋯]]");
+        "\t- [<] All day\tOffsite [[Hawk Ledger|⭕]] [[2026-09-14 Offsite|📝]]");
     // A selected name names the log; the link still goes at the end
     assert.equal(add.eventLine("- [<] 1:00pm\tWeekly sync with the studio [[Hawk Ledger|⭕]]", "2026-09-14 Weekly sync"),
-        "- [<] 1:00pm\tWeekly sync with the studio [[Hawk Ledger|⭕]] [[2026-09-14 Weekly sync|⋯]]");
+        "- [<] 1:00pm\tWeekly sync with the studio [[Hawk Ledger|⭕]] [[2026-09-14 Weekly sync|📝]]");
     // A person linked in the title stays in the title
-    assert.equal(add.eventLine("- [<] 1:00pm\tLunch with [[Rafe Oakes]]", "2026-09-14 Lunch with"), "- [<] 1:00pm\tLunch with [[Rafe Oakes]] [[2026-09-14 Lunch with|⋯]]");
+    assert.equal(add.eventLine("- [<] 1:00pm\tLunch with [[Rafe Oakes]]", "2026-09-14 Lunch with"), "- [<] 1:00pm\tLunch with [[Rafe Oakes]] [[2026-09-14 Lunch with|📝]]");
     // An existing log's link text (a path, when its name isn't unique)
     assert.equal(add.eventLine("- [<] 1:00pm\tStandup [[Hawk Ledger|⭕]]", "Projects/Hawk/logs/2026-09-14 Standup"),
-        "- [<] 1:00pm\tStandup [[Hawk Ledger|⭕]] [[Projects/Hawk/logs/2026-09-14 Standup|⋯]]");
+        "- [<] 1:00pm\tStandup [[Hawk Ledger|⭕]] [[Projects/Hawk/logs/2026-09-14 Standup|📝]]");
     // Already linked, either way: nothing to add
-    assert.deepEqual({ ...add.eventLine("- [<] 1:00pm\tStandup [[2026-09-14 Standup|⋯]]", "2026-09-14 Standup") }, { error: "This event already links a log" });
+    assert.deepEqual({ ...add.eventLine("- [<] 1:00pm\tStandup [[2026-09-14 Standup|📝]]", "2026-09-14 Standup") }, { error: "This event already links a log" });
     assert.deepEqual({ ...add.eventLine("- [<] 1:00pm\t[[2026-09-14 Standup|Standup]]", "2026-09-14 Standup") }, { error: "This event already links a log" });
 });
 
 test("withHome: the project or area link goes first among the links that end the line, ahead of the 🚩 and the note links, replacing the ones given (OBS-90, OBS-382)", () => {
     const H = "[[Hawk Ledger|⭕]]";
     assert.equal(add.withHome("- [ ] Order toner", H), "- [ ] Order toner [[Hawk Ledger|⭕]]", "no note link: at the end");
-    assert.equal(add.withHome("- [ ] Order toner [[Order toner|⋯]]", H), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]");
-    assert.equal(add.withHome("- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Order toner|⋯]]", H), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]] [[Order toner|⋯]]", "ahead of a due date");
+    assert.equal(add.withHome("- [ ] Order toner [[Order toner|📝]]", H), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|📝]]");
+    assert.equal(add.withHome("- [ ] Order toner [[2026-09-30|🚩 9/30]] [[Order toner|📝]]", H), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]] [[Order toner|📝]]", "ahead of a due date");
     assert.equal(add.withHome("- [ ] Order toner [[2026-09-30|🚩 9/30]]", H), "- [ ] Order toner [[Hawk Ledger|⭕]] [[2026-09-30|🚩 9/30]]", "ahead of a due date that ends the line");
-    assert.equal(add.withHome("- [ ] Order toner [[Tin|⭕]] [[Order toner|⋯]]", H, ["[[Tin|⭕]]"]), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]", "replacing another");
-    assert.equal(add.withHome("- [ ] Order toner [[Order toner|⋯]] [[Tin|⭕]]  ", H, ["[[Tin|⭕]]"]), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]", "the older order comes out in the new one");
-    assert.equal(add.withHome("- [ ] Sub [[Sub|⋯]] [[Parent note|⋯]]", H), "- [ ] Sub [[Hawk Ledger|⭕]] [[Sub|⋯]] [[Parent note|⋯]]", "before every note link at the end");
-    assert.equal(add.withHome("- [ ] Read [[Notes|⋯]] then call", H), "- [ ] Read [[Notes|⋯]] then call [[Hawk Ledger|⭕]]", "a note link in the text isn't the end");
-    assert.equal(add.withHome("\t- [<] 2:00pm\tReview ℹ️ [[2026-09-14 Review|⋯]]", "[[Home|🗃️]]"), "\t- [<] 2:00pm\tReview ℹ️ [[Home|🗃️]] [[2026-09-14 Review|⋯]]", "an event, an area");
-    assert.equal(add.withHome("- [ ] [[Order toner|⋯]]", H), "- [ ] [[Hawk Ledger|⭕]] [[Order toner|⋯]]");
+    assert.equal(add.withHome("- [ ] Order toner [[Tin|⭕]] [[Order toner|📝]]", H, ["[[Tin|⭕]]"]), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|📝]]", "replacing another");
+    assert.equal(add.withHome("- [ ] Order toner [[Order toner|📝]] [[Tin|⭕]]  ", H, ["[[Tin|⭕]]"]), "- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|📝]]", "the older order comes out in the new one");
+    assert.equal(add.withHome("- [ ] Sub [[Sub|📝]] [[Parent note|📝]]", H), "- [ ] Sub [[Hawk Ledger|⭕]] [[Sub|📝]] [[Parent note|📝]]", "before every note link at the end");
+    assert.equal(add.withHome("- [ ] Read [[Notes|📝]] then call", H), "- [ ] Read [[Notes|📝]] then call [[Hawk Ledger|⭕]]", "a note link in the text isn't the end");
+    assert.equal(add.withHome("\t- [<] 2:00pm\tReview ℹ️ [[2026-09-14 Review|📝]]", "[[Home|🗃️]]"), "\t- [<] 2:00pm\tReview ℹ️ [[Home|🗃️]] [[2026-09-14 Review|📝]]", "an event, an area");
+    assert.equal(add.withHome("- [ ] [[Order toner|📝]]", H), "- [ ] [[Hawk Ledger|⭕]] [[Order toner|📝]]");
     // No link: only what's given comes off
-    assert.equal(add.withHome("- [ ] Order toner [[Tin|⭕]] [[Order toner|⋯]] ", null), "- [ ] Order toner [[Tin|⭕]] [[Order toner|⋯]]");
-    assert.equal(add.withHome("- [ ] Order toner [[Tin|⭕]] [[Order toner|⋯]]", null, ["[[Tin|⭕]]"]), "- [ ] Order toner [[Order toner|⋯]]");
-    // A 🚩 after the ⋯ stays where it is; the ⭕ goes before the ⋯ (OBS-90 review)
-    assert.equal(add.withHome("- [x] Pay it [[Pay it|⋯]] [[2026-09-14|🚩 9/14]]", H), "- [x] Pay it [[Hawk Ledger|⭕]] [[Pay it|⋯]] [[2026-09-14|🚩 9/14]]");
-    assert.equal(add.withHome("- [x] Pay it 🆓 [[Pay it|⋯]]", H), "- [x] Pay it 🆓 [[Hawk Ledger|⭕]] [[Pay it|⋯]]");
+    assert.equal(add.withHome("- [ ] Order toner [[Tin|⭕]] [[Order toner|📝]] ", null), "- [ ] Order toner [[Tin|⭕]] [[Order toner|📝]]");
+    assert.equal(add.withHome("- [ ] Order toner [[Tin|⭕]] [[Order toner|📝]]", null, ["[[Tin|⭕]]"]), "- [ ] Order toner [[Order toner|📝]]");
+    // A 🚩 after the 📝 stays where it is; the ⭕ goes before the 📝 (OBS-90 review)
+    assert.equal(add.withHome("- [x] Pay it [[Pay it|📝]] [[2026-09-14|🚩 9/14]]", H), "- [x] Pay it [[Hawk Ledger|⭕]] [[Pay it|📝]] [[2026-09-14|🚩 9/14]]");
+    assert.equal(add.withHome("- [x] Pay it 🆓 [[Pay it|📝]]", H), "- [x] Pay it 🆓 [[Hawk Ledger|⭕]] [[Pay it|📝]]");
     // A block ID stays last, where Obsidian reads it
-    assert.equal(add.withHome("- [x] Task [[Task|⋯]] ^abc123", H), "- [x] Task [[Hawk Ledger|⭕]] [[Task|⋯]] ^abc123");
+    assert.equal(add.withHome("- [x] Task [[Task|📝]] ^abc123", H), "- [x] Task [[Hawk Ledger|⭕]] [[Task|📝]] ^abc123");
     assert.equal(add.withHome("- [x] Task ^abc123", H), "- [x] Task [[Hawk Ledger|⭕]] ^abc123");
     // An event's tab after its time isn't eaten, even with no title before the note link
-    assert.equal(add.withHome("- [<] 9:00am\t[[Task A|⋯]]", H), "- [<] 9:00am\t [[Hawk Ledger|⭕]] [[Task A|⋯]]");
+    assert.equal(add.withHome("- [<] 9:00am\t[[Task A|📝]]", H), "- [<] 9:00am\t [[Hawk Ledger|⭕]] [[Task A|📝]]");
 });
 
 test("trailingNote and endWith: the note link in the run that ends a line; a link added at the end goes before a block ID", () => {
-    assert.equal(add.trailingNote("- [ ] A [[P|⭕]] [[Note A|⋯]]"), "Note A");
-    assert.equal(add.trailingNote("- [ ] A [[Note A#Notes|⋯]] [[2026-09-30|🚩 9/30]] ^x1"), "Note A");
-    assert.equal(add.trailingNote("- [ ] Sub [[Sub|⋯]] [[Parent|⋯]]"), "Sub", "the first of several");
-    assert.equal(add.trailingNote("- [ ] Read [[Note A|⋯]] then call"), null, "not at the end");
+    assert.equal(add.trailingNote("- [ ] A [[P|⭕]] [[Note A|📝]]"), "Note A");
+    assert.equal(add.trailingNote("- [ ] A [[Note A#Notes|📝]] [[2026-09-30|🚩 9/30]] ^x1"), "Note A");
+    assert.equal(add.trailingNote("- [ ] Sub [[Sub|📝]] [[Parent|📝]]"), "Sub", "the first of several");
+    assert.equal(add.trailingNote("- [ ] Read [[Note A|📝]] then call"), null, "not at the end");
     assert.equal(add.trailingNote("- [ ] A [[P|⭕]]"), null);
     // Only the ⭕ links that end a line are its own (OBS-90): one in the text is part of the title
     const own = (line) => JSON.parse(JSON.stringify(add.trailingProjectLinks(line))).map((l) => l.linkpath);
-    assert.deepEqual(own("- [ ] Ask [[Tin|⭕]] about [[Hawk|⭕]] [[Note|⋯]] ^x1"), ["Hawk"]);
-    assert.deepEqual(own("- [ ] A [[2026-09-30|🚩 9/30]] [[Tin|⭕]] [[Home|🗃️]] [[Note|⋯]]"), ["Tin", "Home"]);
-    assert.deepEqual(own("- [ ] A [[Tin|⭕ Tin]] [[Note|⋯]]"), [], "a ⭕ with a name after it isn't one, as the report reads it");
-    assert.equal(add.endWith("- [ ] A [[P|⭕]]  ", "[[A|⋯]]"), "- [ ] A [[P|⭕]] [[A|⋯]]");
-    assert.equal(add.endWith("- [ ] A ^x1", "[[A|⋯]]"), "- [ ] A [[A|⋯]] ^x1");
+    assert.deepEqual(own("- [ ] Ask [[Tin|⭕]] about [[Hawk|⭕]] [[Note|📝]] ^x1"), ["Hawk"]);
+    assert.deepEqual(own("- [ ] A [[2026-09-30|🚩 9/30]] [[Tin|⭕]] [[Home|🗃️]] [[Note|📝]]"), ["Tin", "Home"]);
+    assert.deepEqual(own("- [ ] A [[Tin|⭕ Tin]] [[Note|📝]]"), [], "a ⭕ with a name after it isn't one, as the report reads it");
+    assert.equal(add.endWith("- [ ] A [[P|⭕]]  ", "[[A|📝]]"), "- [ ] A [[P|⭕]] [[A|📝]]");
+    assert.equal(add.endWith("- [ ] A ^x1", "[[A|📝]]"), "- [ ] A [[A|📝]] ^x1");
 });
 
-test("withOwn: the ⋯ goes ahead of a ↗ and an ID, after the ⭕; a line with a ⋯ is left alone", () => {
-    const N = "[[Plan the offsite|⋯]]";
+test("withOwn: the 📝 goes ahead of a ↗ and an ID, after the ⭕; a line with a 📝 is left alone", () => {
+    const N = "[[Plan the offsite|📝]]";
     assert.equal(add.withOwn("- [ ] Plan the offsite", N), `- [ ] Plan the offsite ${N}`);
     assert.equal(add.withOwn("- [ ] Plan it [[Hawk Ledger|⭕]]  ", N), `- [ ] Plan it [[Hawk Ledger|⭕]] ${N}`);
     assert.equal(add.withOwn("- [ ] Plan it [[Hawk Ledger|⭕]] [[Brief#^k3x9m2|↗]] ^k3x9m2", N), `- [ ] Plan it [[Hawk Ledger|⭕]] ${N} [[Brief#^k3x9m2|↗]] ^k3x9m2`);
     assert.equal(add.withOwn("- [>] Plan it [[2026-09-17#^k3x9m2|9/17]] ^k3x9m2", N), `- [>] Plan it [[2026-09-17#^k3x9m2|9/17]] ${N} ^k3x9m2`);
     assert.equal(add.withOwn("- [ ] Pay rent [[2026-10-01|🚩 10/1]] [[Household|🗃️]]", N), `- [ ] Pay rent [[2026-10-01|🚩 10/1]] [[Household|🗃️]] ${N}`);
     assert.equal(add.withOwn("- [<] 1:30pm\tKickoff ℹ️ [[Hawk Ledger|⭕]]", N), `- [<] 1:30pm\tKickoff ℹ️ [[Hawk Ledger|⭕]] ${N}`);
-    const has = "- [ ] Plan it [[Other|⋯]] ^k3x9m2";
+    const has = "- [ ] Plan it [[Other|📝]] ^k3x9m2";
     assert.equal(add.withOwn(has, N), has);
 });
 
@@ -200,10 +200,10 @@ test("new notes are staged in the Inbox as it's set, outside Projects, so a note
 test("projectLinks: the ⭕ links on a line, with their link paths", () => {
     const links = (line) => JSON.parse(JSON.stringify(add.projectLinks(line)));
     assert.deepEqual(links("- [ ] Order toner [[Hawk Ledger|⭕]]"), [{ raw: "[[Hawk Ledger|⭕]]", linkpath: "Hawk Ledger" }]);
-    assert.deepEqual(links("- [ ] A [[Projects/Freelance/Hawk Ledger/Hawk Ledger|⭕]] [[B|⋯]]").map((l) => l.linkpath), ["Projects/Freelance/Hawk Ledger/Hawk Ledger"]);
+    assert.deepEqual(links("- [ ] A [[Projects/Freelance/Hawk Ledger/Hawk Ledger|⭕]] [[B|📝]]").map((l) => l.linkpath), ["Projects/Freelance/Hawk Ledger/Hawk Ledger"]);
     assert.deepEqual(links("- [ ] A [[Hawk Ledger#Notes|⭕]]").map((l) => l.linkpath), ["Hawk Ledger"], "a heading link still names the project");
     assert.equal(links("- [ ] A [[One|⭕]] [[Two|⭕]]").length, 2);
-    assert.deepEqual(links("- [ ] A [[Note|⋯]] [[2026-10-25|🚩 10/25]]"), [], "other suffixes aren't project links");
+    assert.deepEqual(links("- [ ] A [[Note|📝]] [[2026-10-25|🚩 10/25]]"), [], "other suffixes aren't project links");
     assert.deepEqual(links("- [ ] A [[Hawk Ledger|⭕️]] [[Tin| ⭕ ]]").map((l) => l.linkpath), ["Hawk Ledger", "Tin"], "U+FE0F and spaces, as the sync allows");
     assert.deepEqual(links("- [ ] A [[Household|🗃️]] [[Garden|🗃]]").map((l) => l.linkpath), ["Household", "Garden"], "an area's 🗃️ link counts too (OBS-36)");
     assert.equal(AddTaskNote.AREA_MARK, "🗃️");
@@ -214,17 +214,17 @@ test("projectLinks: the ⭕ links on a line, with their link paths", () => {
 });
 
 test("withoutLinks: takes the project link out and closes the gap, keeping indent, checkbox and other links", () => {
-    assert.equal(add.withoutLinks("- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|⋯]]", ["[[Hawk Ledger|⭕]]"]),
-        "- [ ] Order toner [[Order toner|⋯]]");
-    assert.equal(add.withoutLinks("\t\t- [/] Plan it [[Order|⋯]] [[P|⭕]]", ["[[P|⭕]]"]), "\t\t- [/] Plan it [[Order|⋯]]", "at the end: no trailing space");
-    assert.equal(add.withoutLinks("- [ ] [[P|⭕]] Plan it [[Plan it|⋯]]", ["[[P|⭕]]"]), "- [ ] Plan it [[Plan it|⋯]]", "right after the checkbox");
-    assert.equal(add.withoutLinks("- [ ] A [[P|⭕]] [[P|⭕]] [[A|⋯]]", ["[[P|⭕]]", "[[P|⭕]]"]), "- [ ] A [[A|⋯]]", "the same link twice");
-    assert.equal(add.withoutLinks("- [ ] A [[Due|🚩 9/30]] [[P|⭕]] [[A|⋯]]", ["[[P|⭕]]"]), "- [ ] A [[Due|🚩 9/30]] [[A|⋯]]");
+    assert.equal(add.withoutLinks("- [ ] Order toner [[Hawk Ledger|⭕]] [[Order toner|📝]]", ["[[Hawk Ledger|⭕]]"]),
+        "- [ ] Order toner [[Order toner|📝]]");
+    assert.equal(add.withoutLinks("\t\t- [/] Plan it [[Order|📝]] [[P|⭕]]", ["[[P|⭕]]"]), "\t\t- [/] Plan it [[Order|📝]]", "at the end: no trailing space");
+    assert.equal(add.withoutLinks("- [ ] [[P|⭕]] Plan it [[Plan it|📝]]", ["[[P|⭕]]"]), "- [ ] Plan it [[Plan it|📝]]", "right after the checkbox");
+    assert.equal(add.withoutLinks("- [ ] A [[P|⭕]] [[P|⭕]] [[A|📝]]", ["[[P|⭕]]", "[[P|⭕]]"]), "- [ ] A [[A|📝]]", "the same link twice");
+    assert.equal(add.withoutLinks("- [ ] A [[Due|🚩 9/30]] [[P|⭕]] [[A|📝]]", ["[[P|⭕]]"]), "- [ ] A [[Due|🚩 9/30]] [[A|📝]]");
     assert.equal(add.withoutLinks("- [<] 9:00am\tQ3  review [[P|⭕]]", ["[[P|⭕]]"]), "- [<] 9:00am\tQ3  review", "spacing elsewhere on the line is kept");
-    const untouched = "- [ ] A  [[P|⭕]] [[A|⋯]]";
+    const untouched = "- [ ] A  [[P|⭕]] [[A|📝]]";
     assert.equal(add.withoutLinks(untouched, []), untouched, "nothing to remove: the line isn't touched at all");
     // Text that touched the link keeps a space from its other side, so a 🆓 stays a word of its own
-    assert.equal(add.withoutLinks("- [x] Do it [[P|⭕]]🆓 [[A|⋯]]", ["[[P|⭕]]"]), "- [x] Do it 🆓 [[A|⋯]]");
+    assert.equal(add.withoutLinks("- [x] Do it [[P|⭕]]🆓 [[A|📝]]", ["[[P|⭕]]"]), "- [x] Do it 🆓 [[A|📝]]");
     assert.equal(add.withoutLinks("- [x] Do[[P|⭕]]it", ["[[P|⭕]]"]), "- [x] Do it");
     // but none before punctuation or after an opening bracket
     assert.equal(add.withoutLinks("- [ ] Call [[P|⭕]], then", ["[[P|⭕]]"]), "- [ ] Call, then");
@@ -507,34 +507,34 @@ test("invoke on an event line: wherever the cursor is, the log is named from the
     const ev = "- [<] 1:30pm\tKickoff call ℹ️ [[Hawk Ledger|⭕]]";
     for (const ch of [ev.length, 8, 0]) {
         const named = await invokeOn(ev, { ch, paths: HAWK });
-        assert.equal(named.text, "- [<] 1:30pm\tKickoff call ℹ️ [[Hawk Ledger|⭕]] [[2026-09-14 Kickoff call|⋯]]", `cursor at ${ch}`);
+        assert.equal(named.text, "- [<] 1:30pm\tKickoff call ℹ️ [[Hawk Ledger|⭕]] [[2026-09-14 Kickoff call|📝]]", `cursor at ${ch}`);
         assert.deepEqual(named.notices, [], `cursor at ${ch}`);
     }
     // An event with no title has nothing to name its log after, and the line is left alone
     const untitled = await invokeOn("- [<] 1:30pm\t");
     assert.equal(untitled.text, "- [<] 1:30pm\t");
     assert.deepEqual(untitled.notices, ["This event has no title to name its log"]);
-    for (const linked of ["- [<] 1:30pm\tKickoff call [[2026-09-14 Kickoff call|⋯]]", "- [<] 1:30pm\t[[2026-09-14 Kickoff call|Kickoff call]]  ", "- [<] Printer call [[2026-09-18 Printer call|⋯]] [[Hawk Ledger|⭕]]"]) {
+    for (const linked of ["- [<] 1:30pm\tKickoff call [[2026-09-14 Kickoff call|📝]]", "- [<] 1:30pm\t[[2026-09-14 Kickoff call|Kickoff call]]  ", "- [<] Printer call [[2026-09-18 Printer call|📝]] [[Hawk Ledger|⭕]]"]) {
         const refused = await invokeOn(linked);
         assert.equal(refused.text, linked, linked);
         assert.deepEqual(refused.notices, ["This event already links a log"], linked);
     }
     // The cursor in the title: the log is named from it, and the cursor stays there (OBS-224)
     const named = await invokeOn(ev, { ch: 16, paths: HAWK });
-    assert.equal(named.text, "- [<] 1:30pm\tKickoff call ℹ️ [[Hawk Ledger|⭕]] [[2026-09-14 Kickoff call|⋯]]");
+    assert.equal(named.text, "- [<] 1:30pm\tKickoff call ℹ️ [[Hawk Ledger|⭕]] [[2026-09-14 Kickoff call|📝]]");
     assert.deepEqual(named.cursor, { line: 0, ch: 16 });
 });
 
 test("invoke on an event line makes the log right away, without Templater, after saving the line (OBS-57, OBS-122)", async () => {
     const ev = "- [<] 1:30pm\tKickoff call [[Hawk Ledger|⭕]]";
     const made = await invokeOn(ev, { ch: 16, paths: HAWK });
-    assert.equal(made.text, "- [<] 1:30pm\tKickoff call [[Hawk Ledger|⭕]] [[2026-09-14 Kickoff call|⋯]]", "the ⭕ stays, and EventLog files the log there");
+    assert.equal(made.text, "- [<] 1:30pm\tKickoff call [[Hawk Ledger|⭕]] [[2026-09-14 Kickoff call|📝]]", "the ⭕ stays, and EventLog files the log there");
     assert.deepEqual(made.calls, ["write line", "save", "log 2026-09-14: Kickoff call"]);
     // The cursor at the end of the line makes it just the same (fix round 2); a line with no title,
     // or one that's refused, makes nothing
     assert.deepEqual((await invokeOn(ev, { paths: HAWK })).calls, made.calls);
     assert.ok(!(await invokeOn("- [<] 1:30pm\t")).calls.some((c) => c.startsWith("log ")));
-    assert.deepEqual((await invokeOn("- [<] 1:30pm\tKickoff call [[2026-09-14 Kickoff call|⋯]]")).calls, ["notice: This event already links a log"]);
+    assert.deepEqual((await invokeOn("- [<] 1:30pm\tKickoff call [[2026-09-14 Kickoff call|📝]]")).calls, ["notice: This event already links a log"]);
 });
 
 test("an event time with nothing after it is a line with no title; a title a file can't be named after makes a log name that works (fix round 4)", async () => {
@@ -549,7 +549,7 @@ test("an event time with nothing after it is a line with no title; a title a fil
     assert.equal(add.fileName("Plain title"), "Plain title");
     // The title on the line stays as the calendar wrote it; only the log's name changes
     assert.equal((await invokeOn("- [<] 1:30pm\tSync: Q3 plan [[Hawk Ledger|⭕]]", { paths: HAWK })).text,
-        "- [<] 1:30pm\tSync: Q3 plan [[Hawk Ledger|⭕]] [[2026-09-14 Sync - Q3 plan|⋯]]");
+        "- [<] 1:30pm\tSync: Q3 plan [[Hawk Ledger|⭕]] [[2026-09-14 Sync - Q3 plan|📝]]");
 });
 
 test("isFinished: a status of Done or Canceled, in any case, finishes a project or area; completed doesn't (OBS-125)", () => {
@@ -644,7 +644,7 @@ test("createTaskNote makes the note straight where it goes, with tags, parent an
     assert.equal(note.path, "Projects/Home/Order toner.md");
     assert.deepEqual(f.calls, ["create Projects/Home/Order toner.md"], "made once, where it goes: no move, no second write");
     assert.equal(f.text(note.path), '---\ntags:\n  - task\nparent: "[[Home|🗃️.Home]]"\ndue: 2026-09-30\n---\n');
-    assert.deepEqual(f.notices, [], "no notice: the ⋯ on the line shows it's there");
+    assert.deepEqual(f.notices, [], "no notice: the 📝 on the line shows it's there");
     // No project: the Inbox, made if it isn't there, with an empty parent and due to fill in
     f = taskNoteApp();
     assert.equal((await f.add.createTaskNote("Order toner")).path, "Inbox/Order toner.md");
@@ -734,7 +734,7 @@ test("flagDay: the day a line's first 🚩 links, by its note's name, or null (O
     const tr = vm.runInContext(classScript("timeReport.js") + "\n;TimeReport", withWindow(vm.createContext({ plainday: { PeriodicNotes: periodicNames() } })));
     const helper = new (vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", withWindow(vm.createContext({ plainday: { PeriodicNotes: periodicNames(), TimeReport: new tr() } }))))();
     assert.equal(helper.flagDay("- [ ] Update the invoice [[2026-09-30|🚩 9/30]]"), "2026-09-30");
-    assert.equal(helper.flagDay("- [ ] Update it [[Days/2026-09-30|🚩 9/30]] [[Home|⭕]] [[Update it|⋯]] ^k3x9m2"), "2026-09-30", "among the other links, by its path's name");
+    assert.equal(helper.flagDay("- [ ] Update it [[Days/2026-09-30|🚩 9/30]] [[Home|⭕]] [[Update it|📝]] ^k3x9m2"), "2026-09-30", "among the other links, by its path's name");
     assert.equal(helper.flagDay("- [ ] A [[2026-09-30|🚩 9/30]] [[2026-10-02|🚩 10/2]]"), "2026-09-30", "the first");
     assert.equal(helper.flagDay("- [ ] Update it 2026-09-30"), null, "a date in the text is the name's");
     assert.equal(helper.flagDay("- [ ] Update it [[Launch plan|🚩 9/30]]"), null, "a 🚩 on a note that isn't a day's");
@@ -745,7 +745,7 @@ test("trailingProjectLinks: a forward date after the ⭕ is part of the run, so 
     const helper = new (vm.runInContext(classScript("addTaskNote.js") + "\n;AddTaskNote", withWindow(vm.createContext({ plainday: { PeriodicNotes: periodicNames() } }))))();
     const plain = (v) => JSON.parse(JSON.stringify(v));
     assert.deepEqual(plain(helper.trailingProjectLinks("- [>] Book it [[Kestrel|⭕]] [[2026-10-08#^k3x9m2|10/8]] ^k3x9m2")), [{ raw: "[[Kestrel|⭕]]", linkpath: "Kestrel" }]);
-    assert.equal(helper.trailingNote("- [>] Book it [[Book it|⋯]] [[2026-10-08#^k3x9m2|10/8]] ^k3x9m2"), "Book it");
+    assert.equal(helper.trailingNote("- [>] Book it [[Book it|📝]] [[2026-10-08#^k3x9m2|10/8]] ^k3x9m2"), "Book it");
 });
 
 test("invoke on a task with no text: a notice, and the line is left as it is, an ID or a bullet under it included (OBS-348)", async () => {
@@ -793,13 +793,13 @@ for (const lag of [false, true]) {
     test(`Add note on a task with a colon makes the note with the name cleaned, and the line keeps its colon (OBS-111)${also}`, async () => {
         const v = standIn({ notes: { [NEW]: PROJECT, [day("2026-09-17")]: "- [ ] Draft: homepage copy [[New|⭕]]\n- [ ] Print / fold\n" }, open: day("2026-09-17"), at: 0, lag });
         await v.addTaskNote();
-        assert.equal(lineIn(v, day("2026-09-17"), "Draft"), "- [ ] Draft: homepage copy [[New|⭕]] [[Draft - homepage copy|⋯]]");
+        assert.equal(lineIn(v, day("2026-09-17"), "Draft"), "- [ ] Draft: homepage copy [[New|⭕]] [[Draft - homepage copy|📝]]");
         assert.deepEqual(notesIn(v, "Projects/New/"), ["Projects/New/Draft - homepage copy.md", NEW]);
-        assert.deepEqual(v.notices, [], "no notice: the ⋯ shows the note is there");
+        assert.deepEqual(v.notices, [], "no notice: the 📝 shows the note is there");
         // A slash, on a line with no project: the note waits in the Inbox
         v.open(day("2026-09-17"), 1);
         await v.addTaskNote();
-        assert.equal(lineIn(v, day("2026-09-17"), "Print"), "- [ ] Print / fold [[Print - fold|⋯]]");
+        assert.equal(lineIn(v, day("2026-09-17"), "Print"), "- [ ] Print / fold [[Print - fold|📝]]");
         assert.ok(v.notes()["Inbox/Print - fold.md"]);
         assert.ok(!v.notices.some((n) => n.startsWith("Couldn't create")), v.notices.join(" | "));
         assert.deepEqual(v.problems(), []);
@@ -812,13 +812,13 @@ for (const lag of [false, true]) {
         const made = v.notices.length;
         v.open(day("2026-09-18"), 0);
         await v.addTaskNote();
-        assert.equal(lineIn(v, day("2026-09-18"), "Draft"), "- [ ] Draft: homepage copy [[New|⭕]] [[Draft - homepage copy|⋯]]", "it takes the note's project");
+        assert.equal(lineIn(v, day("2026-09-18"), "Draft"), "- [ ] Draft: homepage copy [[New|⭕]] [[Draft - homepage copy|📝]]", "it takes the note's project");
         assert.deepEqual(notesIn(v, "Projects/New/"), ["Projects/New/Draft - homepage copy.md", NEW]);
         assert.ok(!v.notices.slice(made).some((n) => n.startsWith("Created")), v.notices.join(" | "));
         // The note made with today's workaround, a dash typed for the colon, is the task's note
         v = standIn({ notes: { [NEW]: PROJECT, "Projects/New/Draft - homepage copy.md": "---\ntags: [task]\nparent: \"[[New]]\"\n---\n", [day("2026-09-17")]: "- [ ] Draft: homepage copy [[New|⭕]]\n" }, open: day("2026-09-17"), at: 0, lag });
         await v.addTaskNote();
-        assert.equal(lineIn(v, day("2026-09-17"), "Draft"), "- [ ] Draft: homepage copy [[New|⭕]] [[Draft - homepage copy|⋯]]");
+        assert.equal(lineIn(v, day("2026-09-17"), "Draft"), "- [ ] Draft: homepage copy [[New|⭕]] [[Draft - homepage copy|📝]]");
         assert.deepEqual(notesIn(v, "Projects/New/"), ["Projects/New/Draft - homepage copy.md", NEW]);
         assert.deepEqual(v.problems(), []);
     });
@@ -830,18 +830,18 @@ for (const lag of [false, true]) {
         await v.addTaskNote();
         assert.deepEqual(titles, ["Fix 12 - order form 2026-09-25"]);
         assert.match(v.notes()["Projects/New/Fix 12 - order form.md"], /\ndue: 2026-09-25\n/);
-        assert.equal(lineIn(v, day("2026-09-18"), "Fix"), "- [ ] Fix #12: order form [[New|⭕]] [[Fix 12 - order form|⋯]]");
+        assert.equal(lineIn(v, day("2026-09-18"), "Fix"), "- [ ] Fix #12: order form [[New|⭕]] [[Fix 12 - order form|📝]]");
     });
 
     test(`a 🚩 on the line is the new note's \`due\`, over a date in the name; with neither, \`due\` is empty (OBS-66, OBS-121)${also}`, async () => {
         const notes = { [NEW]: PROJECT, [day("2026-09-16")]: "- [ ] Update the invoice [[2026-09-30|🚩 9/30]]\n- [ ] Order banner stand 2026-10-02 [[2026-09-30|🚩 9/30]] [[New|⭕]]\n- [ ] Book the venue\n" };
         const v = standIn({ notes, open: day("2026-09-16"), at: 0, lag });
         await v.addTaskNote();
-        assert.equal(lineIn(v, day("2026-09-16"), "invoice"), "- [ ] Update the invoice [[2026-09-30|🚩 9/30]] [[Update the invoice|⋯]]");
+        assert.equal(lineIn(v, day("2026-09-16"), "invoice"), "- [ ] Update the invoice [[2026-09-30|🚩 9/30]] [[Update the invoice|📝]]");
         assert.equal(v.notes()["Inbox/Update the invoice.md"], "---\ntags:\n  - task\nparent:\ndue: 2026-09-30\n---\n");
         v.open(day("2026-09-16"), 1);
         await v.addTaskNote();
-        assert.equal(lineIn(v, day("2026-09-16"), "banner"), "- [ ] Order banner stand [[New|⭕]] [[2026-09-30|🚩 9/30]] [[Order banner stand|⋯]]", "its ⭕ written ahead of its 🚩 (OBS-382)");
+        assert.equal(lineIn(v, day("2026-09-16"), "banner"), "- [ ] Order banner stand [[New|⭕]] [[2026-09-30|🚩 9/30]] [[Order banner stand|📝]]", "its ⭕ written ahead of its 🚩 (OBS-382)");
         assert.equal(v.notes()["Projects/New/Order banner stand.md"], '---\ntags:\n  - task\nparent: "[[New]]"\ndue: 2026-09-30\n---\n', "the 🚩 wins over the date in the name");
         v.open(day("2026-09-16"), 2);
         await v.addTaskNote();
@@ -852,7 +852,7 @@ for (const lag of [false, true]) {
     test(`a date in the name, with no 🚩: it comes off the line and the note's name, and is the note's \`due\` (OBS-121)${also}`, async () => {
         const v = standIn({ notes: { [NEW]: PROJECT, [day("2026-09-18")]: "- [ ] Order banner stand 2026-09-30 [[New|⭕]]\n" }, open: day("2026-09-18"), at: 0, lag });
         await v.addTaskNote();
-        assert.equal(lineIn(v, day("2026-09-18"), "banner"), "- [ ] Order banner stand [[New|⭕]] [[Order banner stand|⋯]]");
+        assert.equal(lineIn(v, day("2026-09-18"), "banner"), "- [ ] Order banner stand [[New|⭕]] [[Order banner stand|📝]]");
         assert.equal(v.notes()["Projects/New/Order banner stand.md"], '---\ntags:\n  - task\nparent: "[[New]]"\ndue: 2026-09-30\n---\n');
         assert.deepEqual(notesIn(v, "Inbox/"), [], "made straight in the project, never in the Inbox");
     });
@@ -862,7 +862,7 @@ for (const lag of [false, true]) {
         const v = standIn({ notes: { [NEW]: PROJECT, [day("2026-09-17")]: `${text}\n` }, open: day("2026-09-17"), at: 0, lag });
         v.select("- [ ] ".length, "- [ ] Draft: homepage copy".length);
         await v.addTaskNote();
-        assert.equal(lineIn(v, day("2026-09-17"), "Draft"), `${text} [[Draft - homepage copy|⋯]]`);
+        assert.equal(lineIn(v, day("2026-09-17"), "Draft"), `${text} [[Draft - homepage copy|📝]]`);
         assert.ok(v.notes()["Projects/New/Draft - homepage copy.md"]);
         assert.deepEqual(v.placed(), { line: 0, ch: "- [ ] Draft: homepage copy".length });
     });
@@ -871,7 +871,7 @@ for (const lag of [false, true]) {
         const ARCHIVED = "Archive/Gone/Draft - homepage copy.md";
         const v = standIn({ notes: { [NEW]: PROJECT, "Archive/Gone/Gone.md": PROJECT, [ARCHIVED]: "---\ntags: [task]\nparent: \"[[Gone]]\"\n---\n", [day("2026-09-17")]: "- [ ] Draft: homepage copy [[New|⭕]]\n" }, open: day("2026-09-17"), at: 0, lag });
         await v.addTaskNote();
-        assert.equal(lineIn(v, day("2026-09-17"), "Draft"), "- [ ] Draft: homepage copy [[New|⭕]] [[Draft - homepage copy (New)|⋯]]");
+        assert.equal(lineIn(v, day("2026-09-17"), "Draft"), "- [ ] Draft: homepage copy [[New|⭕]] [[Draft - homepage copy (New)|📝]]");
         assert.ok(v.notes()["Projects/New/Draft - homepage copy (New).md"] && v.notes()[ARCHIVED]);
     });
 

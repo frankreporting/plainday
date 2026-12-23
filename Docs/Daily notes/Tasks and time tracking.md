@@ -2,7 +2,7 @@
 publish: true
 ---
 ```markdown
-- [x] Draft homepage wireframes [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[Draft homepage wireframes|⋯]]
+- [x] Draft homepage wireframes [[Kestrel Outfitters 2026|⭕]] [[2026-09-18|🚩 9/18]] [[Draft homepage wireframes|📝]]
 	- 9:15am - 11:15am: mobile layout
 	- 11:15am - 11:45am: 🆓 redid the nav after misreading my own notes
 - [x] Plan the catalog shoot [[Kestrel Fall Catalog|⭕]]
@@ -18,7 +18,7 @@ publish: true
 - **Time entries** are sub-bullets under a task: a range like `- 9:15am - 11:15am`, optionally followed by `: what you did`. An open range (`- 1:50pm - `) is a running clock.
 - **A time entry under a task marks it "worked on."** That keeps the task's line on its day when Schedule moves the task (see *What Schedule does to a line*).
 - **Only time directly under a top-level task or event counts,** in a daily note: a checklist or event line at the left edge. A time entry anywhere else counts nowhere and isn't listed: under a plain bullet, under a task or event that's under a plain bullet, or with nothing above it. So a time typed in a list of notes is just text. The commands still work on a task under a plain bullet, so the timer can write an entry there that counts nowhere. What does get listed is something that looks like time with its format off, such as a missing `pm`.
-- **A nested task is part of the task above it.** A checklist line nested under a task (or under an event, with plain bullets between or not) belongs to it, in every note: its day, its project and its time are its task's. It can have a deadline and a note of its own: `	- [ ] Pick a hero image for each category [[2026-09-25|🚩 9/25]] [[Pick a hero image for each category|⋯]]`.
+- **A nested task is part of the task above it.** A checklist line nested under a task (or under an event, with plain bullets between or not) belongs to it, in every note: its day, its project and its time are its task's. It can have a deadline and a note of its own: `	- [ ] Pick a hero image for each category [[2026-09-25|🚩 9/25]] [[Pick a hero image for each category|📝]]`.
 	- ***Due date* and *Add note* act on the nested task you're on,** and on a plain bullet or a time entry, on the nearest task line above it. Its task's deadline and note are left alone.
 	- **Its note is filed in its task's project,** and moves there with its task. The nested line gets no ⭕. Its deadline can be any day, later than its task's too: nothing compares the two.
 	- **A day or a project of its own makes it a task of its own:** *Schedule* on it sends just that line to another day (see *Schedule a nested task*), and *Add to project* on it, or *Move to project* on its note, picking another project than its task's, moves it out from under its task (see *Add to project*).

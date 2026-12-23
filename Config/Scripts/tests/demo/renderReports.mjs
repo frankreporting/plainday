@@ -241,7 +241,7 @@ export function planBlock(tr, content, block, { heading = true } = {}) {
 }
 
 // The notes the report's checks read, as TimeReport.taskNotes gathers them: the daily notes, and every
-// other note in the system or Archive that holds a task ID or a ⭕, 🗃️, 🚩, ⋯ or ↗ link, with kinds `day`,
+// other note in the system or Archive that holds a task ID or a ⭕, 🗃️, 🚩, 📝 or ↗ link, with kinds `day`,
 // `week`, `month`, `year` by folder and `other` for the rest. With no TaskIds, the daily notes.
 export function checkedNotes(tr, vault, settings = vaultSettings(vault)) {
     const daily = dailyNotes(vault);
@@ -250,7 +250,9 @@ export function checkedNotes(tr, vault, settings = vaultSettings(vault)) {
     const TaskIds = contexts.get(tr)?.TaskIds;
     if (!TaskIds) return [...byPath.values()];
     const hasId = (text) => text.split("\n").some((l) => TaskIds.CHECKBOX.test(l) && TaskIds.idOf(l));
-    const hasMark = (text) => /\[\[[^\]|]+\|\s*(?:⭕|🗃|🚩|⋯|↗)/u.test(text);
+    // The note mark is the settings' (OBS-412)
+    const shown = tr.constructor.marked().SHOWN;
+    const hasMark = (text) => [...text.matchAll(/\[\[[^\]|]+\|([^\]]*)\]\]/g)].some((m) => shown.test(m[1]));
     for (const [p, { text }] of vault.notes) {
         if (byPath.has(p) || !(inSystem(p, folders, tasks) || tr.isArchived(p)) || !(hasId(text) || hasMark(text))) continue;
         const kind = kindOf(p, folders);

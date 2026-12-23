@@ -208,7 +208,7 @@ const write = (before, e = event(), { carry = null, series = null, remembered = 
 
 test("the calendar's part is written from the event; ⭕, 🗃️, 🆓, the log link, the end line's note and what's under the line are kept", () => {
     const before = note(
-        "- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[Household|🗃️]] [[2026-09-16 Planning|⋯]] ^E1",
+        "- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[Household|🗃️]] [[2026-09-16 Planning|📝]] ^E1",
         "\t- 4:30pm: bring the draft",
         "\t- 4:00pm - 4:20pm",
         "\t\t- invoiced later",
@@ -219,7 +219,7 @@ test("the calendar's part is written from the event; ⭕, 🗃️, 🆓, the log
     assert.equal(outcome, "updated");
     assert.deepEqual(plain(result.changed), ["time changed; check its time entries"]);
     assert.equal(after, note(
-        "- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[Household|🗃️]] [[2026-09-16 Planning|⋯]] ^E1",
+        "- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[Household|🗃️]] [[2026-09-16 Planning|📝]] ^E1",
         "\t- 4:45pm: bring the draft",
         "\t- 4:00pm - 4:20pm",
         "\t\t- invoiced later",
@@ -255,10 +255,10 @@ test("a title or time edited by hand is written back; words after the title are 
 });
 
 test("an ID with links typed after it is still the line's, and goes back to the end", () => {
-    const before = note("- [<] 4:00pm\tPlanning ^E1 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|⋯]]", "\t- 4:30pm");
+    const before = note("- [<] 4:00pm\tPlanning ^E1 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|📝]]", "\t- 4:30pm");
     const { text: after, outcome } = write(before);
     assert.equal(outcome, "updated");
-    assert.equal(after, note("- [<] 4:00pm\tPlanning [[Pinecone Studio|⭕]] [[2026-09-16 Planning|⋯]] ^E1", "\t- 4:30pm"));
+    assert.equal(after, note("- [<] 4:00pm\tPlanning [[Pinecone Studio|⭕]] [[2026-09-16 Planning|📝]] ^E1", "\t- 4:30pm"));
 });
 
 test("a line with a box of yours is kept current, its box as you set it (as before Plainday)", () => {
@@ -362,7 +362,7 @@ test("a line from before IDs is taken over by its start and title, keeping what'
     const before = note("- [<] 9:00am\tStandup", "- [<] 4:00pm\t[[2026-09-16 Planning|Planning]] [[Pinecone Studio|⭕]]", "\t- 4:30pm", "\t- 4:00pm - 4:20pm");
     const { text: after, outcome } = write(before);
     assert.equal(outcome, "adopted");
-    assert.equal(after, note("- [<] 9:00am\tStandup", "- [<] 4:00pm\tPlanning [[Pinecone Studio|⭕]] [[2026-09-16 Planning|⋯]] ^E1", "\t- 4:30pm", "\t- 4:00pm - 4:20pm"));
+    assert.equal(after, note("- [<] 9:00am\tStandup", "- [<] 4:00pm\tPlanning [[Pinecone Studio|⭕]] [[2026-09-16 Planning|📝]] ^E1", "\t- 4:30pm", "\t- 4:00pm - 4:20pm"));
     // A line with another event's ID isn't taken, nor one nested under a task
     keys.add("E2");
     const taken = write(note("- [<] 4:00pm\tPlanning ^E2", "\t- 4:30pm", "- [ ] Prepare", "\t- [<] 4:00pm\tPlanning", "\t\t- 4:30pm"));
@@ -378,9 +378,9 @@ test("a log's line with no time is taken over: the sync's shape with the log lin
     const { text: after, outcome, result } = write(before);
     assert.equal(outcome, "adopted");
     assert.deepEqual(plain(result.changed), ["time added"]);
-    assert.equal(after, note("- [<] 9:00am\tStandup", "\t- 9:15am", "- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|⋯]] ^E1", "\t- 4:30pm", "\t- 4:00pm - 4:20pm", "- [ ] A task"));
+    assert.equal(after, note("- [<] 9:00am\tStandup", "\t- 9:15am", "- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|📝]] ^E1", "\t- 4:30pm", "\t- 4:00pm - 4:20pm", "- [ ] A task"));
     // The note link at the end, as the Log template writes it now
-    assert.equal(write(note("- [<] Planning [[2026-09-16 Planning|⋯]]")).text, note("- [<] 4:00pm\tPlanning [[2026-09-16 Planning|⋯]] ^E1", "\t- 4:30pm"));
+    assert.equal(write(note("- [<] Planning [[2026-09-16 Planning|📝]]")).text, note("- [<] 4:00pm\tPlanning [[2026-09-16 Planning|📝]] ^E1", "\t- 4:30pm"));
     // Another title isn't it: the timed line goes above the timeless one, which stays
     const other = write(before, event({ title: "Retro" }));
     assert.equal(other.outcome, "added");
@@ -399,11 +399,11 @@ test("a new line goes in time order, takes a series' ⭕, and steps past an ID a
 });
 
 test("a moved line's part comes along: its ⭕, 🆓, log link, and what's under it unless it stays behind", () => {
-    const old = note("- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|⋯]] ^E1", "\t- 4:30pm: bring the draft", "\t- a note");
+    const old = note("- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|📝]] ^E1", "\t- 4:30pm: bring the draft", "\t- a note");
     const block = cs.parseBlock(unnamed(old).split("\n").slice(3, 6));
     const { text: after, outcome } = write(note(), moved(), { carry: { parts: [block] } });
     assert.equal(outcome, "moved");
-    assert.equal(after, note("- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|⋯]] ^E1", "\t- 4:30pm: bring the draft", "\t- a note"));
+    assert.equal(after, note("- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|📝]] ^E1", "\t- 4:30pm: bring the draft", "\t- a note"));
 });
 
 test("leaveIn: a moved line goes, or is forwarded when time entries or lines past a blank line are under it, whatever its box", () => {
@@ -437,12 +437,12 @@ test("cancelIn: [<] turns [-] with what's under it kept; a line marked another w
 
 test("parseHead: the title the line starts with, your part after it as written, the ID left out wherever it is; an edited title ends at your first link or mark; the old wrapped log title", () => {
     const h = cs.parseHead(unnamed("- [<] 9:30am\tReview bring laptop [[Acme|⭕️]] ℹ 🆓️ ^E1 [[2026-09-16 Review|↗️]]"), ["Review"]);
-    assert.deepEqual(plain(h), { box: "<", start: "9:30am", title: "Review", tail: " bring laptop [[Acme|⭕️]] ℹ 🆓️ [[2026-09-16 Review|↗️]]", notes: ["[[2026-09-16 Review|⋯]]"], free: true, lid: lid("E1") });
+    assert.deepEqual(plain(h), { box: "<", start: "9:30am", title: "Review", tail: " bring laptop [[Acme|⭕️]] ℹ 🆓️ [[2026-09-16 Review|↗️]]", notes: ["[[2026-09-16 Review|📝]]"], free: true, lid: lid("E1") });
     assert.deepEqual(plain(cs.parseHead("- [<] 9:30am\tReveiw notes [[Acme|⭕]] more", ["Review"])), { box: "<", start: "9:30am", title: "Reveiw notes", tail: " [[Acme|⭕]] more", notes: [], free: false, lid: null });
     assert.equal(cs.parseHead("- [<] 9:30am\tReviewing", ["Review"]).title, "Reviewing", "a title starts a line only when a space follows it");
     const old = cs.parseHead("- [<] 9:30am\t[[2026-09-16 Review|Review]] [[Acme|⭕]]", ["Review"]);
     assert.equal(old.title, "Review");
-    assert.equal(old.tail, " [[Acme|⭕]] [[2026-09-16 Review|⋯]]");
+    assert.equal(old.tail, " [[Acme|⭕]] [[2026-09-16 Review|📝]]");
     assert.equal(cs.parseHead("- [ ] A task"), null);
 });
 
@@ -458,7 +458,7 @@ test("lineId: e- and six letters and digits from the event's key, the same every
 test("the ID is read at the end of a line, ahead of links typed after it, or with words after it", () => {
     const id = lid("E1");
     assert.equal(cs.lidOf(`- [<] 9:30am\tReview ^${id}`), id);
-    assert.equal(cs.lidOf(`- [<] 9:30am\tReview ^${id} [[Acme|⭕]] [[2026-09-16 Review|⋯]]`), id);
+    assert.equal(cs.lidOf(`- [<] 9:30am\tReview ^${id} [[Acme|⭕]] [[2026-09-16 Review|📝]]`), id);
     assert.equal(cs.lidOf(`- [<] 9:30am\tReview ^${id} and more words`), null, "text after it: not a block ID");
     assert.equal(cs.lidIn(`- [<] 9:30am\tReview ^${id} and more words`), id, "but the sync still finds it");
     assert.equal(cs.withLid("- [<] 9:30am\tReview [[Acme|⭕]] ^old", id), `- [<] 9:30am\tReview [[Acme|⭕]] ^${id}`);
@@ -468,8 +468,8 @@ test("the ID is read at the end of a line, ahead of links typed after it, or wit
 test("splitTail: a 🆓 and ℹ️ come off the end with the ⭕ links, in any order; without the flag a note link stays in the title (CalNav reads it that way)", () => {
     assert.deepEqual(plain(cs.splitTail("Retro ℹ️ 🆓 [[Acme|⭕]]")), { rest: "Retro", projects: ["[[Acme|⭕]]"], free: true, nonbillable: true, log: null });
     assert.deepEqual(plain(cs.splitTail("Retro [[Acme|⭕]] 🆓")), { rest: "Retro", projects: ["[[Acme|⭕]]"], free: false, nonbillable: true, log: null });
-    assert.equal(cs.splitTail("Retro [[2026-09-16 Retro|⋯]]").rest, "Retro [[2026-09-16 Retro|⋯]]");
-    assert.equal(cs.splitTail("Retro [[2026-09-16 Retro|⋯]] [[Acme|⭕]]", true).log, "[[2026-09-16 Retro|⋯]]");
+    assert.equal(cs.splitTail("Retro [[2026-09-16 Retro|📝]]").rest, "Retro [[2026-09-16 Retro|📝]]");
+    assert.equal(cs.splitTail("Retro [[2026-09-16 Retro|📝]] [[Acme|⭕]]", true).log, "[[2026-09-16 Retro|📝]]");
 });
 
 test("isLog: a note in a ›logs folder (AddTaskNote's name, any case) or tagged #log; without AddTaskNote only the tag counts (OBS-164)", () => {
@@ -589,16 +589,16 @@ test("run: a deleted line comes back; a line marked [x] is kept current, and mov
 test("run: moved to another day, the line moves with your part and keeps its ID; with time entries it's forwarded, and the new line takes your links (2.7)", async () => {
     const map = vault();
     await sync(map, [event()]);
-    edit(map, day("2026-09-16"), (t) => t.replace("\tPlanning ^E1\n\t- 4:30pm", "\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|⋯]] ^E1\n\t- 4:30pm: bring the draft\n\t- a note"));
+    edit(map, day("2026-09-16"), (t) => t.replace("\tPlanning ^E1\n\t- 4:30pm", "\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|📝]] ^E1\n\t- 4:30pm: bring the draft\n\t- a note"));
     assert.equal(await sync(map, [moved()]), "Calendar sync: 1 moved");
     assert.deepEqual(last(map).moved, ["2026-09-16 → 2026-09-18 Planning"]);
     assert.equal(body(map.get(day("2026-09-16"))), "");
-    assert.equal(body(map.get(day("2026-09-18"))), text("- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|⋯]] ^E1", "\t- 4:30pm: bring the draft", "\t- a note"));
+    assert.equal(body(map.get(day("2026-09-18"))), text("- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|📝]] ^E1", "\t- 4:30pm: bring the draft", "\t- a note"));
 
     edit(map, day("2026-09-18"), (t) => t.replace("\t- a note", "\t- 4:00pm - 4:20pm"));
     assert.equal(await sync(map, [moved({ date: "2026-09-19", start: "2026-09-19T16:00:00-04:00", end: "2026-09-19T16:30:00-04:00" })]), "Calendar sync: 1 forwarded");
-    assert.equal(body(map.get(day("2026-09-18"))), text("- [>] [[2026-09-19|9/19]] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|⋯]]", "\t- 4:30pm: bring the draft", "\t- 4:00pm - 4:20pm"));
-    assert.equal(body(map.get(day("2026-09-19"))), text("- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|⋯]] ^E1", "\t- 4:30pm"));
+    assert.equal(body(map.get(day("2026-09-18"))), text("- [>] [[2026-09-19|9/19]] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|📝]]", "\t- 4:30pm: bring the draft", "\t- 4:00pm - 4:20pm"));
+    assert.equal(body(map.get(day("2026-09-19"))), text("- [<] 4:00pm\tPlanning 🆓 [[Pinecone Studio|⭕]] [[2026-09-16 Planning|📝]] ^E1", "\t- 4:30pm"));
     assert.equal(await sync(map, [moved({ date: "2026-09-19", start: "2026-09-19T16:00:00-04:00", end: "2026-09-19T16:30:00-04:00" })]), "Calendar sync: nothing to change");
 });
 
@@ -757,7 +757,7 @@ test("run: a log's line with no time is taken over when its event arrives, and i
     });
     assert.equal(await sync(map, [event()]), "Calendar sync: 1 adopted");
     assert.match(reported(map), /Planning \(time added; log times updated\)/);
-    assert.equal(body(map.get(day("2026-09-16"))), text("- [<] 4:00pm\tPlanning [[2026-09-16 Planning|⋯]] ^E1", "\t- 4:30pm", "- [ ] A task"));
+    assert.equal(body(map.get(day("2026-09-16"))), text("- [<] 4:00pm\tPlanning [[2026-09-16 Planning|📝]] ^E1", "\t- 4:30pm", "- [ ] A task"));
     assert.equal(map.get(LOG), "---\ntags: log\ndate: 2026-09-16\ntime: 4:00pm\nendTime: 4:30pm\n---\n## Notes\n");
     assert.equal(await sync(map, [event()]), "Calendar sync: nothing to change");
     assert.equal(await sync(map, [at(17)]), "Calendar sync: 1 updated");
@@ -766,9 +766,9 @@ test("run: a log's line with no time is taken over when its event arrives, and i
     // Moved: the new line carries the link, and the log's times follow
     assert.equal(await sync(map, [event({ date: "2026-09-17", start: "2026-09-17T09:00:00-04:00", end: "2026-09-17T09:45:00-04:00" })]), "Calendar sync: 1 moved");
     assert.equal(map.get(LOG), "---\ntags: log\ndate: 2026-09-16\ntime: 9:00am\nendTime: 9:45am\n---\n## Notes\n");
-    // A ⋯ pointing at a note that isn't a log leaves it alone
+    // A 📝 pointing at a note that isn't a log leaves it alone
     const TASK = "Projects/Studio/Draft the brief.md";
-    const other = vault({ [day("2026-09-16")]: note("- [<] 4:00pm\tPlanning [[Draft the brief|⋯]]", "\t- 4:30pm"), [TASK]: "---\ntime: 9:00am\n---\n" });
+    const other = vault({ [day("2026-09-16")]: note("- [<] 4:00pm\tPlanning [[Draft the brief|📝]]", "\t- 4:30pm"), [TASK]: "---\ntime: 9:00am\n---\n" });
     await sync(other, [at(17)]);
     assert.equal(other.get(TASK), "---\ntime: 9:00am\n---\n");
 });
@@ -851,7 +851,7 @@ test("a line from before IDs goes to its own event: not to one whose title start
     const day = [{ key: "E2", start: "4:00pm", title: "Planning review" }];
     const shared = cs.runOps(unnamed(before), [{ kind: "event", key: "E1", lid: lid("E1"), event: event(), title: "Planning", lines: cs.lines(event()), day }], { cache: { lines: {} } });
     assert.equal(shared.outcomes[0].outcome, "added", "not when another event at that time has that title");    assert.equal(write(note("- [-] 4:00pm\tPlanning", "\t- 4:30pm")).outcome, "added", "a [-] line isn't taken");
-    const logLine = note("- [<] 1-1 [[2026-09-16 1-1|⋯]]");
+    const logLine = note("- [<] 1-1 [[2026-09-16 1-1|📝]]");
     const two = cs.runOps(logLine, [{ kind: "event", key: "E1", lid: lid("E1"), event: event({ title: "1-1" }), title: "1-1", lines: cs.lines(event({ title: "1-1" })), day: [{ key: "E2", start: "10:00am", title: "1-1" }] }], { cache: { lines: {} }, free: new Map() });
     assert.equal(two.outcomes[0].outcome, "added", "two 1-1s that day: the log's line waits");
 });
@@ -954,7 +954,7 @@ test("run: a log two event lines link keeps its own times", async () => {
     const map = vault({ [LOG]: "---\ntags: log\ntime: \nendTime: \n---\n" });
     const one = (d, key) => event({ key, id: key, title: "1-1", date: d, start: `${d}T10:00:00-04:00`, end: `${d}T10:30:00-04:00` });
     await sync(map, [one("2026-09-16", "E1"), one("2026-09-23", "E2")]);
-    for (const d of ["2026-09-16", "2026-09-23"]) edit(map, day(d), (t) => t.replace("\t1-1 ^", "\t1-1 [[2026-09-16 One on one|⋯]] ^"));
+    for (const d of ["2026-09-16", "2026-09-23"]) edit(map, day(d), (t) => t.replace("\t1-1 ^", "\t1-1 [[2026-09-16 One on one|📝]] ^"));
     assert.equal(await sync(map, [one("2026-09-16", "E1"), one("2026-09-23", "E2")]), "Calendar sync: nothing to change");
     assert.equal(map.get(LOG), "---\ntags: log\ntime: \nendTime: \n---\n");
 });

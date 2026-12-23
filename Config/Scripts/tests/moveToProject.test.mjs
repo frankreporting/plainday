@@ -237,7 +237,7 @@ test("move: on a project, Leave it and Esc on the confirm change nothing", async
 });
 
 test("move: a project asks as a project, moves its whole folder, and the menu leaves out it and what's inside it", async () => {
-    const t = setup(VAULT, { texts: { [DAY]: "- [x] Shots [[Shot list|⋯]] [[Kestrel|⭕]]\n" }, links: { [DAY]: { "Projects/Freelance/Kestrel/Catalog/Shot list.md": 1 } } });
+    const t = setup(VAULT, { texts: { [DAY]: "- [x] Shots [[Shot list|📝]] [[Kestrel|⭕]]\n" }, links: { [DAY]: { "Projects/Freelance/Kestrel/Catalog/Shot list.md": 1 } } });
     t.answer({ pick: "Projects/Freelance/Pinecrest/Pinecrest.md" });
     const [kestrel, catalog, car, pinecrest, freelance] = ["Freelance/Kestrel/Kestrel", "Freelance/Kestrel/Catalog/Catalog",
         "Household/Car checklist", "Freelance/Pinecrest/Pinecrest", "Freelance/Freelance"].map((p) => t.file(`Projects/${p}.md`));

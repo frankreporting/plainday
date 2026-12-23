@@ -28,7 +28,7 @@ export default class ErrorLog {
     static SECTIONS = ["Time report", "Calendar sync"];
     // Every kind, in the order a section lists them: billing first, then time entries, then
     // projects' settings, then tasks (Brian, 2026-10-29); the calendar sync's own at the end
-    static KINDS = [
+    static get KINDS() { return [
         "Billed entry missing", "Billed times changed", "Billed entry on another project", "Billed entry now 🆓",
         "Billed entry on no project", "Billed entry on a line with two projects", "Billed entry under a nested task", "Entry on two invoices", "Billed entries need fixing",
         "Invoice with no project",
@@ -40,9 +40,9 @@ export default class ErrorLog {
         "Note's parent differs from its folder", "Project note and folder named differently", "Project setting",
         "Line and note name different projects", "Two project links on one line", "Line's note waits in the Inbox", "Project outside Plainday's folders",
         "Subtask in another project than its note", "Nested task's note in another project", "⭕ outside a periodic note",
-        "Mark on a nested task", "Task lines disagree", "Task in two notes", "Two ⋯ notes on one task", "Two deadlines on one task",
+        "Mark on a nested task", "Task lines disagree", "Task in two notes", ErrorLog.RULE.ownNotes, "Two deadlines on one task",
         "Day link labeled with another day", "Link stopped working", "Calendar not synced", "Event skipped", "Held back changes", "Skipped lines",
-    ];
+    ]; }
     // An entry Problem's kind (TimeReport.parseNote, build, the task checks)
     static ENTRY = {
         overlap: "Overlapping time entries", format: "Bad formatting", open: "No end time", order: "Ends before it starts",
@@ -52,12 +52,12 @@ export default class ErrorLog {
     };
     // A task Problem's rule, where it isn't the plain "Task lines disagree" (TaskIds.check, and the report's
     // own checks since OBS-233)
-    static RULE = {
-        notes: "Task in two notes", ownNotes: "Two ⋯ notes on one task",
+    static get RULE() { return {
+        notes: "Task in two notes", ownNotes: `Two ${plainday?.Settings?.get?.()?.marks?.note ?? "📝"} notes on one task`,
         stray: "⭕ outside a periodic note", subtaskProject: "Subtask in another project than its note", deadline: "Two deadlines on one task",
         nestedNote: "Nested task's note in another project", dayLabel: "Day link labeled with another day",
         outside: "Project outside Plainday's folders",
-    };
+    }; }
     // A billed row's change (Billing.changes)
     static CHANGE = {
         gone: "Billed entry missing", times: "Billed times changed", project: "Billed entry on another project",
@@ -154,7 +154,8 @@ export default class ErrorLog {
             if (byKey.has(k)) byKey.get(k).count++;
             else byKey.set(k, { ...i, count: 1 });
         }
-        const rank = (/** @type {string} */ kind) => { const r = ErrorLog.KINDS.indexOf(kind); return r === -1 ? ErrorLog.KINDS.length : r; };
+        const kinds = ErrorLog.KINDS;
+        const rank = (/** @type {string} */ kind) => { const r = kinds.indexOf(kind); return r === -1 ? kinds.length : r; };
         return [...byKey.values()].sort((a, b) => rank(a.kind) - rank(b.kind) || a.name.localeCompare(b.name) || a.link.localeCompare(b.link));
     }
 

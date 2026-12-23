@@ -48,15 +48,15 @@ After, 9/17:
 
 - **The question** on a day's `[>]` line: "This task is scheduled for Sat 9/19.", then "Marking it canceled or done here will also unschedule it from future dates. What would you like to do?"
 - **Time logged on a later day:** the question starts its sentence with "Time is logged on it as late as Mon 9/21.", naming the latest such day, and *Do nothing* is highlighted instead, since that day may be the one to finish it on. Time under a nested line doesn't count.
-- **The line you clicked** takes the later line's wording, 🚩, ⭕ and ⋯, as when *Schedule* brings a task back, and keeps its time and its own 🆓 or none, so that day's time bills as it did. Its forward date comes off.
+- **The line you clicked** takes the later line's wording, 🚩, ⭕ and 📝, as when *Schedule* brings a task back, and keeps its time and its own 🆓 or none, so that day's time bills as it did. Its forward date comes off.
 - **The later day** loses its line, and what's nested under it comes under the line you clicked. With time logged there, it keeps a `[>]` line naming the day you clicked, with its time and finished nested tasks, as *Schedule* leaves a day you worked on (its notes go into its note), and only its open nested tasks come. Days in between keep their `[>]` lines and time.
 - **Its line in a note** is finished too, its forward date naming the day you clicked.
-- **A subtask's `[>]` line under its task** is finished there, under its task, with no date, and keeps its ID: `- [x] Pick a hero image for each category ^h3r0im`. It takes the later line's wording, 🚩 and ⋯, but no ⭕ or ↗. Scheduled again from there, it goes back to `[>]`, and a new open line goes as one sent from its task's note.
+- **A subtask's `[>]` line under its task** is finished there, under its task, with no date, and keeps its ID: `- [x] Pick a hero image for each category ^h3r0im`. It takes the later line's wording, 🚩 and 📝, but no ⭕ or ↗. Scheduled again from there, it goes back to `[>]`, and a new open line goes as one sent from its task's note.
 - **Reopening it opens it where it is.** Untick the finished line under its task, or its line in the task's note, and the box opens there, under its task; its line in the note is `[>]` again, still naming that day. Nothing moves, and nothing is said: *Schedule* it when you want it on another day. Ticking it again finishes both lines, and done changed to canceled on one changes the other.
 
 	```
 	9/17, after the untick:
-	- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|⋯]]
+	- [ ] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[Homepage build - category pages|📝]]
 		- [ ] Pick a hero image for each category ^h3r0im
 
 	Homepage build - category pages:

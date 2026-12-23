@@ -32,7 +32,7 @@ export default class EventLog {
     // Plainday writes the properties its code reads, in one write (noteText); then the Log template, when it has
     // anything in it, adds its own.
     // - make(): the one maker, for Add note on an event line, New event log and CalNav (openLog)
-    // - finish(): a note an event line's ⋯ links, made blank some other way (a click on the link), FinishLinkedLogs
+    // - finish(): a note an event line's 📝 links, made blank some other way (a click on the link), FinishLinkedLogs
     // - recordEvent() and eventTimes(): the event line and its times, moved here from the Log template's two
     //   Templater scripts as they were
     // The properties Plainday writes, whose values win over a template's (Settings.WRITES.log warns about a clash)
@@ -99,7 +99,7 @@ export default class EventLog {
         return this.making.get(name);
     }
 
-    // A note an event line's ⋯ links, made blank just now some other way (FinishLinkedLogs): it becomes that log, filled
+    // A note an event line's 📝 links, made blank just now some other way (FinishLinkedLogs): it becomes that log, filled
     // and filed as make() would make it. Returns "finished", or null when no event line links it or it isn't blank.
     /**
      * @param {TFile | null} file
@@ -290,7 +290,7 @@ export default class EventLog {
         const tasks = plainday.AddTaskNote, sync = plainday.CalendarSync;
         const fresh = !daily;
         daily ??= await plainday.Schedule.ensureDailyNote(dailyPath);
-        // The line names the project or area the log was filed for, in place of its own ⭕ links, before its ⋯ (a
+        // The line names the project or area the log was filed for, in place of its own ⭕ links, before its 📝 (a
         // project note that isn't its folder's own note can't hold the log, and the line still names it, as
         // AddProjectLink does). A log left in the Inbox leaves the line's links as they are.
         const homeLink = home ? tasks.homeLink(home, tasks.linktextFor(home)) : null;
@@ -450,14 +450,14 @@ export default class EventLog {
     // Returns { text, outcome, line }, where `line` is the event line as it was before this call (the one found present
     // or linked, so the caller can read its ⭕ links), or null, and the outcome is one of:
     // - "present":  an event line already links the log (the log was made from it), so nothing changes but its ⭕: with
-    //               its note link at the end, `Title [[log|⋯]]` (or ↗, OBS-208), or with its title wrapped in the link,
+    //               its note link at the end, `Title [[log|📝]]` (or ↗, OBS-208), or with its title wrapped in the link,
     //               the way lines were written before OBS-57 (any checklist line whose whole title is the link). A link
-    //               to the log elsewhere (a task's ⋯, a mention in prose you clicked to make the note) isn't its line.
-    // - "linked":   the [<] event line whose title is the log's title, timed or not, gets ` [[log|⋯]]` at the end, after
+    //               to the log elsewhere (a task's 📝, a mention in prose you clicked to make the note) isn't its line.
+    // - "linked":   the [<] event line whose title is the log's title, timed or not, gets ` [[log|📝]]` at the end, after
     //               the title, its marks and any ⭕, keeping the lines under it. Exact title first, then exact but for
     //               case, else the one line the title is a prefix of, as the sync's own adoption goes. A line that
     //               already links a log, or has a link in its title, is never taken.
-    // - "inserted": no such line, so `- [<] title [[home|⭕]] [[log|⋯]]` is added (without the ⭕ when there's no
+    // - "inserted": no such line, so `- [<] title [[home|⭕]] [[log|📝]]` is added (without the ⭕ when there's no
     //               `home`). A log with no time can't sort among the timed events, so it goes after them, above the
     //               tasks. In a note just created (`fresh`, or text that still opens with a template's `<%`), it goes
     //               at the end.
@@ -470,10 +470,26 @@ export default class EventLog {
     static OLD_LINE = /^(?:all day|\d{1,2}:\d{2}\s?[ap]m)[\t ]+(.*)$/i;
     // A ⭕ project or 🗃️ area link, as the sync reads them (a phone may add or drop the U+FE0F)
     static HOME_LINK = /\[\[[^[\]|]+\|\s*(?:⭕|🗃)️?\s*\]\]/gu;
+    // What reads the mark for a line's own note, made from the one in Plainday's settings (`marks.note`,
+    // OBS-412) and made again only when that changes; without Plainday's settings it's a new vault's, 📝. A
+    // phone may add or drop the U+FE0F. The classes that read it each have a copy (noteLink.test.mjs).
+    /** @type {{ mark: string, NOTE_LINK: RegExp, TRAIL_ITEM: RegExp } | null} */
+    static made = null;
+    static marked() {
+        const mark = plainday?.Settings?.get?.()?.marks?.note ?? "📝";
+        if (EventLog.made?.mark === mark) return EventLog.made;
+        const note = [...mark.replace(/\uFE0F/g, "")].map((c) => `\\u{${c.codePointAt(0).toString(16)}}\\uFE0F?`).join("");
+        EventLog.made = {
+            mark,
+            NOTE_LINK: new RegExp(String.raw`\[\[[^[\]|]+\|\s*(?:${note}|↗️?)\s*\]\]`, "u"),
+            TRAIL_ITEM: new RegExp(String.raw`(?:\[\[[^\]|]+\|\s*(?:🚩️?\s*\d{1,2}[./-]\d{1,2}\.?|${note}|↗️?|⭕️?|🗃️?)\s*\]\]|(?:ℹ|🆓)️?)$`, "u"),
+        };
+        return EventLog.made;
+    }
     // A note link
-    static NOTE_LINK = /\[\[[^[\]|]+\|\s*(?:⋯|↗️?)\s*\]\]/u;
-    // One item of the run that ends a line: a ⋯ or ↗, 🚩, ⭕ or 🗃️ link, or the ℹ️ or 🆓 mark (AddTaskNote.TRAIL_ITEM)
-    static TRAIL_ITEM = /(?:\[\[[^\]|]+\|\s*(?:🚩️?\s*\d{1,2}[./-]\d{1,2}\.?|⋯|↗️?|⭕️?|🗃️?)\s*\]\]|(?:ℹ|🆓)️?)$/u;
+    static get NOTE_LINK() { return EventLog.marked().NOTE_LINK; }
+    // One item of the run that ends a line: a 📝 or ↗, 🚩, ⭕ or 🗃️ link, or the ℹ️ or 🆓 mark (AddTaskNote.TRAIL_ITEM)
+    static get TRAIL_ITEM() { return EventLog.marked().TRAIL_ITEM; }
     // A block ID ending a line, which stays last
     static BLOCK_ID = /\s+\^[A-Za-z0-9-]+$/;
 
@@ -587,7 +603,7 @@ export default class EventLog {
     // ---------------------------------------------------------------- its times (the Log template's eventTimes)
 
     // Start and end time of the event a log was made from: the daily note line with a time that links to the log, e.g.
-    //     - [<] 1:30pm⇥Intro call with Imogen Fenwick [[2026-09-09 Intro call with Imogen Fenwick|⋯]]
+    //     - [<] 1:30pm⇥Intro call with Imogen Fenwick [[2026-09-09 Intro call with Imogen Fenwick|📝]]
     //     ⇥- 1:40pm
     // (or, from before OBS-57, `1:30pm⇥[[2026-09-09 Intro call with Imogen Fenwick|…]]`) gives
     // { time: "1:30pm", endTime: "1:40pm" }. The line under it is the calendar sync's end time, or a time entry

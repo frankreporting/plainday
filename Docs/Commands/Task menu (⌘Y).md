@@ -26,8 +26,8 @@ Days worked
 🗓️ Sat 9/19                       worked
 ```
 
-- **The order:** where the task is scheduled (the day, week, month or year with its open line; once it's done, the day it was done), then upward from the task: its note (⋯), its parent (the note it was sent from), its project or area and the project's area; then its due date's day and the links in its text. The actions come next, and the days it was worked on (*worked*) last, newest first. The links are read from every line of the task, so the line it was sent from, which has no ⭕, still lists the project. On 9/19's `[>]` line, *Mon 9/21* (scheduled) comes first; on the log's line too, with *Sat 9/19* still last.
-- **Marks:** each entry starts with its line's own mark where it has one (↗ ⭕ 🗃️ 🚩 ⋯); otherwise 🗓️ for a day, week, month or year, and 🔗 for any other note. Every action has ⚡.
+- **The order:** where the task is scheduled (the day, week, month or year with its open line; once it's done, the day it was done), then upward from the task: its note (📝), its parent (the note it was sent from), its project or area and the project's area; then its due date's day and the links in its text. The actions come next, and the days it was worked on (*worked*) last, newest first. The links are read from every line of the task, so the line it was sent from, which has no ⭕, still lists the project. On 9/19's `[>]` line, *Mon 9/21* (scheduled) comes first; on the log's line too, with *Sat 9/19* still last.
+- **Marks:** each entry starts with its line's own mark where it has one (↗ ⭕ 🗃️ 🚩 📝); otherwise 🗓️ for a day, week, month or year, and 🔗 for any other note. Every action has ⚡.
 - **The actions** work on the line their hotkeys would: the task line the cursor is on, or the nearest one above a plain bullet or time entry. Only those that work there are listed, in this order:
 	- *Schedule* and *Due date:* a task line. An event moves in your calendar and has no deadline.
 	- *Add note:* a task line or an event, but not an event the calendar moved to another day.

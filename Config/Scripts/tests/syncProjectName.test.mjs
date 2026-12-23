@@ -21,7 +21,7 @@ const notes = () => ({
     "Projects/Loose note.md": PROJECT,
     "Reference/Recipes/Recipes.md": PROJECT,
     "Archive/Old Fair/Old Fair.md": PROJECT,
-    [DAY]: "- [x] Sketch the poster [[Block Party Poster|⭕]] [[Notes|⋯]]\n- [ ] Order seeds [[Garden Club|⭕]]\n",
+    [DAY]: "- [x] Sketch the poster [[Block Party Poster|⭕]] [[Notes|📝]]\n- [ ] Order seeds [[Garden Club|⭕]]\n",
 });
 
 // The vault, with Plainday loaded; `on` lists the community plugins that are on

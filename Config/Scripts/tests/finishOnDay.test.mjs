@@ -210,7 +210,7 @@ scenario("a subtask worked on its later day: Cancel it on its line under its tas
     v.open(day("2026-09-17"), 1);
     const asked = await v.click({ answer: "Cancel it" });
     assert.equal(asked.words, `Time is logged on it as late as Sat 9/19. ${WORDS}`);
-    assert.deepEqual(lines(v, day("2026-09-17")).slice(0, 4), [`${D17.split("\n")[0]} [[Homepage build - category pages|⋯]]`, `\t- [-] Pick a hero image for each category ^${id}`, "\t\t- [ ] Ask Imogen for the photo folder", "\t- [ ] Write the category blurbs"]);
+    assert.deepEqual(lines(v, day("2026-09-17")).slice(0, 4), [`${D17.split("\n")[0]} [[Homepage build - category pages|📝]]`, `\t- [-] Pick a hero image for each category ^${id}`, "\t\t- [ ] Ask Imogen for the photo folder", "\t- [ ] Write the category blurbs"]);
     assert.deepEqual(lines(v, day("2026-09-19")).filter(Boolean), [`- [>] Pick a hero image for each category [[Kestrel Outfitters 2026|⭕]] [[2026-09-17#^${id}|9/17]] [[Homepage build - category pages#^${id}|↗]] ^${id}`, "\t- 10:00am - 10:30am"]);
     assert.ok(v.notes()[HOMEPAGE].includes(`- [-] Pick a hero image for each category [[2026-09-17#^${id}|9/17]] ^${id}`));
     assert.deepEqual(v.check(), []);
@@ -228,7 +228,7 @@ scenario("a subtask finished under its task keeps its task on its day, and sched
     v.open(day("2026-09-17"), 0);
     await v.schedule("2026-09-18");
     const task = idOf(lines(v, day("2026-09-17"))[0]);
-    assert.deepEqual(lines(v, day("2026-09-17")), [`- [>] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[2026-09-18#^${task}|9/18]] [[Homepage build - category pages|⋯]] ^${task}`, `\t- [x] Pick a hero image for each category ^${id}`, ""]);
+    assert.deepEqual(lines(v, day("2026-09-17")), [`- [>] Homepage build: category pages [[Kestrel Outfitters 2026|⭕]] [[2026-09-18#^${task}|9/18]] [[Homepage build - category pages|📝]] ^${task}`, `\t- [x] Pick a hero image for each category ^${id}`, ""]);
     assert.ok(v.notes()[day("2026-09-18")].includes("\t- [ ] Write the category blurbs"), "its open step went with it");
     assert.deepEqual(v.check(), []);
     // The subtask scheduled again from its finished line
@@ -275,7 +275,7 @@ scenario("one edit that ticks a day's [>] task line and a subtask's day line bel
     const a0 = e.getLine(0), a2 = e.getLine(2);
     await C.follow(file, { line: 0, before: b0, after: a0 });
     await C.follow(file, { line: 2, before: b2, after: a2 });
-    assert.deepEqual(lines(v, day("2026-09-17")).slice(0, 5), [kite("x"), "\t- [ ] Buy more glue", "\t- [ ] Sand the ends", `${D17.split("\n")[0]} [[Homepage build - category pages|⋯]]`, `\t- [x] Pick a hero image for each category ^${id}`]);
+    assert.deepEqual(lines(v, day("2026-09-17")).slice(0, 5), [kite("x"), "\t- [ ] Buy more glue", "\t- [ ] Sand the ends", `${D17.split("\n")[0]} [[Homepage build - category pages|📝]]`, `\t- [x] Pick a hero image for each category ^${id}`]);
     assert.equal(v.notes()[day("2026-09-19")].trim(), "");
     assert.deepEqual(v.check(), []);
 });

@@ -18,7 +18,7 @@ publish: true
 **Whose part of an event line is whose.** Plainday writes the start, the title and the end time on the first line under it. Everything after the title, after that end time's colon, and on the other lines under it is yours, kept word for word:
 
 > [!info] Sections owned by Plainday
-> - [<] ==10:00am	Kestrel standup== bring laptop ℹ️ 🆓 \[\[Kestrel Outfitters 2026\|⭕\]\] \[\[2026-09-20 Kestrel standup\|⋯\]\] ^e-q7m2xk
+> - [<] ==10:00am	Kestrel standup== bring laptop ℹ️ 🆓 \[\[Kestrel Outfitters 2026\|⭕\]\] \[\[2026-09-20 Kestrel standup\|📝\]\] ^e-q7m2xk
 > 	- ==10:30am==: bring the draft
 > 	- 10:00am - 10:20am
 

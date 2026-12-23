@@ -264,10 +264,10 @@ const PROJECT = "---\ntags: [project]\n---\n";
 const OLD = "Projects/Old/Old.md", NEW = "Projects/New/New.md", NOTE = "Projects/Old/Write copy.md", MOVED = "Projects/New/Write copy.md";
 const taskNote = (body = "") => `---\ntags: [task]\nparent: "[[Old]]"\n---\n${body}`;
 const moving = () => ({
-    [OLD]: `${PROJECT}## To Do\n\n- [x] Write copy [[Write copy|⋯]]\n- [ ] Stay here\n\n## Time Report\n`,
+    [OLD]: `${PROJECT}## To Do\n\n- [x] Write copy [[Write copy|📝]]\n- [ ] Stay here\n\n## Time Report\n`,
     [NEW]: `${PROJECT}## To Do\n\n- [ ] Already here\n\n## Time Report\n`,
     [NOTE]: taskNote("- [x] First draft\n- [>] Send final copy [[2026-09-17#^p7d2qe|9/17]] ^p7d2qe\n"),
-    [day("2026-09-11")]: "- [x] Copy: first draft [[Old|⭕]] [[Write copy|⋯]]\n\t- 3:00pm - 4:20pm\n",
+    [day("2026-09-11")]: "- [x] Copy: first draft [[Old|⭕]] [[Write copy|📝]]\n\t- 3:00pm - 4:20pm\n",
     [day("2026-09-17")]: "- [ ] Send final copy [[Old|⭕]] [[Write copy#^p7d2qe|↗]] ^p7d2qe\n",
 });
 // A command run as from the palette, with no date box
@@ -377,14 +377,14 @@ test("Convert to project: ⌘Z puts the project and its folder in the trash, ⇧
     assert.equal(v.notes()[MADE], text);
 });
 
-test("New event log: ⌘Z takes the ⋯ off the day's line and puts the log in the trash, ⇧⌘Z puts both back", async () => {
+test("New event log: ⌘Z takes the 📝 off the day's line and puts the log in the trash, ⇧⌘Z puts both back", async () => {
     const D = day("2026-09-17"), LOG = "Inbox/2026-09-17 Kestrel standup.md";
     const was = "- [<] 9:00am\tKestrel standup ^e-q7m2xk\n\t- 9:20am\n- [ ] Send the invoice\n";
     // Run from a note with no editor open on the day, so the line is written the way a closed day is
     const { v, U, last } = setUp({ notes: { [D]: was, [MOVED]: taskNote() }, open: MOVED, at: 4 });
     await run(U, "NewEventLog", () => v.plainday.EventLog.make({ date: "2026-09-17", title: "Kestrel standup" }));
     const after = v.notes();
-    assert.match(after[D], /Kestrel standup \[\[2026-09-17 Kestrel standup\|⋯\]\]/);
+    assert.match(after[D], /Kestrel standup \[\[2026-09-17 Kestrel standup\|📝\]\]/);
     assert.ok(after[LOG]);
     const rec = last();
     assert.equal(rec.name, "New event log");

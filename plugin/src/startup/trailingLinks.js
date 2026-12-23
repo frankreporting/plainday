@@ -48,11 +48,11 @@ export default class TrailingLinks {
     // Startup script (OBS-84): draws the links that end a task or event line small, at the right
     // of the line's last row, the way Things shows a deadline. Display only, except that it keeps a
     // task's ID at the end of its line (below): notes never change otherwise.
-    //   - Only Obsidian PM's links move: a 🚩 due date, forward date, ⋯ or ↗ note, ⭕
+    //   - Only Obsidian PM's links move: a 🚩 due date, forward date, 📝 or ↗ note, ⭕
     //     project or 🗃️ area link at the end of the line, before a task's ID (OBS-181). People, links
     //     in the text and old wrapped event titles stay put.
     //   - On screen: the project or area, drawn as its shortest name (faint, no pill), the due date (faint,
-    //     red once it's passed), the forward date (OBS-185, faint), then the note (⋯ or ↗). Plainday writes
+    //     red once it's passed), the forward date (OBS-185, faint), then the note (📝 or ↗). Plainday writes
     //     the links in that order too (OBS-382); the stylesheet keeps a line typed in another order looking the same.
     //   - A task's ID (^ and six letters or digits, ending the line) is hidden until the cursor
     //     reaches the end of the line: a second End shows it. Shown on a line with links, it's drawn
@@ -121,20 +121,36 @@ export default class TrailingLinks {
 
     // A task or event line: a list item with a checkbox
     static TASK_LINE = /^\s*[-*+] \[.\] /;
+    // What reads the mark for a line's own note, made from the one in Plainday's settings (`marks.note`,
+    // OBS-412) and made again only when that changes; without Plainday's settings it's a new vault's, 📝. A
+    // phone may add or drop the U+FE0F. The classes that read it each have a copy (noteLink.test.mjs).
+    /** @type {{ mark: string, LINK: RegExp, NOTE: RegExp } | null} */
+    static made = null;
+    static marked() {
+        const mark = plainday?.Settings?.get?.()?.marks?.note ?? "📝";
+        if (TrailingLinks.made?.mark === mark) return TrailingLinks.made;
+        const note = [...mark.replace(/\uFE0F/g, "")].map((c) => `\\u{${c.codePointAt(0).toString(16)}}\\uFE0F?`).join("");
+        TrailingLinks.made = {
+            mark,
+            LINK: new RegExp(String.raw`\[\[([^\]|]+)\|\s*(🚩️?\s*\d{1,2}[./-]\d{1,2}\.?|➡️?\s*[^\]]+?|${note}|↗️?|⭕️?|🗃️?|(\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4}))\s*\]\]$`, "u"),
+            NOTE: new RegExp(String.raw`^${note}$`, "u"),
+        };
+        return TrailingLinks.made;
+    }
     // One system link at the end of the text given: [[target|alias]], the alias one of the symbols
-    // (DueDate's 🚩 M/D, a line's own note's ⋯, the ↗ to the note Schedule sent it from, a project's ⭕,
+    // (DueDate's 🚩 M/D, a line's own note's 📝, the ↗ to the note Schedule sent it from, a project's ⭕,
     // an area's 🗃️; OBS-208); or Schedule's
     // forward date, a periodic note's line with a date for its label (TaskIds.FORWARD), drawn as that
     // date (one written with a ➡️ before its date too). A phone may add or drop the U+FE0F on an emoji.
     // A date label (group 3) counts only on a link to a periodic note's line, which lastLink checks:
     // read the links with it.
-    static LINK = /\[\[([^\]|]+)\|\s*(🚩️?\s*\d{1,2}[./-]\d{1,2}\.?|➡️?\s*[^\]]+?|⋯|↗️?|⭕️?|🗃️?|(\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4}))\s*\]\]$/u;
+    static get LINK() { return TrailingLinks.marked().LINK; }
     // A link's text when it's a periodic note's line: a name or path, then `#^` and an ID,
     // `2026-09-17#^p7d2qe`; periodicLine reads the name
     static PERIODIC_LINE = /^([^#]+)#\^[A-Za-z0-9-]+$/;
-    // A link's kind by its alias's symbol; one with none is a forward date (LINK's last alternative)
+    // A link's kind by its alias's symbol, but a note's, whose mark is the settings' (marked); one with none is a forward date (LINK's last alternative)
     /** @type {Record<string, LinkKind>} */
-    static KINDS = { "🚩": "due", "➡": "forward", "⋯": "note", "↗": "from", "⭕": "project", "🗃": "area" };
+    static KINDS = { "🚩": "due", "➡": "forward", "↗": "from", "⭕": "project", "🗃": "area" };
     // A task's ID ending its line (OBS-181), with the space before it
     static BLOCK_ID = /\s\^[A-Za-z0-9-]+\s*$/;
     // An ID of six letters or digits, the shape Obsidian's and the task IDs have, or an event line's
@@ -250,7 +266,7 @@ export default class TrailingLinks {
             const m = TrailingLinks.lastLink(text.slice(0, end), read);
             if (!m) break;
             const from = end - m[0].length;
-            const kind = TrailingLinks.KINDS[String.fromCodePoint(m[2].codePointAt(0))] ?? "forward";
+            const kind = TrailingLinks.marked().NOTE.test(m[2]) ? "note" : TrailingLinks.KINDS[String.fromCodePoint(m[2].codePointAt(0))] ?? "forward";
             links.unshift({ from, to: end, kind, target: m[1].trim(), alias: m[2] });
             end = text.slice(0, from).trimEnd().length;
         }

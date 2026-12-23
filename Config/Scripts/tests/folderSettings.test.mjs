@@ -38,7 +38,7 @@ test("the folders as a new vault has them: the messages say Projects, the Inbox 
 
 test("Due date names the folders as they're set when a task note's due stays as it was", async () => {
     for (const [path, said] of [["Old/Marlowe/Old copy.md", "Old copy is in Old, so its due wasn't changed"], ["Reference/Old copy.md", "Old copy isn't in Work or Waiting, so its due wasn't changed"]]) {
-        const notes = { [KES]: PROJECT, [path]: `${TASK}- [ ] Its own line [[Old copy|⋯]]\n`, [day("2026-09-16")]: "- [ ] Look into it [[Old copy|⋯]]\n" };
+        const notes = { [KES]: PROJECT, [path]: `${TASK}- [ ] Its own line [[Old copy|📝]]\n`, [day("2026-09-16")]: "- [ ] Look into it [[Old copy|📝]]\n" };
         const v = standIn({ notes, open: day("2026-09-16"), at: 0, folders: ELSEWHERE });
         await v.dueDate("2026-09-25");
         assert.deepEqual(v.notices, [said], path);
@@ -77,7 +77,7 @@ test("the time report, with the folders moved: a line whose note waits in Waitin
             [KES]: PROJECT,
             "Waiting/Desk lamp.md": "---\ntags: [task]\n---\n",
             "Old/Marlowe/Marlowe.md": PROJECT,
-            [DAY]: "- [x] Price a lamp [[Kestrel|⭕]] [[Desk lamp|⋯]]\n\t- 9:00am - 9:20am\n",
+            [DAY]: "- [x] Price a lamp [[Kestrel|⭕]] [[Desk lamp|📝]]\n\t- 9:00am - 9:20am\n",
         },
         folders: ELSEWHERE,
     });

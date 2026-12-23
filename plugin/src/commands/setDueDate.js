@@ -18,12 +18,27 @@ import { app, plainday } from "../host.js";
  * @typedef {{ missed?: ChangeLine[], failed?: TFile[], kept?: TFile[], unread?: TFile[], odd?: TFile[] }} Untold
  */
 export default class DueDate {
-    // Note links end a line (⭕ project, 🗃️ area, ⋯ task note or log, ↗ the note it was sent from), so End reaches the note; the
+    // What reads the mark for a line's own note, made from the one in Plainday's settings (`marks.note`,
+    // OBS-412) and made again only when that changes; without Plainday's settings it's a new vault's, 📝. A
+    // phone may add or drop the U+FE0F. The classes that read it each have a copy (noteLink.test.mjs).
+    /** @type {{ mark: string, NOTE_LINK: RegExp } | null} */
+    static made = null;
+    static marked() {
+        const mark = plainday?.Settings?.get?.()?.marks?.note ?? "📝";
+        if (DueDate.made?.mark === mark) return DueDate.made;
+        const note = [...mark.replace(/\uFE0F/g, "")].map((c) => `\\u{${c.codePointAt(0).toString(16)}}\\uFE0F?`).join("");
+        DueDate.made = {
+            mark,
+            NOTE_LINK: new RegExp(String.raw`\[\[[^\]]*\|\s*(?:${note}|↗|⭕|🗃|➡)\uFE0F?[^\]]*\]\]|\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]`, "gu"),
+        };
+        return DueDate.made;
+    }
+    // Note links end a line (⭕ project, 🗃️ area, 📝 task note or log, ↗ the note it was sent from), so End reaches the note; the
     // due date goes after the ⭕ or 🗃️ and in front of the rest (OBS-36, OBS-382), in front of a sent line's forward date too
     // (OBS-107): a link to a periodic note's line with a date for its label, `[[2026-10-08#^k3x9m2|10/8]]` (its name in
     // group 1, read with the reader of periodic note names, OBS-297), or one written with a ➡️ before its
     // date. A task's ID stays last (OBS-181). A phone may add or drop the U+FE0F on an emoji.
-    static NOTE_LINK = /\[\[[^\]]*\|\s*(?:⋯|↗|⭕|🗃|➡)\uFE0F?[^\]]*\]\]|\[\[([^[\]|#]+)#\^[A-Za-z0-9-]+\|\s*(?:\d{1,2}[./-]\d{1,2}\.?|Wk of \d{1,2}[./-]\d{1,2}\.?|[^\s\]|]+ \d{4}|\d{4})\s*\]\]/gu;
+    static get NOTE_LINK() { return DueDate.marked().NOTE_LINK; }
     static BLOCK_ID = /\s\^[A-Za-z0-9-]+\s*$/;
     // A project or area link, which comes first among the links that end a line, ahead of the 🚩 (OBS-382)
     static HOME_LINK = /\|\s*(?:⭕|🗃)/u;
@@ -193,7 +208,7 @@ export default class DueDate {
 
     // Every other line of the task on line `start` ({ file, at }, the one just written) gets the same 🚩, and
     // its task note gets the date as its `due` (rule 16: a command writes every copy it finds). A task's lines
-    // are TaskChange.find's, with `family: false`: by ID and by ⋯, a nested task's by its ⋯, never a subtask's or a
+    // are TaskChange.find's, with `family: false`: by ID and by 📝, a nested task's by its 📝, never a subtask's or a
     // nested task's under it, which keeps its own deadline. An event line among them gets none. Says nothing when it all went through, only
     // what it couldn't write or left alone (Brian, 2026-11-07: no notice for what you'd expect); never throws into
     // the date box.
@@ -227,7 +242,7 @@ export default class DueDate {
         for (const list of byFile.values()) {
             const { file } = list[0];
             try {
-                // Each line takes the task's ID if it has none, so a line joined to it only by ⋯ carries it from now on
+                // Each line takes the task's ID if it has none, so a line joined to it only by 📝 carries it from now on
                 const done = await change.rewrite(file, list, (text, l) => change.joined(this.placed(text, dueLink), l, found));
                 missed.push(...done.missed);
             } catch (e) {
@@ -235,7 +250,7 @@ export default class DueDate {
                 failed.push(file);
             }
         }
-        // The task notes its lines link with ⋯; a log, a plain note, and a project's or area's own note have no `due`
+        // The task notes its lines link with 📝; a log, a plain note, and a project's or area's own note have no `due`
         const kept = [], unread = [], odd = [];
         for (const note of found.own) {
             try {
@@ -270,8 +285,8 @@ export default class DueDate {
 
     // The lines of `note`'s task that have no 🚩 get one for the note's `due`, where placement puts it (OBS-66):
     // how Schedule and Add note give a line the deadline its note holds. `note`: the task note a line links with
-    // its ⋯, in the system, whose `due` is a day; any other note does nothing. Its task's lines are the lines that
-    // link it with their ⋯ and the lines that share a task ID with one of those, and nothing further: a second
+    // its 📝, in the system, whose `due` is a day; any other note does nothing. Its task's lines are the lines that
+    // link it with their 📝 and the lines that share a task ID with one of those, and nothing further: a second
     // note one of them links ties in no other task's lines, and no line is given an ID. A line with a 🚩 keeps
     // it, and the note's `due` is never written. A task whose deadlines already differ (a 🚩 for another day on
     // one of those lines, or another task note they link due another day) is left as it is, for the time report
