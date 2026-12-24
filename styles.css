@@ -684,6 +684,11 @@ body:not(.is-phone) .modal-container.plainday-menu {
     margin-block: var(--size-2-1) var(--size-4-3);
 }
 
+/* In line with the rest of the window: Obsidian sets a heading in from the edge */
+.plainday-sync-log .setting-item-heading {
+    padding-inline: 0;
+}
+
 .plainday-sync-log-when {
     color: var(--text-muted);
 }

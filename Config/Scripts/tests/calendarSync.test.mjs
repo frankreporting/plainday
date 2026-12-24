@@ -141,6 +141,7 @@ function stand(state) {
     const Schedule = {
         dailyOpts: () => ({ folder: DAYS, format: state.format }),
         dailyNotePath: (m) => `${DAYS}/${m.format(state.format)}.md`,
+        constructor: { ORIGIN: "obsidian-pm" },
     };
     return { Settings, CalendarFeed, Schedule };
 }
@@ -153,6 +154,7 @@ function load(app = {}, state = newState(), extra = {}) {
         window: { setTimeout, clearTimeout },
         Platform: { isMacOS: true },
         performance,
+        Transaction: { addToHistory: { of: (value) => ({ addToHistory: value }) }, userEvent: { of: (value) => ({ userEvent: value }) } },
         plainday: withDates({ ...stand(state), PeriodicNotes: periodicNotes(app, state), ...extra }),
         console,
     });
@@ -1418,5 +1420,101 @@ test("run: random runs keep one line per event, everything of yours with its eve
                 }
             }
         }
+    }
+});
+
+// ------------------------------------------------------------------ a note that's open
+
+// CodeMirror's changes, applied to a text: each `from` and `to` is a place in the text before
+const applied = (before, changes) => {
+    let out = "", at = 0;
+    for (const { from, to, insert } of changes) {
+        assert.ok(from >= at && to >= from && to <= before.length, "in order, apart and inside the text");
+        out += before.slice(at, from) + insert;
+        at = to;
+    }
+    return out + before.slice(at);
+};
+
+// Opens a note in a stand-in editor, the cursor at `cursor`
+function open(app, map, path, cursor, mode = "source") {
+    const editor = { text: map.get(path), at: cursor, dispatched: [], saves: 0 };
+    const cm = {
+        get state() { return { doc: { toString: () => editor.text }, selection: { main: { anchor: editor.at, head: editor.at } } }; },
+        dispatch: (spec) => { editor.dispatched.push(spec); editor.text = applied(editor.text, spec.changes); editor.at = spec.selection.head; },
+    };
+    const view = { file: { path }, editor: { cm }, getMode: () => mode, save: async () => { editor.saves++; map.set(path, editor.text); }, currentMode: {} };
+    app.workspace.getLeavesOfType = () => [{ view }];
+    return editor;
+}
+
+test("lineChanges: any two texts: the changes give the second, and a line of its own keeps the cursor", () => {
+    let seed = 11;
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+    const words = ["", "a", "b", "\t- 4:30pm", "- [<] 4:00pm\tPlanning"];
+    for (let i = 0; i < 4000; i++) {
+        const lines = Array.from({ length: 1 + rnd(8) }, () => words[rnd(words.length)]);
+        const mine = rnd(lines.length + 1);
+        const next = lines.filter(() => rnd(4));
+        for (let k = rnd(4); k > 0; k--) next.splice(rnd(next.length + 1), 0, words[rnd(words.length)]);
+        const a = [...lines.slice(0, mine), "yours", ...lines.slice(mine)];
+        const b = [...next];
+        b.splice(rnd(b.length + 1), 0, "yours");
+        const before = a.join("\n"), after = b.join("\n");
+        const { changes, place } = cs.lineChanges(before, after);
+        assert.equal(applied(before, changes), after);
+        const at = a.slice(0, mine).join("\n").length + (mine ? 1 : 0) + 3;
+        assert.equal(after.slice(place(at) - 3, place(at) + 2), "yours");
+        // Any other place is still one
+        for (let p = 0; p <= before.length; p++) assert.ok(place(p) >= 0 && place(p) <= after.length);
+        // And without your line at all, and to and from nothing
+        const plainA = lines.join("\n"), plainB = next.join("\n");
+        assert.equal(applied(plainA, cs.lineChanges(plainA, plainB).changes), plainB);
+    }
+    // More lines than it compares: one change
+    const big = Array.from({ length: 700 }, (_, i) => `x${i}`), other = big.map((l) => `y${l}`);
+    const { changes } = cs.lineChanges(big.join("\n"), other.join("\n"));
+    assert.equal(changes.length, 1);
+    assert.equal(applied(big.join("\n"), changes), other.join("\n"));
+});
+
+test("run: a note that's open is changed in its editor: the cursor stays on your line, ⌘Z's history isn't touched, and it's saved", async () => {
+    const path = `${DAYS}/2026-09-16.md`;
+    const { app, map } = makeApp({ [path]: note("- [ ] Water the ferns") });
+    const state = newState(), sync = load(app, state);
+    const first = at("09", { key: "E1", id: "E1", title: "Planning" }), second = at("10", { key: "E2", id: "E2", title: "Standup" });
+    state.reads.cal = { events: [first, second] };
+    await sync.run();
+    // Typing under the second event, when the first moves below it and another comes in above
+    map.set(path, map.get(path).replace("\t- 10:30am", "\t- 10:30am\n\t- Ask about pr"));
+    const cursor = map.get(path).indexOf("about pr") + "about pr".length;
+    const editor = open(app, map, path, cursor);
+    let processed = 0;
+    const process = app.vault.process;
+    app.vault.process = (f, fn) => { if (f.path === path) processed++; return process(f, fn); };
+    state.reads.cal = { events: [{ ...first, start: "2026-09-16T17:00:00-04:00", end: "2026-09-16T17:30:00-04:00" }, second, at("08", { key: "E3", id: "E3", title: "Breakfast" })] };
+    assert.match(await sync.run(), /1 added, 1 updated/);
+    assert.equal(processed, 0, "not written behind the editor");
+    assert.ok(editor.text.slice(0, editor.at).endsWith("\t- Ask about pr"));
+    assert.equal(map.get(path), editor.text);
+    assert.equal(editor.saves, 1);
+    assert.deepEqual(plain(editor.dispatched[0].annotations), [{ addToHistory: false }, { userEvent: "obsidian-pm" }]);
+    // Nothing new: the editor isn't touched
+    await sync.run();
+    assert.equal(editor.dispatched.length, 1);
+});
+
+test("run: a note open in reading view, or with words not saved yet", async () => {
+    const path = `${DAYS}/2026-09-16.md`;
+    for (const mode of ["preview", "source"]) {
+        const { app, map } = makeApp({ [path]: note("- [ ] Water the ferns") });
+        const state = newState(), sync = load(app, state);
+        state.reads.cal = { events: [at("09")] };
+        const editor = open(app, map, path, 0, mode);
+        if (mode === "source") editor.text += "- [ ] Not saved yet\n";
+        await sync.run();
+        assert.match(map.get(path), /Planning/);
+        assert.equal(editor.dispatched.length, mode === "source" ? 1 : 0);
+        if (mode === "source") assert.match(map.get(path), /Not saved yet/);
     }
 });

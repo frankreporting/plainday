@@ -1,7 +1,9 @@
+import { Transaction } from "@codemirror/state";
 import { moment, Notice, Platform } from "obsidian";
 import { app, plainday } from "../host.js";
 
-/** @import { CachedMetadata, TFile } from "obsidian" */
+/** @import { EditorView } from "@codemirror/view" */
+/** @import { CachedMetadata, MarkdownView, TFile } from "obsidian" */
 /** @import { Fold, FoldView, MomentFn } from "../host.js" */
 /** @import { Feed, FeedEvent, FeedProblem, FeedRead, FeedWindow } from "../shared/calendarFeed.js" */
 /** @import { ErrorItem } from "../shared/errorLog.js" */
@@ -179,6 +181,8 @@ export default class CalendarSync {
     static MISSING_MS = 10 * 60 * 1000;
     // How long the sync works before it hands the app a turn (breathe)
     static SLICE_MS = 5;
+    // The most lines compared to find what differs in an open note, as before times after (lineChanges)
+    static DIFF_CELLS = 250000;
     // An event line's ID: ID_PREFIX, then ID_LENGTH letters and digits, from ID_SPACE (36^6) values. One
     // that another line of the note already uses steps to the next of ID_STEPS.
     static ID_PREFIX = "e-";
@@ -1183,8 +1187,8 @@ export default class CalendarSync {
             if (!ops.some((op) => op.kind === "event")) return;
             file = await this.createDaily(date);
         }
-        const before = await app.vault.read(file);
-        // A pass over what's on disk decides whether anything needs writing at all, so a note that's
+        const before = this.editorOf(file)?.state.doc.toString() ?? await app.vault.read(file);
+        // A pass over what the note says now decides whether anything needs writing at all, so a note that's
         // already right isn't rewritten (which would churn through Sync every run)
         let { text, outcomes } = this.runOps(before, ops, ctx);
         let after = before;
@@ -1194,12 +1198,10 @@ export default class CalendarSync {
             await this.breathe();
             // Worked out again only if the note changed since it was read (you typed in it meanwhile)
             const read = before;
-            await app.vault.process(file, (now) => {
+            after = await this.writeNote(file, (now) => {
                 if (now !== read) ({ text, outcomes } = this.runOps(now, ops, ctx));
                 return text;
             });
-            await this.breathe();
-            after = await app.vault.read(file);   // read back what actually landed
             await plainday.RefoldDailyNotes?.refold(file, "open");
         }
         const lines = after.split("\n").map((l) => l.replace(/\r$/, ""));
@@ -1207,6 +1209,105 @@ export default class CalendarSync {
             await this.breathe();
             await this.record(date, result, lines, ctx, report);
         }
+    }
+
+    // The editor a note is open in, in editing view (reading view writes the file itself), or null
+    /**
+     * @param {TFile} file
+     * @returns {EditorView | null}
+     */
+    editorOf(file) {
+        return /** @type {{ editor?: { cm?: EditorView } } | undefined} */ (this.viewOf(file))?.editor?.cm ?? null;
+    }
+
+    /**
+     * @param {TFile} file
+     * @returns {MarkdownView | undefined}
+     */
+    viewOf(file) {
+        return app.workspace.getLeavesOfType("markdown").map((l) => /** @type {MarkdownView} */ (l.view)).find((v) => v?.file?.path === file.path && v.editor && (v.getMode?.() ?? "source") === "source");
+    }
+
+    // Writes a note, and gives what landed. One that's open is changed in its editor, only the lines that
+    // differ, and saved at once: written on disk, Obsidian would replace everything from the first change to
+    // the last and put the cursor at the first, so what you type next would land on an event's line (OBS-276).
+    // It's left out of the note's undo history, so ⌘Z takes back your last edit, never the sync's.
+    /**
+     * @param {TFile} file
+     * @param {(now: string) => string} fn
+     * @returns {Promise<string>}
+     */
+    async writeNote(file, fn) {
+        const cm = this.editorOf(file);
+        if (!cm) {
+            await app.vault.process(file, fn);
+            await this.breathe();
+            return app.vault.read(file);
+        }
+        const before = cm.state.doc.toString(), after = fn(before);
+        if (after === before) return after;
+        const { changes, place } = this.lineChanges(before, after);
+        const { anchor, head } = cm.state.selection.main;
+        cm.dispatch({ changes, selection: { anchor: place(anchor), head: place(head) }, annotations: [Transaction.addToHistory.of(false), Transaction.userEvent.of(plainday.Schedule.constructor.ORIGIN)] });
+        await this.viewOf(file)?.save();
+        return after;
+    }
+
+    // The lines that differ between two texts, as changes for an editor, and where a place in the first is in
+    // the second: on the same line, even one that moved with its event
+    /**
+     * @param {string} before
+     * @param {string} after
+     * @returns {{ changes: { from: number, to: number, insert: string }[], place: (at: number) => number }}
+     */
+    lineChanges(before, after) {
+        const a = before.split("\n"), b = after.split("\n");
+        const starts = (/** @type {string[]} */ lines) => { let at = 0; return lines.map((l) => { const from = at; at += l.length + 1; return from; }); };
+        const inA = starts(a), inB = starts(b);
+        let top = 0, foot = 0;
+        while (top < a.length && top < b.length && a[top] === b[top]) top++;
+        while (foot < a.length - top && foot < b.length - top && a[a.length - 1 - foot] === b[b.length - 1 - foot]) foot++;
+        // Between those, the longest run of lines both have, in order; too many to compare, and they're one change
+        const n = a.length - top - foot, m = b.length - top - foot;
+        /** @type {[number, number][]} */
+        const pairs = [];
+        if (n * m <= CalendarSync.DIFF_CELLS) {
+            const width = m + 1, best = new Uint32Array((n + 1) * width);
+            for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i * width + j] = a[top + i] === b[top + j] ? best[(i + 1) * width + j + 1] + 1 : Math.max(best[(i + 1) * width + j], best[i * width + j + 1]);
+            for (let i = 0, j = 0; i < n && j < m;) {
+                if (a[top + i] === b[top + j]) pairs.push([top + i++, top + j++]);
+                else if (best[(i + 1) * width + j] >= best[i * width + j + 1]) i++;
+                else j++;
+            }
+        }
+        /** @type {{ from: number, to: number, insert: string }[]} */
+        const changes = [];
+        /** @type {Map<number, number>} */
+        const now = new Map(pairs);
+        let i = top, j = top;
+        for (const [nextA, nextB] of [...pairs, [a.length - foot, b.length - foot]]) {
+            const lines = b.slice(j, nextB), gone = nextA - i;
+            if (gone && lines.length) {
+                changes.push({ from: inA[i], to: inA[nextA - 1] + a[nextA - 1].length, insert: lines.join("\n") });
+                if (gone === lines.length) for (let k = 0; k < gone; k++) now.set(i + k, j + k);
+            } else if (gone) {
+                changes.push(nextA < a.length ? { from: inA[i], to: inA[nextA], insert: "" } : { from: inA[i] - 1, to: before.length, insert: "" });
+            } else if (lines.length) {
+                changes.push(i < a.length ? { from: inA[i], to: inA[i], insert: `${lines.join("\n")}\n` } : { from: before.length, to: before.length, insert: `\n${lines.join("\n")}` });
+            }
+            i = nextA + 1;
+            j = nextB + 1;
+        }
+        const place = (/** @type {number} */ at) => {
+            let line = inA.length - 1;
+            while (inA[line] > at) line--;
+            const kept = line < top ? line : line >= a.length - foot ? line - a.length + b.length : pairs.find((p) => p[0] === line)?.[1];
+            // A line that went elsewhere: found by its text, when only one line there has it
+            const same = kept === undefined ? b.indexOf(a[line]) : kept;
+            const to = kept ?? (same >= 0 && b.lastIndexOf(a[line]) === same ? same : now.get(line) ?? Math.min(line, b.length - 1));
+            return inB[to] + Math.min(at - inA[line], b[to].length);
+        };
+        return { changes, place };
     }
 
     // Applies the operations to `text` in order, each seeing the one before it: { text, outcomes }

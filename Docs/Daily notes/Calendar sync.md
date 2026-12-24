@@ -48,5 +48,5 @@ Plainday downloads your calendars from their private links and writes their even
 
 **Safety.**
 
-- Notes are changed through Obsidian, each read and written in a single step, so a run can't write over what you're typing, and a note that's already right isn't rewritten.
+- Notes are changed through Obsidian, each read and written in a single step, so a run can't write over what you're typing, and a note that's already right isn't rewritten. In a note you have open, the cursor stays on your line, and ⌘Z takes back your own last edit, never the sync's.
 - An event line with lines of yours below a blank line under it stays where it is when its time changes, so nothing under the gap is left behind under another event.
