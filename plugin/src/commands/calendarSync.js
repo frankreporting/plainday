@@ -374,7 +374,7 @@ export default class CalendarSync {
         // would take it for part of the title and write the title back without it. It waits, changing
         // nothing, and the next run after the conversion picks everything up. This reads every daily note,
         // so a scheduled run doesn't look again once it has found none.
-        const old = scheduled && this.converted ? 0 : await plainday.TimeReport?.oldMarksLeft?.();
+        const old = scheduled && this.converted ? 0 : await plainday.TimeReport?.oldMarksLeft?.(plainday.Schedule, () => this.breathe());
         if (old) return `${old} line${old === 1 ? " in the daily notes still ends" : "s in the daily notes still end"} in a 🗒️ or 🔗 link, so the calendar sync waits for the one-time conversion: see the manual's Links at the end of a line`;
         this.converted = true;
         const blocked = this.blocked();
