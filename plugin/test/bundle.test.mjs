@@ -1398,7 +1398,7 @@ test("Settings → Plainday → Calendars: Add calendar, the range, the help, th
             ["Calendars", [
                 ["row", "Add calendar", undefined],
                 ["row", "Sync range", "How far ahead to write events into daily notes."],
-                ["row", "Sync calendars using this device", "This setting is per-device. Only one device can be used to sync calendars. It syncs when Obsidian opens, every 15 minutes while it's open, and when you come back to it."],
+                ["row", "Sync calendars using this device", "This setting is per-device. Only one device can be used to sync calendars. It syncs when Obsidian opens, every 15 minutes while it's open, and when you return to it if the last sync was more than 5 minutes ago."],
                 ["row", "Calendar sync log", "The last sync on this device, and what changed in the past week."],
                 ["page", "Calendar list", undefined],
             ]],
@@ -1722,7 +1722,7 @@ test("Settings → Plainday on an Obsidian before 1.13: display() draws the Cale
         // Sync calendars using this device: the "not synced" icon, then its description (Brian, 11/19)
         const here = fake.groups.at(-3).rows[2].descEl;
         assert.deepEqual([here.children[0].hasClass("plainday-not-synced"), here.children[0].icon, here.text],
-            [true, "refresh-cw-off", "This setting is per-device. Only one device can be used to sync calendars. It syncs when Obsidian opens, every 15 minutes while it's open, and when you come back to it."]);
+            [true, "refresh-cw-off", "This setting is per-device. Only one device can be used to sync calendars. It syncs when Obsidian opens, every 15 minutes while it's open, and when you return to it if the last sync was more than 5 minutes ago."]);
     } finally {
         plugin.onunload();
     }

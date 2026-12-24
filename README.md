@@ -124,7 +124,7 @@ Plainday reads a calendar from its private link. In **Settings → Plainday → 
 - **Outlook:** *Settings → Calendar → Shared calendars → Publish a calendar*, the *ICS* link.
 - **A calendar someone shares with you** has no link you can use: ask its owner for one. A calendar you subscribe to has its own web address.
 
-Plainday then writes their events into your daily notes when Obsidian opens, every 15 minutes while it's open, and when you come back to it. *Sync calendars* does it right away. For now, only one device can sync, and your other devices pick up the events through whatever vault sync you use.
+Plainday then writes their events into your daily notes when Obsidian opens, every 15 minutes while it's open, and when you return to it if the last sync was more than 5 minutes ago. *Sync calendars* does it right away. For now, only one device can sync, and your other devices pick up the events through whatever vault sync you use.
 
 Each link works like a password, so Plainday keeps it in that device's secret storage, never in a note or its settings file, and *Paste* carries it to another device. The sync is tested with Google and iCloud private links and calendars published from Outlook. Outlook isn't fully tested (see *Known limitations*); if you sync an Outlook calendar, please [open an issue](https://github.com/frankreporting/plainday/issues) saying what you see. [The manual's *Calendar sync*](https://plainday.net/daily-notes/calendar-sync) has the rest.
 
