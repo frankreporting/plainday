@@ -1155,6 +1155,169 @@ test("run: one sync at a time: a second one says so and does nothing", async () 
     assert.equal(b, "A calendar sync is already running");
 });
 
+// MARK: on a schedule (OBS-276)
+
+const go = { ready: async () => true };
+// A scheduled sync of what the calendar gives, at `now`
+async function scheduled(map, read, { now = (clock += 60 * 60 * 1000), gate = go, extra = {} } = {}) {
+    const d = device(map);
+    d.state.reads.cal = read;
+    const s = load(d.app, d.state, { plugin: {}, ...d.extra, ...extra });
+    s.now = () => now;
+    await s.schedule(gate);
+    return s;
+}
+
+test("schedule: it writes with no notice, keeps what changed, and nothing at all when it isn't let in", async () => {
+    const map = vault(), read = { events: [event()], failed: [] };
+    let s = await scheduled(map, read, { gate: { ready: async () => false } });
+    assert.deepEqual([map.size, s.lastRun(), s.pastWeek().length], [0, null, 0]);
+    s = await scheduled(map, read);
+    assert.equal(body(map.get(day("2026-09-16"))), text("- [<] 4:00pm\tPlanning ^E1", "\t- 4:30pm"));
+    assert.deepEqual(device(map).state.notices ?? [], []);
+    assert.equal(s.lastRun().said, "1 added.");
+    assert.deepEqual(plain(s.pastWeek().map((r) => [r.count, r.changes])), [[1, [{ what: "added", date: "2026-09-16", title: "Planning" }]]]);
+    s = await scheduled(map, read);
+    assert.equal(s.lastRun().said, "Nothing to change.");
+    assert.equal(s.pastWeek().length, 1, "a sync that changed nothing isn't listed");
+    // A move is listed once, by its new day
+    s = await scheduled(map, { events: [moved()], failed: [] });
+    assert.deepEqual(plain(s.pastWeek()[0].changes), [{ what: "moved", date: "2026-09-18", title: "Planning" }]);
+    s = await scheduled(map, { events: [moved()], failed: [] }, { now: (clock += 8 * 24 * 60 * 60 * 1000) });
+    assert.equal(s.pastWeek().length, 0, "a week later it's gone");
+});
+
+test("schedule: nothing goes over the network with no calendars, none linked here, or the switch off", async () => {
+    for (const set of [(d) => { d.state.calendars.list = []; }, (d) => { d.extra = { Settings: { ...stand(d.state).Settings, syncHere: () => false } }; }, (d) => { d.extra = { Settings: { ...stand(d.state).Settings, link: () => "" } }; }]) {
+        const map = vault(), d = device(map);
+        let loads = 0;
+        d.state.duringLoad = () => { loads++; };
+        set(d);
+        const s = await scheduled(map, { events: [event()], failed: [] });
+        assert.deepEqual([loads, map.size, s.lastRun(), s.began], [0, 0, null, null]);
+        assert.notEqual(s.blocked(), "");
+    }
+});
+
+test("schedule: the command takes over from one that's downloading or waiting, and waits for one that's writing", async () => {
+    const map = vault(), d = device(map);
+    d.state.reads.cal = { events: [event()], failed: [] };
+    const s = load(d.app, d.state, { plugin: {} });
+    let asked;
+    const waiting = new Promise((resolve) => { asked = resolve; });
+    const auto = s.schedule({ ready: () => { asked(); return new Promise(() => {}); } });
+    await waiting;
+    assert.equal(await s.run(), "Calendar sync: 1 added", "it doesn't wait for the one that waits");
+    await auto;
+    assert.equal(s.scheduled, null);
+    assert.equal(s.pastWeek().length, 1);
+    // Already let in: it finishes, then the command finds nothing left to do
+    const other = vault(), o = device(other);
+    o.state.reads.cal = { events: [event()], failed: [] };
+    const t = load(o.app, o.state, { plugin: {} });
+    let let_in;
+    const writing = new Promise((resolve) => { let_in = resolve; });
+    const second = t.schedule({ ready: async () => { let_in(); return true; } });
+    await writing;
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(await t.run(), "Calendar sync: nothing to change");
+    await second;
+    // And a scheduled one does nothing while the command runs
+    const both = t.run();
+    await t.schedule(go);
+    assert.equal(await both, "Calendar sync: nothing to change");
+});
+
+test("schedule: a calendar switched off, removed or given a new link during the wait isn't written", async () => {
+    for (const change of [(c) => { c.list = []; }, (c) => { c.list[0].on = false; }, (c, d) => { d.state.links.cal = "https://calendar.example.com/new.ics"; }]) {
+        const map = vault(), d = device(map);
+        const s = await scheduled(map, { events: [event()], failed: [] }, { gate: { ready: async () => { change(d.state.calendars, d); return true; } } });
+        assert.deepEqual([map.size, s.lastRun()], [0, null]);
+    }
+});
+
+test("schedule: a newer one takes over from one still waiting; one whose storage fails doesn't stop the next, and no timer is left", async () => {
+    const map = vault(), d = device(map);
+    d.state.reads.cal = { events: [event()], failed: [] };
+    const s = load(d.app, d.state, { plugin: {} });
+    let asked;
+    const waiting = new Promise((resolve) => { asked = resolve; });
+    const first = s.schedule({ ready: () => { asked(); return new Promise(() => {}); } });
+    await waiting;
+    await s.schedule(go);
+    await first;
+    assert.equal(s.lastRun().said, "1 added.");
+    const keep = d.app.saveLocalStorage, was = console.error;
+    console.error = () => {};
+    d.app.saveLocalStorage = () => { throw new Error("full"); };
+    try {
+        await s.schedule(go);
+    } finally {
+        d.app.saveLocalStorage = keep;
+        console.error = was;
+    }
+    assert.deepEqual([s.scheduled, s.probe], [null, null]);
+    assert.equal(await s.run(), "Calendar sync: nothing to change");
+});
+
+test("schedule: a calendar that can't be reached is held back for a day, then said once; a dead link is said at once; the command says all", async () => {
+    const map = vault(), d = device(map), toasts = [];
+    d.state.calendars.list[0].name = "Studio";
+    d.extra = { ErrorLog: makeErrorLog(d.app, toasts) };
+    const HOUR = 60 * 60 * 1000, from = (clock += HOUR), down = { problem: "unreachable" };
+    await scheduled(map, { events: [], failed: [] }, { now: from });
+    const s = await scheduled(map, down, { now: from + HOUR });
+    assert.deepEqual([map.has(ERROR_LOG), toasts.length], [false, 0]);
+    assert.match(s.lastRun().said, /Studio/, "the sync log says it");
+    await scheduled(map, down, { now: from + 23 * HOUR });
+    assert.equal(toasts.length, 0);
+    await scheduled(map, down, { now: from + 24 * HOUR });
+    assert.match(map.get(ERROR_LOG), /- Calendar not synced · Studio \(on Mac\)\n/);
+    assert.equal(toasts.length, 1);
+    await scheduled(map, down, { now: from + 25 * HOUR });
+    assert.equal(toasts.length, 1, "once");
+    // It reads again, and the count starts over
+    await scheduled(map, { events: [], failed: [] }, { now: from + 26 * HOUR });
+    assert.doesNotMatch(map.get(ERROR_LOG), /Studio/);
+    // The command's line stays while the scheduled ones hold theirs
+    d.state.reads.cal = down;
+    const byHand = load(d.app, d.state, { plugin: {}, ...d.extra });
+    byHand.now = () => from + 27 * HOUR;
+    await byHand.run();
+    assert.equal(toasts.length, 2);
+    await scheduled(map, down, { now: from + 28 * HOUR });
+    assert.match(map.get(ERROR_LOG), /Studio \(on Mac\)/);
+    assert.equal(toasts.length, 2);
+    await scheduled(map, { events: [], failed: [] }, { now: from + 29 * HOUR });
+    await scheduled(map, { problem: "dead" }, { now: from + 30 * HOUR });
+    assert.match(map.get(ERROR_LOG), /- Link stopped working · Studio \(on Mac\)/);
+    assert.equal(toasts.length, 3);
+    // Asleep for a weekend: the first try after it has no network yet, and says nothing for a quarter hour
+    await scheduled(map, { events: [], failed: [] }, { now: from + 31 * HOUR });
+    await scheduled(map, down, { now: from + 80 * HOUR });
+    assert.equal(toasts.length, 3);
+    await scheduled(map, down, { now: from + 80.25 * HOUR });
+    assert.equal(toasts.length, 4);
+});
+
+test("schedule: a phone's failures reach the error log too, made if there's none; a sync that throws says so in the sync log", async () => {
+    const map = vault(), d = device(map), toasts = [];
+    d.app.isMobile = true;
+    d.extra = { ErrorLog: makeErrorLog(d.app, toasts) };
+    await scheduled(map, { problem: "dead" });
+    assert.ok(map.has(ERROR_LOG));
+    assert.equal(toasts.length, 1);
+    const was = console.error;
+    console.error = () => {};
+    try {
+        const s = await scheduled(vault(), { events: [event()], failed: [] }, { extra: { PeriodicNotes: { ensure: async () => { throw new Error("no room"); } } } });
+        assert.equal(s.scheduled, null, "the next one can run");
+        assert.match(s.lastRun().said, /failed|try again|skipped|couldn/i);
+    } finally {
+        console.error = was;
+    }
+});
+
 test("run: daily notes named DD-MM-YYYY get the events, and no YYYY-MM-DD notes appear (OBS-124)", async () => {
     const map = vault();
     device(map).state.format = "DD-MM-YYYY";

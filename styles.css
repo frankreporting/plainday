@@ -678,3 +678,12 @@ body:not(.is-phone) .modal-container.plainday-menu {
     overflow-wrap: anywhere;
     user-select: none;
 }
+
+/* The calendar sync log (OBS-276): each sync's time over its list of changes */
+.plainday-sync-log ul {
+    margin-block: var(--size-2-1) var(--size-4-3);
+}
+
+.plainday-sync-log-when {
+    color: var(--text-muted);
+}

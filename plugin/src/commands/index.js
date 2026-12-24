@@ -33,6 +33,7 @@ import NewProject from "./newProject.js";
 import Plan from "./plan.js";
 import Schedule from "./schedule.js";
 import DueDate from "./setDueDate.js";
+import ShowSyncLog from "./showSyncLog.js";
 import TaskMenu from "./taskMenu.js";
 import TimeReport from "./timeReport.js";
 import ToggleNonBillable from "./toggleNonBillable.js";
@@ -41,7 +42,7 @@ import ViewErrorLogs from "./viewErrorLogs.js";
 
 export const CLASSES = {
     AddProjectLink, AddTaskNote, CalendarSync, ConvertToProject, DueDate, Invoice, JumpToDate, MoveToProject, NewArea, NewClient,
-    NewEventLog, NewProject, Plan, Schedule, TaskMenu, TimeReport, ToggleNonBillable, ToggleTimeEntry,
+    NewEventLog, NewProject, Plan, Schedule, ShowSyncLog, TaskMenu, TimeReport, ToggleNonBillable, ToggleTimeEntry,
     ViewErrorLogs,
 };
 
@@ -65,4 +66,5 @@ export const COMMANDS = [
     { id: "invoice", name: "Invoice", script: "Invoice", icon: "receipt", periodic: true },
     { id: "view-error-logs", name: "View error logs", script: "ViewErrorLogs", icon: "triangle-alert" },
     { id: "sync-calendars", name: "Sync calendars", script: "CalendarSync", icon: "calendar-sync", periodic: true },
+    { id: "show-calendar-sync-log", name: "Show calendar sync log", script: "ShowSyncLog", icon: "history" },
 ];

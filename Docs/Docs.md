@@ -40,6 +40,7 @@ The manual's pages, in the order plainday.net shows them. A page indented under 
 	- [[New client]]
 	- [[Convert to project]]
 	- [[Sync calendars]]
+	- [[Show calendar sync log]]
 	- [[Time report]]
 	- [[View error logs]]
 	- [[Invoice]]
