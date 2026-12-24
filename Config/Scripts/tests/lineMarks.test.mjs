@@ -272,6 +272,10 @@ test("oldMarksLeft counts every daily note, one with no times included, as the c
     const v = standIn({ notes: { [day("2026-09-17")]: "- [<] Planning [[2026-09-17 Planning|🗒️]]\n- Prose [[Note|🗒️]] then more\n", [day("2026-09-18")]: "- [<] Retro [[2026-09-18 Retro|📝]]\n" } });
     const tr = v.plainday.TimeReport;
     assert.equal(await tr.oldMarksLeft(), 1);
+    // The calendar sync's pause comes before each note
+    let pauses = 0;
+    assert.equal(await tr.oldMarksLeft(undefined, async () => { pauses++; }), 1);
+    assert.ok(pauses >= 2);
     assert.equal(tr.oldMarkLines(await tr.readDailyNotes(v.plainday.Schedule)), 0, "the report reads only days with times");
 });
 

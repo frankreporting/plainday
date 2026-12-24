@@ -232,13 +232,17 @@ function load(file = BUNDLE, { stored = null, api13 = true } = {}) {
     // no Notebook Navigator or Templater, so a blank folder means one beside the daily notes
     // The vault's listeners, as Plainday registers them: [{ name, cb }]
     const vaultEvents = [];
-    const app = { workspace: { onLayoutReady: (cb) => layout.push(cb) },
+    // What the calendar sync's schedule listens to while it's on (OBS-276)
+    const heard = new Set();
+    const target = (name) => ({ addEventListener: (type) => { heard.add(`${name} ${type}`); }, removeEventListener: (type) => { heard.delete(`${name} ${type}`); } });
+    Object.assign(globalThis, target("window"), { document: target("document") });
+    const app = { workspace: { onLayoutReady: (cb) => layout.push(cb), on: (name) => { heard.add(name); return name; }, offref: (ref) => { heard.delete(ref); }, iterateAllLeaves: (cb) => cb({ getContainer: () => ({ win: globalThis, doc: globalThis.document }) }) },
         vault: { getFileByPath: () => null, getFolderByPath: () => null, getMarkdownFiles: () => [], getAllFolders: () => [], on: (name, cb) => { const ref = { name, cb }; vaultEvents.push(ref); return ref; } },
         metadataCache: { getFileCache: () => null }, plugins: { plugins: {}, getPlugin: () => null },
         internalPlugins: { plugins: { "daily-notes": { enabled: true, instance: { options: { folder: "Reference/Planner/days", format: "YYYY-MM-DD", template: "Config/Templates/Daily Note" } } } } },
         loadLocalStorage: (k) => local.get(k) ?? null, saveLocalStorage: (k, v) => { local.set(k, v); } };
     const plugin = new module.exports.default(app, { id: "plainday" });
-    return { plugin, layout, notices, suggests, vaultEvents };
+    return { plugin, layout, notices, suggests, vaultEvents, heard };
 }
 
 test("every class file is bundled, and made once by name", async () => {
@@ -266,7 +270,7 @@ test("each command in the list is added with its id, name and icon, and runs its
     try {
         const shown = ({ id, name, icon }) => ({ id, name, icon });
         assert.deepEqual(plugin.commands.map(shown), COMMANDS.map(shown));
-        assert.equal(plugin.commands.length, 19);
+        assert.equal(plugin.commands.length, 20);
         for (const c of plugin.commands) {
             assert.match(c.id, /^[a-z]+(-[a-z]+)*$/, "ids are lower case with hyphens, without the plugin's id");
             // An icon name from Obsidian's set (OBS-263): without one, the phone's toolbar draws a question mark
@@ -464,7 +468,7 @@ test("Settings → Plainday: its sections and rows, and the two checked fields s
             ["group", "Invoices", ["Your name or company name", "Address", "Terms", "Note", "Invoice folder", "First invoice number"]],
             ["group", "Editor", ["Keep the cursor after a list line's bullet or checkbox", "Draw task markers"]],
             ["group", "Marks", ["Note"]],
-            ["group", "Calendars", ["Add calendar", "Sync range", "Sync calendars using this device", "Calendar list"]],
+            ["group", "Calendars", ["Add calendar", "Sync range", "Sync calendars using this device", "Calendar sync log", "Calendar list"]],
             ["group", "Other", ["Error log note", "Ask before creating a missing note"]],
         ]);
         assert.ok(!("heading" in defs[0]), "the top group has no heading");
@@ -1394,13 +1398,14 @@ test("Settings → Plainday → Calendars: Add calendar, the range, the help, th
             ["Calendars", [
                 ["row", "Add calendar", undefined],
                 ["row", "Sync range", "How far ahead to write events into daily notes."],
-                ["row", "Sync calendars using this device", "This setting is per-device. Only one device can be used to sync calendars."],
+                ["row", "Sync calendars using this device", "This setting is per-device. Only one device can be used to sync calendars. It syncs when Obsidian opens, every 15 minutes while it's open, and when you return to it if the last sync was more than 5 minutes ago."],
+                ["row", "Calendar sync log", "The last sync on this device, and what changed in the past week."],
                 ["page", "Calendar list", undefined],
             ]],
             ["Other", [["row", "Error log note", undefined], ["row", "Ask before creating a missing note", "This setting is per-device. Jump to date asks before it creates a note that doesn't exist yet."]]],
         ]);
         // The calendar list: a page of its own, each account's calendars on it
-        const page = defs[7].items[3];
+        const page = defs[7].items[4];
         assert.deepEqual([page.displayValue, page.visible()], ["3 calendars", true]);
         assert.deepEqual(page.items.map((g) => [g.heading, g.items.map((i) => [i.name, i.desc])]), [
             ["No account", [["Library", "Add link on this device: Edit, then paste it"]]],
@@ -1408,7 +1413,7 @@ test("Settings → Plainday → Calendars: Add calendar, the range, the help, th
         ], "accounts and calendars in alphabetical order, each saying when this device has no link");
         // A link the last Sync calendars found stopped working on this device says so (OBS-275)
         plugin.app.saveLocalStorage("plainday-calendar-cache", { version: 3, dead: { studio0001: true } });
-        const dead = tab.getSettingDefinitions()[7].items[3].items.find((g) => g.heading === "Work").items.find((i) => i.name === "Studio");
+        const dead = tab.getSettingDefinitions()[7].items[4].items.find((g) => g.heading === "Work").items.find((i) => i.name === "Studio");
         assert.equal(dead.desc, "Link stopped working on this device: Edit, then paste a new one");
         plugin.app.saveLocalStorage("plainday-calendar-cache", null);
         const item = (group, name) => groupsOf(defs).find((g) => g.heading === group).items.find((i) => i.name === name);
@@ -1454,7 +1459,7 @@ test("Settings → Plainday → Calendars: Add calendar, the range, the help, th
 
         // With none left: no calendar list
         for (const id of ["home000001", "library001"]) await window.plainday.Settings.removeCalendar(id);
-        assert.equal(tab.getSettingDefinitions()[7].items[3].visible(), false);
+        assert.equal(tab.getSettingDefinitions()[7].items[4].visible(), false);
     } finally {
         plugin.onunload();
     }
@@ -1662,6 +1667,23 @@ test("a calendar's switch that can't be saved goes back once, and a calendar gon
     }
 });
 
+test("the calendar sync's schedule starts with the switch, which the first calendar turns on, and unloading leaves no listener of it (OBS-276)", async () => {
+    const p = await calendarPanel({});
+    try {
+        assert.equal(p.heard.has("document keydown"), false, "off as it comes");
+        window.plainday.Settings.setSyncHere(true);
+        for (const what of ["document keydown", "document visibilitychange", "window focus", "window-open"]) assert.ok(p.heard.has(what), what);
+        assert.notEqual(window.plainday.CalendarSchedule.timer, null);
+        window.plainday.Settings.setSyncHere(false);
+        assert.deepEqual([[...p.heard], window.plainday.CalendarSchedule.timer], [[], null]);
+        window.plainday.Settings.setSyncHere(true);
+    } finally {
+        const schedule = window.plainday.CalendarSchedule;
+        p.plugin.onunload();
+        assert.deepEqual([[...p.heard], schedule.timer], [[], null]);
+    }
+});
+
 test("Edit: a name typed while a new link is checked is the one saved; repeated names and an account named like a section are told apart (OBS-282)", async () => {
     const stored = { calendars: { list: [
         { id: "cal0000001", name: "Calendar", account: "iCloud" }, { id: "cal0000002", name: "Calendar", account: "iCloud" },
@@ -1671,7 +1693,7 @@ test("Edit: a name typed while a new link is checked is the one saved; repeated 
     const p = await calendarPanel(stored);
     try {
         const defs = p.tab.getSettingDefinitions();
-        assert.deepEqual(defs[7].items[3].items.map((g) => [g.heading, g.items.map((i) => i.name)]), [["iCloud", ["Calendar", "Calendar (2)", "Calendar (2) (2)"]], ["Invoices calendars", ["Billing"]]]);
+        assert.deepEqual(defs[7].items[4].items.map((g) => [g.heading, g.items.map((i) => i.name)]), [["iCloud", ["Calendar", "Calendar (2)", "Calendar (2) (2)"]], ["Invoices calendars", ["Billing"]]]);
         await p.click(p.row("iCloud", "Calendar (2)").button("Edit").buttonEl);
         const dialog = fake.modals.at(-1);
         dialog.field("New link").type("https://example.org/new.ics");
@@ -1695,12 +1717,12 @@ test("Settings → Plainday on an Obsidian before 1.13: display() draws the Cale
         plugin.tabs[0].display();
         // display() has no pages, so the calendar list's own sections follow its row, and Other comes last
         assert.deepEqual(fake.groups.slice(-3).map((g) => [g.heading, g.rows.map((r) => r.name)]),
-            [["Calendars", ["Add calendar", "Sync range", "Sync calendars using this device"]], ["Work", ["Studio"]], ["Other", ["Error log note", "Ask before creating a missing note"]]]);
+            [["Calendars", ["Add calendar", "Sync range", "Sync calendars using this device", "Calendar sync log"]], ["Work", ["Studio"]], ["Other", ["Error log note", "Ask before creating a missing note"]]]);
         assert.equal(fake.groups.at(-2).rows[0].descEl.text, "Add link on this device: Edit, then paste it");
         // Sync calendars using this device: the "not synced" icon, then its description (Brian, 11/19)
         const here = fake.groups.at(-3).rows[2].descEl;
         assert.deepEqual([here.children[0].hasClass("plainday-not-synced"), here.children[0].icon, here.text],
-            [true, "refresh-cw-off", "This setting is per-device. Only one device can be used to sync calendars."]);
+            [true, "refresh-cw-off", "This setting is per-device. Only one device can be used to sync calendars. It syncs when Obsidian opens, every 15 minutes while it's open, and when you return to it if the last sync was more than 5 minutes ago."]);
     } finally {
         plugin.onunload();
     }
@@ -1943,7 +1965,7 @@ test("a worker that doesn't build stops the build, and names its files for npm r
 });
 
 test("every class file passes the checks, and comments about CustomJS are left alone", () => {
-    assert.equal(classFiles.length, 49);
+    assert.equal(classFiles.length, 51);
     for (const f of classFiles) {
         assert.deepEqual(check(f, read(f)), [], f);
         assert.deepEqual(shapeProblems(f, read(f)), [], f);

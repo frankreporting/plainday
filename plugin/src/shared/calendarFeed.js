@@ -132,6 +132,8 @@ export default class CalendarFeed {
             return { problem: "unreadable", status };
         }
         if (!this.isCalendar(text)) return { problem: "unreadable", status };
+        // Taking the text out of the answer and handing it to the worker each take a moment on a phone: not in one go
+        await new Promise((resolve) => { window.setTimeout(resolve, 0); });
         return { text, status };
     }
 

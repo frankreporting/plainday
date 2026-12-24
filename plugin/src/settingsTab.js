@@ -1594,12 +1594,14 @@ export default class PlaindaySettingTab extends PluginSettingTab {
                         (s) => s.addDropdown((d) => d.addOptions(ranges).setValue(settings.get().calendars.range).onChange((v) => { void store(s, "calendars", { range: v }); }))),
                     // One device writes the events (OBS-275): kept on this device only, never in a copy, which
                     // the icon before its description says (Brian, 11/19). Obsidian draws the description first.
-                    row("Sync calendars using this device", "This setting is per-device. Only one device can be used to sync calendars.", (s) => {
+                    row("Sync calendars using this device", "This setting is per-device. Only one device can be used to sync calendars. It syncs when Obsidian opens, every 15 minutes while it's open, and when you return to it if the last sync was more than 5 minutes ago.", (s) => {
                         const icon = s.descEl.createSpan({ cls: "plainday-not-synced", attr: { "aria-label": "Not synced between devices" } });
                         setIcon(icon, "refresh-cw-off");
                         s.descEl.prepend(icon);
                         s.addToggle((t) => t.setValue(settings.syncHere()).onChange((on) => settings.setSyncHere(on)));
                     }),
+                    row("Calendar sync log", "The last sync on this device, and what changed in the past week.",
+                        (s) => s.addButton((b) => b.setButtonText("Show log").onClick(() => { void plainday.ShowSyncLog.invoke(); }))),
                     // The calendars, each account's, on a page of their own
                     {
                         ...row("Calendar list", "", () => {}),

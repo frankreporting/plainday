@@ -5393,14 +5393,17 @@ export default class TimeReport {
     }
 
     // How many lines in all the daily notes, timed or not, the one-time conversion would still change:
-    // the calendar sync and the Log template wait while there are any (OBS-208)
+    // the calendar sync and the Log template wait while there are any (OBS-208). `pause`, run before each
+    // note, lets the app do other work meanwhile: the calendar sync looks while you use it (OBS-276).
     /**
      * @param {Schedule} [schedule]
+     * @param {() => Promise<void>} [pause]
      * @returns {Promise<number>}
      */
-    async oldMarksLeft(schedule = plainday.Schedule) {
+    async oldMarksLeft(schedule = plainday.Schedule, pause = async () => {}) {
         let n = 0;
         for (const f of this.ownNotes()) {
+            await pause();
             if (!schedule.isDailyNote(f)) continue;
             const text = await this.textOf(f);
             if (/🗒|🔗/u.test(text)) n += this.oldMarkLines([{ text }]);

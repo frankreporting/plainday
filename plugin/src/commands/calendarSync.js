@@ -1,10 +1,13 @@
+import { Transaction } from "@codemirror/state";
 import { moment, Notice, Platform } from "obsidian";
 import { app, plainday } from "../host.js";
 
-/** @import { CachedMetadata, TFile } from "obsidian" */
+/** @import { EditorView } from "@codemirror/view" */
+/** @import { CachedMetadata, MarkdownView, TFile } from "obsidian" */
 /** @import { Fold, FoldView, MomentFn } from "../host.js" */
-/** @import { Feed, FeedEvent } from "../shared/calendarFeed.js" */
+/** @import { Feed, FeedEvent, FeedProblem, FeedRead, FeedWindow } from "../shared/calendarFeed.js" */
 /** @import { ErrorItem } from "../shared/errorLog.js" */
+/** @import { Gate } from "../startup/calendarSchedule.js" */
 /**
  * What ends an event line's title (splitTail): the title without it, its ⭕ and 🗃️ links as written,
  * whether it carries the free mark (ℹ️) and your 🆓, and its log's link as written, or null.
@@ -27,8 +30,25 @@ import { app, plainday } from "../host.js";
  *   forwarded: string[], canceled: string[], removed: string[], merged: string[], skipped: string[],
  *   notSynced: { id: string, name: string, problem: string }[],
  *   failedEvents: { calendarId: string, calendar: string, uid: string, title: string }[],
- *   calendarCount?: number,
+ *   calendarCount?: number, changes: Change[], held: { id: string, name: string, problem: string }[], applied?: boolean,
  * }} Report
+ *
+ * One change to an event's line, for the sync log (OBS-276): the day its line is on now. A report's
+ * `held` are the calendars a scheduled sync couldn't sync but says nothing about yet (hold), and
+ * `applied` says whether any calendar was read, so the notes were gone through.
+ * @typedef {{ what: "added" | "moved" | "updated" | "canceled" | "restored" | "removed" | "merged", date: string, title: string }} Change
+ *
+ * A sync that changed something, as the log keeps it: when, how many changes, and the first of them
+ * @typedef {{ at: string, count: number, changes: Change[] }} LogRun
+ *
+ * A scheduled sync at work: `drop` has it give way unless it's `writing`, `done` settles once it has ended
+ * @typedef {Gate & { dropped: Promise<false>, drop: () => void, writing: boolean, done: Promise<void> }} ScheduledRun
+ *
+ * What one calendar gave a run
+ * @typedef {{ calendar: { id: string, name: string }, got: FeedRead | FeedProblem }} CalendarRead
+ *
+ * When a calendar last read well, and when it first failed since, in ms (hold)
+ * @typedef {{ good?: number, failed?: number }} Read
  *
  * A run's timings and each calendar's, saved with its report (saveLast)
  * @typedef {{
@@ -144,12 +164,25 @@ export default class CalendarSync {
     // overwrite what you're typing.
     static CACHE = "plainday-calendar-cache";
     static CACHE_VERSION = 3;
-    // The last run's report on this device, for the window OBS-276 adds
+    // The last run's report on this device, and the past week's runs that changed something, for the sync
+    // log (ShowSyncLog, OBS-276): LOG_DAYS of them, LOG_RUNS at most, each with its first LOG_CHANGES
     static LAST = "plainday-calendar-last";
+    static LOG = "plainday-calendar-log";
+    static LOG_DAYS = 7;
+    static LOG_RUNS = 50;
+    static LOG_CHANGES = 100;
+    // When each calendar last read well (hold). Apart from the cache, which most runs then leave as it is
+    static READS = "plainday-calendar-reads";
+    // How long a calendar goes without a good read before a scheduled sync says so, and how long it must
+    // have been failing by then: a computer that slept all weekend has no network yet when it wakes
+    static HOLD_MS = 24 * 60 * 60 * 1000;
+    static FAILING_MS = 15 * 60 * 1000;
     // How long an event must stay gone, across two reads, before its line is marked canceled
     static MISSING_MS = 10 * 60 * 1000;
     // How long the sync works before it hands the app a turn (breathe)
     static SLICE_MS = 5;
+    // The most lines compared to find what differs in an open note, as before times after (lineChanges)
+    static DIFF_CELLS = 250000;
     // An event line's ID: ID_PREFIX, then ID_LENGTH letters and digits, from ID_SPACE (36^6) values. One
     // that another line of the note already uses steps to the next of ID_STEPS.
     static ID_PREFIX = "e-";
@@ -225,6 +258,13 @@ export default class CalendarSync {
     // (`\t- 4:30pm: 🆓 not billing this`), which is kept when the end time changes
     static END_LINE = /^(\s*[-*+]\s+\d{1,2}:\d{2}\s?[ap]m)(\s*:.*)?$/i;
 
+    // Whether the command is at work, and the schedule's sync while one is. `began`: when a sync last began, in ms. `converted`: no old marks left.
+    running = false;
+    scheduled = /** @type {ScheduledRun | null} */ (null);
+    probe = /** @type {{ stop: () => number } | null} */ (null);
+    began = /** @type {number | null} */ (null);
+    converted = false;
+
     async invoke() {
         let working = /** @type {Notice | null} */ (null);
         /** @type {string} */
@@ -239,8 +279,9 @@ export default class CalendarSync {
         new Notice(said);
     }
 
-    // One sync at a time: a second one says so and does nothing. `working` is called once the run
-    // has calendars to download, for the notice that shows while it works.
+    // One sync at a time: a second one says so and does nothing. A scheduled one gives way to the command:
+    // still downloading or waiting, it's dropped; already writing, it finishes first, in a moment.
+    // `working` is called once the run has calendars to download, for the notice that shows while it works.
     /**
      * @param {{ working?: () => void }} [options]
      * @returns {Promise<string>}
@@ -249,43 +290,147 @@ export default class CalendarSync {
         if (this.running) return "A calendar sync is already running";
         this.running = true;
         try {
+            if (this.scheduled) {
+                this.scheduled.drop();
+                await this.scheduled.done;
+            }
             return await this.runOnce(working);
         } finally {
             this.running = false;
         }
     }
 
+    // A sync the schedule runs (CalendarSchedule, OBS-276): no notice when it works, and it writes only once
+    // `gate` says you're out of the way. Nothing while the command or another that's writing runs, or while
+    // there's nothing to sync. One still downloading or waiting gives way: it may be from before a phone
+    // was put away for hours, or from before the switch was turned off and on.
     /**
      * @this {Kept}
-     * @param {() => void} working
-     * @returns {Promise<string>}
+     * @param {Gate} gate
+     * @returns {Promise<void>}
      */
-    async runOnce(working) {
-        // Until the one-time conversion has run, an event's 🗒️ log link isn't read (OBS-208): the sync
-        // would take it for part of the title and write the title back without it. It waits, changing
-        // nothing, and the next run after the conversion picks everything up.
-        const old = await plainday.TimeReport?.oldMarksLeft?.();
-        if (old) return `${old} line${old === 1 ? " in the daily notes still ends" : "s in the daily notes still end"} in a 🗒️ or 🔗 link, so the calendar sync waits for the one-time conversion: see the manual's Links at the end of a line`;
+    async schedule(gate) {
+        const old = this.scheduled;
+        if (this.running || old?.writing || this.blocked()) return;
+        if (old) {
+            old.drop();
+            await old.done;
+            if (this.running || this.scheduled) return;
+        }
+        let drop = () => {};
+        const dropped = /** @type {Promise<false>} */ (new Promise((resolve) => { drop = () => resolve(false); }));
+        /** @type {ScheduledRun} */
+        const run = { ready: gate.ready, dropped, drop, writing: false, done: Promise.resolve() };
+        this.scheduled = run;
+        run.done = this.work(run);
+        await run.done;
+    }
+
+    // The scheduled run itself: whatever happens, the next one can start after it
+    /**
+     * @this {Kept}
+     * @param {ScheduledRun} run
+     * @returns {Promise<void>}
+     */
+    async work(run) {
+        try {
+            await this.runOnce(() => {}, run);
+        } catch (e) {
+            console.error("CalendarSync:", e);
+            try {
+                app.saveLocalStorage?.(CalendarSync.LAST, { at: new Date(this.now()).toISOString(), said: `It failed: ${e.message}` });
+            } catch {
+                // This device's storage is what failed: the console has it
+            }
+        } finally {
+            this.scheduled = null;
+        }
+    }
+
+    // Why this device has nothing to sync, or ""
+    /** @returns {string} */
+    blocked() {
         const settings = plainday.Settings;
         const calendars = settings.get().calendars.list;
         // With no calendars, nothing goes over the network
         if (!calendars.length) return "No calendars to sync yet: add one in Settings → Plainday → Calendars";
         // One device writes the events, and Sync brings them to the others (OBS-275; several, OBS-161)
         if (!settings.syncHere()) return "This device doesn't sync calendars. To sync them here, turn on Settings → Plainday → Calendars → Sync calendars using this device, and keep it off on your other devices.";
-        const linked = calendars.filter((c) => c.on).map((calendar) => ({ calendar, link: settings.link(calendar.id) })).filter((c) => c.link);
-        if (!linked.length) return "No calendar is switched on with a link on this device: see Settings → Plainday → Calendars";
+        if (!calendars.some((c) => c.on && settings.link(c.id))) return "No calendar is switched on with a link on this device: see Settings → Plainday → Calendars";
+        return "";
+    }
+
+    // `scheduled` for a run of the schedule's: `ready` waits until it may write, and `dropped` settles once
+    // the command takes over. A run dropped or not ready leaves everything for the next one, and gives "".
+    /**
+     * @this {Kept}
+     * @param {() => void} working
+     * @param {ScheduledRun | null} [scheduled]
+     * @returns {Promise<string>}
+     */
+    async runOnce(working, scheduled = null) {
+        this.began = this.now();
+        // Until the one-time conversion has run, an event's 🗒️ log link isn't read (OBS-208): the sync
+        // would take it for part of the title and write the title back without it. It waits, changing
+        // nothing, and the next run after the conversion picks everything up. This reads every daily note,
+        // so a scheduled run doesn't look again once it has found none.
+        const old = scheduled && this.converted ? 0 : await plainday.TimeReport?.oldMarksLeft?.(plainday.Schedule, () => this.breathe());
+        if (old) return `${old} line${old === 1 ? " in the daily notes still ends" : "s in the daily notes still end"} in a 🗒️ or 🔗 link, so the calendar sync waits for the one-time conversion: see the manual's Links at the end of a line`;
+        this.converted = true;
+        const blocked = this.blocked();
+        if (blocked) return blocked;
+        const settings = plainday.Settings;
+        const linked = settings.get().calendars.list.filter((c) => c.on).map((calendar) => ({ calendar, link: settings.link(calendar.id) })).filter((c) => c.link);
         working();
 
         /** @type {Stats} */
         const stats = { started: Date.now(), calendars: [] };
-        const probe = this.blockProbe();
         const reader = plainday.CalendarFeed;
         const range = reader.window(this.rangeDays());
         const downloaded = performance.now();
         // Downloaded and read at the same time; a link goes only to the reader, never into a result
-        const reads = await Promise.all(linked.map(async ({ calendar, link }) => ({ calendar, got: await reader.load(link, { calendar, window: range }) })));
+        const reading = Promise.all(linked.map(async ({ calendar, link }) => ({ calendar, got: await reader.load(link, { calendar, window: range }) })));
+        const all = await (scheduled ? Promise.race([reading, scheduled.dropped]) : reading);
+        if (!all) return "";
         stats.fetchMs = performance.now() - downloaded;
+        const times = this.readTimes(all.map((r) => ({ id: r.calendar.id, ok: !r.got.problem })));
+        // Everything below is worked out from the notes and the cache as they are after the wait
+        if (scheduled && all.some((r) => !r.got.problem) && !(await Promise.race([scheduled.ready(), scheduled.dropped]))) return "";
+        // Switched off, or Plainday unloaded, while nothing could be downloaded
+        if (scheduled && !(plainday.plugin && settings.syncHere())) return "";
+        // A calendar switched off, removed or given a new link meanwhile isn't this run's any more
+        const current = (/** @type {{ calendar: { id: string } }} */ { calendar: { id } }) => settings.get().calendars.list.some((c) => c.id === id && c.on) && settings.link(id) === linked.find((c) => c.calendar.id === id)?.link;
+        const reads = scheduled ? all.filter(current) : all;
+        if (!reads.length) return "";
+        const ok = reads.filter((r) => !r.got.problem);
+        if (scheduled) scheduled.writing = true;
+        this.probe = this.blockProbe();
+        try {
+            return await this.write(reads, ok, times, stats, range, !!scheduled);
+        } finally {
+            this.probe.stop();
+            this.probe = null;
+        }
+    }
+
+    // The rest of a run, once it may write: what the calendars gave (`reads`, and `ok` those read well)
+    // goes into the notes, the cache, the sync log and the error log
+    /**
+     * @this {Kept}
+     * @param {CalendarRead[]} reads
+     * @param {CalendarRead[]} ok
+     * @param {Record<string, Read>} times
+     * @param {Stats} stats
+     * @param {FeedWindow} range
+     * @param {boolean} scheduled
+     * @returns {Promise<string>}
+     */
+    async write(reads, ok, times, stats, range, scheduled) {
+        const reader = plainday.CalendarFeed;
         const cache = this.loadCache();
+        await this.breathe();
+        const before = JSON.stringify(cache);
+        await this.breathe();
         const report = this.newReport();
         report.calendarCount = reads.length;
         for (const { calendar, got } of reads) {
@@ -298,7 +443,7 @@ export default class CalendarSync {
             delete cache.dead[calendar.id];
             for (const f of got.failed ?? []) report.failedEvents.push({ calendarId: calendar.id, calendar: calendar.name || "a calendar", uid: String(f.uid ?? ""), title: String(f.title ?? "") || "(untitled)" });
         }
-        const ok = reads.filter((r) => !r.got.problem);
+        if (scheduled) this.hold(report, times);
         if (ok.length) {
             const feed = reader.feed(ok.map(({ calendar, got }) => ({ calendar, events: got.events ?? [] })), range);
             // Events each calendar still has, outside the range: their lines aren't taken for canceled
@@ -308,16 +453,52 @@ export default class CalendarSync {
             const applied = performance.now();
             const series = await this.seriesProjects(feed, selected, cache);
             await this.apply(feed, cache, selected, series, report);
+            report.applied = true;
             stats.applyMs = performance.now() - applied;
             stats.window = { start: feed.windowStart, end: feed.windowEnd };
         }
         // A link given a new one since this run began: not the one that stopped working (linkChanged)
         for (const [id, at] of this.changedLinks ?? []) if (at >= stats.started) delete cache.dead[id];
-        this.saveCache(cache);
-        stats.longestBlockMs = probe.stop();
+        await this.breathe();
+        if (JSON.stringify(cache) !== before) this.saveCache(cache);
+        await this.breathe();
+        stats.longestBlockMs = this.probe?.stop();
         this.saveLast(report, stats);
+        this.saveLog(report);
         await this.logProblems(report);
         return this.summary(report);
+    }
+
+    // Keeps when each calendar of this run last read well, or first failed since, and gives them. One that's
+    // off, or no longer in the list, is forgotten, so it starts afresh.
+    /**
+     * @param {{ id: string, ok: boolean }[]} reads
+     * @returns {Record<string, Read>}
+     */
+    readTimes(reads) {
+        const now = this.now();
+        const had = /** @type {Record<string, Read>} */ (this.stored(CalendarSync.READS) ?? {});
+        /** @type {Record<string, Read>} */
+        const kept = {};
+        for (const { id, ok } of reads) kept[id] = ok ? { good: now } : { ...had[id], failed: had[id]?.failed ?? now };
+        app.saveLocalStorage?.(CalendarSync.READS, kept);
+        return kept;
+    }
+
+    // On a scheduled run, moves into `held` the calendars that couldn't be reached or read but haven't gone
+    // HOLD_MS without a good read: Wi-Fi that's off, or a hotel's sign-in page, isn't worth a word. A link
+    // that stopped working never is held. A calendar that has never read well counts from its first failure.
+    /**
+     * @param {Report} report
+     * @param {Record<string, Read>} times
+     */
+    hold(report, times) {
+        const now = this.now();
+        report.held = report.notSynced.filter(({ id, problem }) => {
+            const { good, failed = now } = times[id] ?? {};
+            return problem !== "dead" && !(now - (good ?? failed) >= CalendarSync.HOLD_MS && now - failed >= CalendarSync.FAILING_MS);
+        });
+        for (const c of report.held) console.warn(`CalendarSync: ${c.name} ${CalendarSync.PROBLEMS[c.problem] ?? "couldn't be read"}; the next sync tries again`);
     }
 
     // The timings a read gives, rounded to tenths of a millisecond: the download, the read in the worker,
@@ -429,23 +610,48 @@ export default class CalendarSync {
     // Forgets everything this device remembers (dev-vault.sh's done, OBS-61): the next run is a first one
     forgetCache() {
         app.saveLocalStorage?.(CalendarSync.CACHE, null);
-        app.saveLocalStorage?.(CalendarSync.LAST, null);
+        for (const key of [CalendarSync.LAST, CalendarSync.LOG, CalendarSync.READS]) app.saveLocalStorage?.(key, null);
     }
 
-    // The last run's report on this device, with its timings
+    // The last run's report on this device, with its timings, and in words (said)
     /**
      * @param {Report} report
      * @param {Stats} stats
      */
     saveLast(report, stats) {
-        const { failedEvents, notSynced, ...lists } = report;
-        app.saveLocalStorage?.(CalendarSync.LAST, { at: new Date().toISOString(), ...lists, notSynced, failedEvents, stats });
+        const { failedEvents, notSynced, changes: _, held: __, applied: ___, ...lists } = report;
+        const words = this.summary(report).replace(/^Calendar sync: /, "");
+        app.saveLocalStorage?.(CalendarSync.LAST, { at: new Date(this.now()).toISOString(), said: `${words[0].toUpperCase()}${words.slice(1)}.`, ...lists, notSynced, failedEvents, stats });
     }
 
-    /** @returns {unknown} */
+    /** @returns {{ at: string, said: string } | null} */
     lastRun() {
+        const last = /** @type {{ at?: unknown, said?: unknown } | null} */ (this.stored(CalendarSync.LAST));
+        return typeof last?.at === "string" ? { ...last, at: last.at, said: typeof last.said === "string" ? last.said : "" } : null;
+    }
+
+    // This run in the log, when it changed something
+    /** @param {Report} report */
+    saveLog(report) {
+        if (!report.changes.length) return;
+        /** @type {LogRun} */
+        const run = { at: new Date(this.now()).toISOString(), count: report.changes.length, changes: report.changes.slice(0, CalendarSync.LOG_CHANGES) };
+        app.saveLocalStorage?.(CalendarSync.LOG, [run, ...this.pastWeek()].slice(0, CalendarSync.LOG_RUNS));
+    }
+
+    // The past week's syncs on this device that changed something, newest first
+    /** @returns {LogRun[]} */
+    pastWeek() {
+        const runs = this.stored(CalendarSync.LOG);
+        const from = this.now() - CalendarSync.LOG_DAYS * 24 * 60 * 60 * 1000;
+        return (Array.isArray(runs) ? /** @type {LogRun[]} */ (runs) : []).filter((r) => Array.isArray(r?.changes) && Date.parse(r.at) >= from);
+    }
+
+    // What this device's local storage holds under `key`, or null
+    /** @param {string} key @returns {unknown} */
+    stored(key) {
         try {
-            return app.loadLocalStorage?.(CalendarSync.LAST) ?? null;
+            return app.loadLocalStorage?.(key) ?? null;
         } catch {
             return null;
         }
@@ -509,7 +715,7 @@ export default class CalendarSync {
     // This device's cache remembers that title by series ID, so a series whose title changes (a
     // birthday with an age in it, say) has its entry renamed and keeps its project. Two series with the
     // same title share an entry. A series' links go on a line when the sync first writes it. Choosing a
-    // series' projects in the panel comes with OBS-276; until then they're the ones already in
+    // series' projects in the panel comes with OBS-417; until then they're the ones already in
     // Plainday's settings.
     /**
      * @param {Feed} feed
@@ -981,8 +1187,8 @@ export default class CalendarSync {
             if (!ops.some((op) => op.kind === "event")) return;
             file = await this.createDaily(date);
         }
-        const before = await app.vault.read(file);
-        // A pass over what's on disk decides whether anything needs writing at all, so a note that's
+        const before = this.editorOf(file)?.state.doc.toString() ?? await app.vault.read(file);
+        // A pass over what the note says now decides whether anything needs writing at all, so a note that's
         // already right isn't rewritten (which would churn through Sync every run)
         let { text, outcomes } = this.runOps(before, ops, ctx);
         let after = before;
@@ -992,12 +1198,10 @@ export default class CalendarSync {
             await this.breathe();
             // Worked out again only if the note changed since it was read (you typed in it meanwhile)
             const read = before;
-            await app.vault.process(file, (now) => {
+            after = await this.writeNote(file, (now) => {
                 if (now !== read) ({ text, outcomes } = this.runOps(now, ops, ctx));
                 return text;
             });
-            await this.breathe();
-            after = await app.vault.read(file);   // read back what actually landed
             await plainday.RefoldDailyNotes?.refold(file, "open");
         }
         const lines = after.split("\n").map((l) => l.replace(/\r$/, ""));
@@ -1005,6 +1209,105 @@ export default class CalendarSync {
             await this.breathe();
             await this.record(date, result, lines, ctx, report);
         }
+    }
+
+    // The editor a note is open in, in editing view (reading view writes the file itself), or null
+    /**
+     * @param {TFile} file
+     * @returns {EditorView | null}
+     */
+    editorOf(file) {
+        return /** @type {{ editor?: { cm?: EditorView } } | undefined} */ (this.viewOf(file))?.editor?.cm ?? null;
+    }
+
+    /**
+     * @param {TFile} file
+     * @returns {MarkdownView | undefined}
+     */
+    viewOf(file) {
+        return app.workspace.getLeavesOfType("markdown").map((l) => /** @type {MarkdownView} */ (l.view)).find((v) => v?.file?.path === file.path && v.editor && (v.getMode?.() ?? "source") === "source");
+    }
+
+    // Writes a note, and gives what landed. One that's open is changed in its editor, only the lines that
+    // differ, and saved at once: written on disk, Obsidian would replace everything from the first change to
+    // the last and put the cursor at the first, so what you type next would land on an event's line (OBS-276).
+    // It's left out of the note's undo history, so ⌘Z takes back your last edit, never the sync's.
+    /**
+     * @param {TFile} file
+     * @param {(now: string) => string} fn
+     * @returns {Promise<string>}
+     */
+    async writeNote(file, fn) {
+        const cm = this.editorOf(file);
+        if (!cm) {
+            await app.vault.process(file, fn);
+            await this.breathe();
+            return app.vault.read(file);
+        }
+        const before = cm.state.doc.toString(), after = fn(before);
+        if (after === before) return after;
+        const { changes, place } = this.lineChanges(before, after);
+        const { anchor, head } = cm.state.selection.main;
+        cm.dispatch({ changes, selection: { anchor: place(anchor), head: place(head) }, annotations: [Transaction.addToHistory.of(false), Transaction.userEvent.of(plainday.Schedule.constructor.ORIGIN)] });
+        await this.viewOf(file)?.save();
+        return after;
+    }
+
+    // The lines that differ between two texts, as changes for an editor, and where a place in the first is in
+    // the second: on the same line, even one that moved with its event
+    /**
+     * @param {string} before
+     * @param {string} after
+     * @returns {{ changes: { from: number, to: number, insert: string }[], place: (at: number) => number }}
+     */
+    lineChanges(before, after) {
+        const a = before.split("\n"), b = after.split("\n");
+        const starts = (/** @type {string[]} */ lines) => { let at = 0; return lines.map((l) => { const from = at; at += l.length + 1; return from; }); };
+        const inA = starts(a), inB = starts(b);
+        let top = 0, foot = 0;
+        while (top < a.length && top < b.length && a[top] === b[top]) top++;
+        while (foot < a.length - top && foot < b.length - top && a[a.length - 1 - foot] === b[b.length - 1 - foot]) foot++;
+        // Between those, the longest run of lines both have, in order; too many to compare, and they're one change
+        const n = a.length - top - foot, m = b.length - top - foot;
+        /** @type {[number, number][]} */
+        const pairs = [];
+        if (n * m <= CalendarSync.DIFF_CELLS) {
+            const width = m + 1, best = new Uint32Array((n + 1) * width);
+            for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i * width + j] = a[top + i] === b[top + j] ? best[(i + 1) * width + j + 1] + 1 : Math.max(best[(i + 1) * width + j], best[i * width + j + 1]);
+            for (let i = 0, j = 0; i < n && j < m;) {
+                if (a[top + i] === b[top + j]) pairs.push([top + i++, top + j++]);
+                else if (best[(i + 1) * width + j] >= best[i * width + j + 1]) i++;
+                else j++;
+            }
+        }
+        /** @type {{ from: number, to: number, insert: string }[]} */
+        const changes = [];
+        /** @type {Map<number, number>} */
+        const now = new Map(pairs);
+        let i = top, j = top;
+        for (const [nextA, nextB] of [...pairs, [a.length - foot, b.length - foot]]) {
+            const lines = b.slice(j, nextB), gone = nextA - i;
+            if (gone && lines.length) {
+                changes.push({ from: inA[i], to: inA[nextA - 1] + a[nextA - 1].length, insert: lines.join("\n") });
+                if (gone === lines.length) for (let k = 0; k < gone; k++) now.set(i + k, j + k);
+            } else if (gone) {
+                changes.push(nextA < a.length ? { from: inA[i], to: inA[nextA], insert: "" } : { from: inA[i] - 1, to: before.length, insert: "" });
+            } else if (lines.length) {
+                changes.push(i < a.length ? { from: inA[i], to: inA[i], insert: `${lines.join("\n")}\n` } : { from: before.length, to: before.length, insert: `\n${lines.join("\n")}` });
+            }
+            i = nextA + 1;
+            j = nextB + 1;
+        }
+        const place = (/** @type {number} */ at) => {
+            let line = inA.length - 1;
+            while (inA[line] > at) line--;
+            const kept = line < top ? line : line >= a.length - foot ? line - a.length + b.length : pairs.find((p) => p[0] === line)?.[1];
+            // A line that went elsewhere: found by its text, when only one line there has it
+            const same = kept === undefined ? b.indexOf(a[line]) : kept;
+            const to = kept ?? (same >= 0 && b.lastIndexOf(a[line]) === same ? same : now.get(line) ?? Math.min(line, b.length - 1));
+            return inB[to] + Math.min(at - inA[line], b[to].length);
+        };
+        return { changes, place };
     }
 
     // Applies the operations to `text` in order, each seeing the one before it: { text, outcomes }
@@ -1199,16 +1502,21 @@ export default class CalendarSync {
         const { op, outcome } = result;
         const at = `${date} ${op.title}`;
         if (op.kind === "leave") {
+            // Once in the log, however many days had its line
+            if ((outcome === "moved" || outcome === "forwarded") && !report.changes.some((c) => c.what === "moved" && c.date === op.to && c.title === op.title)) report.changes.push({ what: "moved", date: op.to, title: op.title });
             if (outcome === "moved") report.moved.push(`${date} → ${op.to} ${op.title}`);
             else if (outcome === "forwarded") report.forwarded.push(`${date} → ${op.to} ${op.title}`);
             return;
         }
         if (op.kind === "cancel") {
-            if (outcome === "canceled") { report.canceled.push(at); ctx.canceled?.add(op.lid); }
+            if (outcome === "canceled") { report.canceled.push(at); report.changes.push({ what: "canceled", date, title: op.title }); ctx.canceled?.add(op.lid); }
             return;
         }
         if (op.kind === "drop") {
-            if (outcome === "removed") report.removed.push(`${at} (moved past the sync range)`);
+            if (outcome === "removed") {
+                report.removed.push(`${at} (moved past the sync range)`);
+                report.changes.push({ what: "removed", date, title: op.title });
+            }
             return;
         }
         if (outcome === "left") return;
@@ -1241,6 +1549,9 @@ export default class CalendarSync {
             const changed = [...(result.changed ?? [])];
             if (log && links.get(log) === 1 && await this.fillLog(log, op.lines, date)) changed.push("log times updated");
             const said = changed.length ? `${at} (${changed.join("; ")})` : at;
+            const what = outcome === "added" || outcome === "restored" || outcome === "merged" ? outcome
+                : outcome === "adopted" || outcome === "updated" || (outcome === "present" && changed.length) ? "updated" : null;
+            if (what) report.changes.push({ what, date, title: op.title });
             if (outcome === "added") report.added.push(said);
             else if (outcome === "adopted") report.adopted.push(said);
             else if (outcome === "restored") report.restored.push(said);
@@ -2008,6 +2319,7 @@ export default class CalendarSync {
             // Calendars this run couldn't sync: [{ id, name, problem }]; events the reader couldn't read:
             // [{ calendarId, calendar, uid, title }]
             notSynced: [], failedEvents: [],
+            changes: [], held: [],
         };
     }
 
@@ -2029,7 +2341,8 @@ export default class CalendarSync {
             /** @type {ErrorItem[]} */
             const items = [];
             const mine = (/** @type {string} */ kind, /** @type {string} */ link, /** @type {string} */ name) => items.push({ kind, link: `${link}${on}`, name });
-            for (const c of report.notSynced) mine(c.problem === "dead" ? "Link stopped working" : "Calendar not synced", c.name, c.name);
+            const held = new Set((report.held ?? []).map((c) => c.id));
+            for (const c of report.notSynced) if (!held.has(c.id)) mine(c.problem === "dead" ? "Link stopped working" : "Calendar not synced", c.name, c.name);
             for (const e of report.failedEvents) {
                 const name = `${e.title} (${e.calendar})`;
                 mine("Event skipped", name, name);
@@ -2044,21 +2357,28 @@ export default class CalendarSync {
             const file = app.vault.getFileByPath(log.path());
             /** @type {Map<string, number>} */
             const had = file ?log.sections(await app.vault.read(file)).get("Calendar sync")?.lines ?? new Map() : new Map();
+            // This device's lines this run can't speak for stay as they are, so they don't drop out and come
+            // back as new: a held calendar's, a skipped event's when its calendar wasn't read, and lines that
+            // couldn't be written when no calendar was
+            const quiet = new Set((report.held ?? []).map((c) => c.name)), unread = report.notSynced.map((c) => ` (${c.name})`);
+            const stays = (/** @type {string} */ kind, /** @type {string} */ name) => (kind === "Link stopped working" || kind === "Calendar not synced" ? quiet.has(name)
+                : kind === "Event skipped" ? unread.some((c) => name.endsWith(c)) : kind === "Skipped lines" && !report.applied && unread.length > 0);
             for (const [key, count] of had) {
                 const cut = key.indexOf(" · ");
                 const kind = key.slice(0, cut), link = key.slice(cut + 3);
                 const device = link.match(/ \(on ([^()]+)\)$/);
-                if (!device || ` (on ${device[1]})` === on) continue;
+                if (!device || (` (on ${device[1]})` === on && !stays(kind, link.slice(0, device.index)))) continue;
                 for (let i = 0; i < count; i++) items.push({ kind, link, name: link });
             }
-            // The log is made only when there's something to put in it, and only on a desktop
-            log.toast("Calendar sync", await log.write("Calendar sync", log.group(items), { create: !app.isMobile && items.length > 0 }));
+            // The log is made only when there's something to put in it: on a phone too, where a scheduled
+            // sync that fails has no other way to say so
+            log.toast("Calendar sync", await log.write("Calendar sync", log.group(items), { create: items.length > 0 }));
         } catch (e) {
             console.error("CalendarSync: couldn't update the error log", e);
         }
     }
 
-    // What this device is called in the error log, until OBS-276 lets you name it
+    // What this device is called in the error log
     /** @returns {string} */
     deviceName() {
         if (Platform?.isIosApp) return Platform.isTablet ? "iPad" : "iPhone";

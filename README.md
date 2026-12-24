@@ -103,7 +103,8 @@ All of them are in the command palette as "Plainday: …". [The manual's *Comman
 | Jump to date | Opens the note for a date in words: `friday`, `next week`, `oct 2` |
 | Task menu | Lists the task's note, parent, project and area, due date and links, the days it was worked on, and what you can do to it: opens the link you pick at the task's line, or schedules it, sets its due date, adds a note or a project link, starts or stops its timer, marks its time as not billed, completes or cancels it. On a phone or tablet, tap ⋮ beside the line, or add the command to the toolbar |
 | Plan | Opens the next 2 to 5 daily notes side by side |
-| Sync calendars | Downloads your calendars and writes their events into your daily notes |
+| Sync calendars | Downloads your calendars and writes their events into your daily notes, right away instead of at the next scheduled sync |
+| Show calendar sync log | Shows the last calendar sync and what changed in the past week |
 | Time report | Writes time totals into project, area, weekly, monthly and yearly notes, and each project's timesheet |
 | Invoice | Makes a draft invoice from a project's unbilled time, billed to the client its `client` links ([*Clients*](https://plainday.net/clients)), asking who that is when it can't tell; or marks an invoice sent, paid or canceled |
 | View error logs | Opens the list of Problems the time report and the calendar sync found |
@@ -123,7 +124,7 @@ Plainday reads a calendar from its private link. In **Settings → Plainday → 
 - **Outlook:** *Settings → Calendar → Shared calendars → Publish a calendar*, the *ICS* link.
 - **A calendar someone shares with you** has no link you can use: ask its owner for one. A calendar you subscribe to has its own web address.
 
-Then *Sync calendars* downloads them and writes their events into your daily notes. Events arrive when you run it; syncing on a schedule is coming. For now, only one device can sync, and your other devices pick up the events through whatever vault sync you use.
+Plainday then writes their events into your daily notes when Obsidian opens, every 15 minutes while it's open, and when you return to it if the last sync was more than 5 minutes ago. *Sync calendars* does it right away. For now, only one device can sync, and your other devices pick up the events through whatever vault sync you use.
 
 Each link works like a password, so Plainday keeps it in that device's secret storage, never in a note or its settings file, and *Paste* carries it to another device. The sync is tested with Google and iCloud private links and calendars published from Outlook. Outlook isn't fully tested (see *Known limitations*); if you sync an Outlook calendar, please [open an issue](https://github.com/frankreporting/plainday/issues) saying what you see. [The manual's *Calendar sync*](https://plainday.net/daily-notes/calendar-sync) has the rest.
 
@@ -144,7 +145,7 @@ Everything else it writes because you ran a command.
 ## Known limitations
 
 - **A tick in a hover preview, a canvas card or a note embedded in another changes only that line.** A sent task then shows done on one line and open on its other, which the time report lists under Problems. Tick a sent task in its own tab instead ([*Checking off a task*](https://plainday.net/daily-notes/checking-off-a-task)).
-- **Calendars sync only when you run *Sync calendars*, and from one device** ([*Calendar sync*](https://plainday.net/daily-notes/calendar-sync)).
+- **Calendars sync from one device** ([*Calendar sync*](https://plainday.net/daily-notes/calendar-sync)).
 - **Outlook isn't fully tested.** An all-day repeating event from an Outlook calendar doesn't sync. A published Outlook calendar carries no guests, so an invitation you declined there still shows. A calendar published from your own Outlook or Microsoft 365 account hasn't been tried ([*Calendar sync*](https://plainday.net/daily-notes/calendar-sync)).
 - **A periodic note's name must hold its whole date.** Notes named without part of it, such as a week named `W40` in its year's folder, aren't found, and the settings say so ([*Periodic notes*](https://plainday.net/settings#periodic-notes)).
 

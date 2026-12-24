@@ -1021,6 +1021,8 @@ export default class Settings {
     /** @param {boolean} on */
     setSyncHere(on) {
         app.saveLocalStorage?.(Settings.SYNC_HERE, on ? true : null);
+        // Its schedule starts or stops with it (OBS-276)
+        plainday.CalendarSchedule?.start?.();
     }
 
     // What names a calendar's link in this device's secret storage: this vault's, by its ID
@@ -1047,6 +1049,8 @@ export default class Settings {
         app.secretStorage.setSecret(this.secretId(id), String(link).trim());
         // A new link isn't the one that stopped working (OBS-275)
         plainday.CalendarSync?.linkChanged?.(id);
+        // Its events come in the schedule's first sync, not up to 15 minutes later (OBS-276)
+        plainday.CalendarSchedule?.start?.();
     }
 
     /**

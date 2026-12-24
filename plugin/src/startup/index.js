@@ -3,6 +3,7 @@
 // in CLASSES (plugin/src/main.js) and, once the layout is ready, runs the invoke() of each one in
 // STARTUP, one after the other, in that order. CI checks that this folder holds exactly the classes
 // STARTUP names, each listed in CLASSES (.github/ci/checkScripts.mjs).
+import CalendarSchedule from "./calendarSchedule.js";
 import CheckOff from "./checkOff.js";
 import FinishLinkedLogs from "./finishLinkedLogs.js";
 import FinishPeriodicNotes from "./finishPeriodicNotes.js";
@@ -19,7 +20,7 @@ import TrailingLinks from "./trailingLinks.js";
 import Undo from "./undo.js";
 
 export const CLASSES = {
-    CheckOff, FinishLinkedLogs, FinishPeriodicNotes, InvoicePrint, ListCursor, MoveToProjectMenu, NewNoteGuard, RefoldOnOpen, SyncArea, SyncProjectName, TaskMarkers, TimeReportOnStartup, TrailingLinks, Undo,
+    CalendarSchedule, CheckOff, FinishLinkedLogs, FinishPeriodicNotes, InvoicePrint, ListCursor, MoveToProjectMenu, NewNoteGuard, RefoldOnOpen, SyncArea, SyncProjectName, TaskMarkers, TimeReportOnStartup, TrailingLinks, Undo,
 };
 
 // Run once the layout is ready, one after the other, in this order
@@ -40,4 +41,6 @@ export const STARTUP = [
     "Undo",
     "CheckOff",
     "TimeReportOnStartup",
+    // Last: its first sync is 15 seconds away (OBS-276)
+    "CalendarSchedule",
 ];

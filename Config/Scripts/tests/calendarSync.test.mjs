@@ -141,6 +141,7 @@ function stand(state) {
     const Schedule = {
         dailyOpts: () => ({ folder: DAYS, format: state.format }),
         dailyNotePath: (m) => `${DAYS}/${m.format(state.format)}.md`,
+        constructor: { ORIGIN: "obsidian-pm" },
     };
     return { Settings, CalendarFeed, Schedule };
 }
@@ -153,6 +154,7 @@ function load(app = {}, state = newState(), extra = {}) {
         window: { setTimeout, clearTimeout },
         Platform: { isMacOS: true },
         performance,
+        Transaction: { addToHistory: { of: (value) => ({ addToHistory: value }) }, userEvent: { of: (value) => ({ userEvent: value }) } },
         plainday: withDates({ ...stand(state), PeriodicNotes: periodicNotes(app, state), ...extra }),
         console,
     });
@@ -1155,6 +1157,169 @@ test("run: one sync at a time: a second one says so and does nothing", async () 
     assert.equal(b, "A calendar sync is already running");
 });
 
+// MARK: on a schedule (OBS-276)
+
+const go = { ready: async () => true };
+// A scheduled sync of what the calendar gives, at `now`
+async function scheduled(map, read, { now = (clock += 60 * 60 * 1000), gate = go, extra = {} } = {}) {
+    const d = device(map);
+    d.state.reads.cal = read;
+    const s = load(d.app, d.state, { plugin: {}, ...d.extra, ...extra });
+    s.now = () => now;
+    await s.schedule(gate);
+    return s;
+}
+
+test("schedule: it writes with no notice, keeps what changed, and nothing at all when it isn't let in", async () => {
+    const map = vault(), read = { events: [event()], failed: [] };
+    let s = await scheduled(map, read, { gate: { ready: async () => false } });
+    assert.deepEqual([map.size, s.lastRun(), s.pastWeek().length], [0, null, 0]);
+    s = await scheduled(map, read);
+    assert.equal(body(map.get(day("2026-09-16"))), text("- [<] 4:00pm\tPlanning ^E1", "\t- 4:30pm"));
+    assert.deepEqual(device(map).state.notices ?? [], []);
+    assert.equal(s.lastRun().said, "1 added.");
+    assert.deepEqual(plain(s.pastWeek().map((r) => [r.count, r.changes])), [[1, [{ what: "added", date: "2026-09-16", title: "Planning" }]]]);
+    s = await scheduled(map, read);
+    assert.equal(s.lastRun().said, "Nothing to change.");
+    assert.equal(s.pastWeek().length, 1, "a sync that changed nothing isn't listed");
+    // A move is listed once, by its new day
+    s = await scheduled(map, { events: [moved()], failed: [] });
+    assert.deepEqual(plain(s.pastWeek()[0].changes), [{ what: "moved", date: "2026-09-18", title: "Planning" }]);
+    s = await scheduled(map, { events: [moved()], failed: [] }, { now: (clock += 8 * 24 * 60 * 60 * 1000) });
+    assert.equal(s.pastWeek().length, 0, "a week later it's gone");
+});
+
+test("schedule: nothing goes over the network with no calendars, none linked here, or the switch off", async () => {
+    for (const set of [(d) => { d.state.calendars.list = []; }, (d) => { d.extra = { Settings: { ...stand(d.state).Settings, syncHere: () => false } }; }, (d) => { d.extra = { Settings: { ...stand(d.state).Settings, link: () => "" } }; }]) {
+        const map = vault(), d = device(map);
+        let loads = 0;
+        d.state.duringLoad = () => { loads++; };
+        set(d);
+        const s = await scheduled(map, { events: [event()], failed: [] });
+        assert.deepEqual([loads, map.size, s.lastRun(), s.began], [0, 0, null, null]);
+        assert.notEqual(s.blocked(), "");
+    }
+});
+
+test("schedule: the command takes over from one that's downloading or waiting, and waits for one that's writing", async () => {
+    const map = vault(), d = device(map);
+    d.state.reads.cal = { events: [event()], failed: [] };
+    const s = load(d.app, d.state, { plugin: {} });
+    let asked;
+    const waiting = new Promise((resolve) => { asked = resolve; });
+    const auto = s.schedule({ ready: () => { asked(); return new Promise(() => {}); } });
+    await waiting;
+    assert.equal(await s.run(), "Calendar sync: 1 added", "it doesn't wait for the one that waits");
+    await auto;
+    assert.equal(s.scheduled, null);
+    assert.equal(s.pastWeek().length, 1);
+    // Already let in: it finishes, then the command finds nothing left to do
+    const other = vault(), o = device(other);
+    o.state.reads.cal = { events: [event()], failed: [] };
+    const t = load(o.app, o.state, { plugin: {} });
+    let let_in;
+    const writing = new Promise((resolve) => { let_in = resolve; });
+    const second = t.schedule({ ready: async () => { let_in(); return true; } });
+    await writing;
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(await t.run(), "Calendar sync: nothing to change");
+    await second;
+    // And a scheduled one does nothing while the command runs
+    const both = t.run();
+    await t.schedule(go);
+    assert.equal(await both, "Calendar sync: nothing to change");
+});
+
+test("schedule: a calendar switched off, removed or given a new link during the wait isn't written", async () => {
+    for (const change of [(c) => { c.list = []; }, (c) => { c.list[0].on = false; }, (c, d) => { d.state.links.cal = "https://calendar.example.com/new.ics"; }]) {
+        const map = vault(), d = device(map);
+        const s = await scheduled(map, { events: [event()], failed: [] }, { gate: { ready: async () => { change(d.state.calendars, d); return true; } } });
+        assert.deepEqual([map.size, s.lastRun()], [0, null]);
+    }
+});
+
+test("schedule: a newer one takes over from one still waiting; one whose storage fails doesn't stop the next, and no timer is left", async () => {
+    const map = vault(), d = device(map);
+    d.state.reads.cal = { events: [event()], failed: [] };
+    const s = load(d.app, d.state, { plugin: {} });
+    let asked;
+    const waiting = new Promise((resolve) => { asked = resolve; });
+    const first = s.schedule({ ready: () => { asked(); return new Promise(() => {}); } });
+    await waiting;
+    await s.schedule(go);
+    await first;
+    assert.equal(s.lastRun().said, "1 added.");
+    const keep = d.app.saveLocalStorage, was = console.error;
+    console.error = () => {};
+    d.app.saveLocalStorage = () => { throw new Error("full"); };
+    try {
+        await s.schedule(go);
+    } finally {
+        d.app.saveLocalStorage = keep;
+        console.error = was;
+    }
+    assert.deepEqual([s.scheduled, s.probe], [null, null]);
+    assert.equal(await s.run(), "Calendar sync: nothing to change");
+});
+
+test("schedule: a calendar that can't be reached is held back for a day, then said once; a dead link is said at once; the command says all", async () => {
+    const map = vault(), d = device(map), toasts = [];
+    d.state.calendars.list[0].name = "Studio";
+    d.extra = { ErrorLog: makeErrorLog(d.app, toasts) };
+    const HOUR = 60 * 60 * 1000, from = (clock += HOUR), down = { problem: "unreachable" };
+    await scheduled(map, { events: [], failed: [] }, { now: from });
+    const s = await scheduled(map, down, { now: from + HOUR });
+    assert.deepEqual([map.has(ERROR_LOG), toasts.length], [false, 0]);
+    assert.match(s.lastRun().said, /Studio/, "the sync log says it");
+    await scheduled(map, down, { now: from + 23 * HOUR });
+    assert.equal(toasts.length, 0);
+    await scheduled(map, down, { now: from + 24 * HOUR });
+    assert.match(map.get(ERROR_LOG), /- Calendar not synced · Studio \(on Mac\)\n/);
+    assert.equal(toasts.length, 1);
+    await scheduled(map, down, { now: from + 25 * HOUR });
+    assert.equal(toasts.length, 1, "once");
+    // It reads again, and the count starts over
+    await scheduled(map, { events: [], failed: [] }, { now: from + 26 * HOUR });
+    assert.doesNotMatch(map.get(ERROR_LOG), /Studio/);
+    // The command's line stays while the scheduled ones hold theirs
+    d.state.reads.cal = down;
+    const byHand = load(d.app, d.state, { plugin: {}, ...d.extra });
+    byHand.now = () => from + 27 * HOUR;
+    await byHand.run();
+    assert.equal(toasts.length, 2);
+    await scheduled(map, down, { now: from + 28 * HOUR });
+    assert.match(map.get(ERROR_LOG), /Studio \(on Mac\)/);
+    assert.equal(toasts.length, 2);
+    await scheduled(map, { events: [], failed: [] }, { now: from + 29 * HOUR });
+    await scheduled(map, { problem: "dead" }, { now: from + 30 * HOUR });
+    assert.match(map.get(ERROR_LOG), /- Link stopped working · Studio \(on Mac\)/);
+    assert.equal(toasts.length, 3);
+    // Asleep for a weekend: the first try after it has no network yet, and says nothing for a quarter hour
+    await scheduled(map, { events: [], failed: [] }, { now: from + 31 * HOUR });
+    await scheduled(map, down, { now: from + 80 * HOUR });
+    assert.equal(toasts.length, 3);
+    await scheduled(map, down, { now: from + 80.25 * HOUR });
+    assert.equal(toasts.length, 4);
+});
+
+test("schedule: a phone's failures reach the error log too, made if there's none; a sync that throws says so in the sync log", async () => {
+    const map = vault(), d = device(map), toasts = [];
+    d.app.isMobile = true;
+    d.extra = { ErrorLog: makeErrorLog(d.app, toasts) };
+    await scheduled(map, { problem: "dead" });
+    assert.ok(map.has(ERROR_LOG));
+    assert.equal(toasts.length, 1);
+    const was = console.error;
+    console.error = () => {};
+    try {
+        const s = await scheduled(vault(), { events: [event()], failed: [] }, { extra: { PeriodicNotes: { ensure: async () => { throw new Error("no room"); } } } });
+        assert.equal(s.scheduled, null, "the next one can run");
+        assert.match(s.lastRun().said, /failed|try again|skipped|couldn/i);
+    } finally {
+        console.error = was;
+    }
+});
+
 test("run: daily notes named DD-MM-YYYY get the events, and no YYYY-MM-DD notes appear (OBS-124)", async () => {
     const map = vault();
     device(map).state.format = "DD-MM-YYYY";
@@ -1255,5 +1420,101 @@ test("run: random runs keep one line per event, everything of yours with its eve
                 }
             }
         }
+    }
+});
+
+// ------------------------------------------------------------------ a note that's open
+
+// CodeMirror's changes, applied to a text: each `from` and `to` is a place in the text before
+const applied = (before, changes) => {
+    let out = "", at = 0;
+    for (const { from, to, insert } of changes) {
+        assert.ok(from >= at && to >= from && to <= before.length, "in order, apart and inside the text");
+        out += before.slice(at, from) + insert;
+        at = to;
+    }
+    return out + before.slice(at);
+};
+
+// Opens a note in a stand-in editor, the cursor at `cursor`
+function open(app, map, path, cursor, mode = "source") {
+    const editor = { text: map.get(path), at: cursor, dispatched: [], saves: 0 };
+    const cm = {
+        get state() { return { doc: { toString: () => editor.text }, selection: { main: { anchor: editor.at, head: editor.at } } }; },
+        dispatch: (spec) => { editor.dispatched.push(spec); editor.text = applied(editor.text, spec.changes); editor.at = spec.selection.head; },
+    };
+    const view = { file: { path }, editor: { cm }, getMode: () => mode, save: async () => { editor.saves++; map.set(path, editor.text); }, currentMode: {} };
+    app.workspace.getLeavesOfType = () => [{ view }];
+    return editor;
+}
+
+test("lineChanges: any two texts: the changes give the second, and a line of its own keeps the cursor", () => {
+    let seed = 11;
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+    const words = ["", "a", "b", "\t- 4:30pm", "- [<] 4:00pm\tPlanning"];
+    for (let i = 0; i < 4000; i++) {
+        const lines = Array.from({ length: 1 + rnd(8) }, () => words[rnd(words.length)]);
+        const mine = rnd(lines.length + 1);
+        const next = lines.filter(() => rnd(4));
+        for (let k = rnd(4); k > 0; k--) next.splice(rnd(next.length + 1), 0, words[rnd(words.length)]);
+        const a = [...lines.slice(0, mine), "yours", ...lines.slice(mine)];
+        const b = [...next];
+        b.splice(rnd(b.length + 1), 0, "yours");
+        const before = a.join("\n"), after = b.join("\n");
+        const { changes, place } = cs.lineChanges(before, after);
+        assert.equal(applied(before, changes), after);
+        const at = a.slice(0, mine).join("\n").length + (mine ? 1 : 0) + 3;
+        assert.equal(after.slice(place(at) - 3, place(at) + 2), "yours");
+        // Any other place is still one
+        for (let p = 0; p <= before.length; p++) assert.ok(place(p) >= 0 && place(p) <= after.length);
+        // And without your line at all, and to and from nothing
+        const plainA = lines.join("\n"), plainB = next.join("\n");
+        assert.equal(applied(plainA, cs.lineChanges(plainA, plainB).changes), plainB);
+    }
+    // More lines than it compares: one change
+    const big = Array.from({ length: 700 }, (_, i) => `x${i}`), other = big.map((l) => `y${l}`);
+    const { changes } = cs.lineChanges(big.join("\n"), other.join("\n"));
+    assert.equal(changes.length, 1);
+    assert.equal(applied(big.join("\n"), changes), other.join("\n"));
+});
+
+test("run: a note that's open is changed in its editor: the cursor stays on your line, ⌘Z's history isn't touched, and it's saved", async () => {
+    const path = `${DAYS}/2026-09-16.md`;
+    const { app, map } = makeApp({ [path]: note("- [ ] Water the ferns") });
+    const state = newState(), sync = load(app, state);
+    const first = at("09", { key: "E1", id: "E1", title: "Planning" }), second = at("10", { key: "E2", id: "E2", title: "Standup" });
+    state.reads.cal = { events: [first, second] };
+    await sync.run();
+    // Typing under the second event, when the first moves below it and another comes in above
+    map.set(path, map.get(path).replace("\t- 10:30am", "\t- 10:30am\n\t- Ask about pr"));
+    const cursor = map.get(path).indexOf("about pr") + "about pr".length;
+    const editor = open(app, map, path, cursor);
+    let processed = 0;
+    const process = app.vault.process;
+    app.vault.process = (f, fn) => { if (f.path === path) processed++; return process(f, fn); };
+    state.reads.cal = { events: [{ ...first, start: "2026-09-16T17:00:00-04:00", end: "2026-09-16T17:30:00-04:00" }, second, at("08", { key: "E3", id: "E3", title: "Breakfast" })] };
+    assert.match(await sync.run(), /1 added, 1 updated/);
+    assert.equal(processed, 0, "not written behind the editor");
+    assert.ok(editor.text.slice(0, editor.at).endsWith("\t- Ask about pr"));
+    assert.equal(map.get(path), editor.text);
+    assert.equal(editor.saves, 1);
+    assert.deepEqual(plain(editor.dispatched[0].annotations), [{ addToHistory: false }, { userEvent: "obsidian-pm" }]);
+    // Nothing new: the editor isn't touched
+    await sync.run();
+    assert.equal(editor.dispatched.length, 1);
+});
+
+test("run: a note open in reading view, or with words not saved yet", async () => {
+    const path = `${DAYS}/2026-09-16.md`;
+    for (const mode of ["preview", "source"]) {
+        const { app, map } = makeApp({ [path]: note("- [ ] Water the ferns") });
+        const state = newState(), sync = load(app, state);
+        state.reads.cal = { events: [at("09")] };
+        const editor = open(app, map, path, 0, mode);
+        if (mode === "source") editor.text += "- [ ] Not saved yet\n";
+        await sync.run();
+        assert.match(map.get(path), /Planning/);
+        assert.equal(editor.dispatched.length, mode === "source" ? 1 : 0);
+        if (mode === "source") assert.match(map.get(path), /Not saved yet/);
     }
 });
