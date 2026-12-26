@@ -122,42 +122,66 @@ export default class EventLog {
     // For CalNav's Open Log Note (OBS-73's openLog, moved here from CalNav's script): the log of the event `title` on
     // `date`, at `start` (or all day), opened with the cursor in its body. The event's line is found as CalNav found it
     // (its title as the sync writes it, the same time first); a log it links is opened, or made under the name it
-    // links; with no link, a log named for the day and title is opened, or made, and the line is linked. Returns
-    // { status: "opened" | "created", name, path, linked, dailyNote } or { error }.
+    // links; with no link, a log named for the day and title is opened, or made, and the line is linked. One ⌘Z takes
+    // back what it wrote, the new log included, and shows the note you were on, or else the event's day (Undo.outside,
+    // OBS-422). Returns { status: "opened" | "created", name, path, linked, dailyNote } or { error }.
     /**
      * @param {{ date?: string, title?: string, start?: string | null, allDay?: boolean }} [event]
      * @returns {Promise<Opened>}
      */
     async openLog({ date, title: rawTitle, start = null, allDay = false } = {}) {
-        const sync = plainday.CalendarSync, tasks = plainday.AddTaskNote;
         const day = /** @type {MomentFn} */ (moment)(date, "YYYY-MM-DD", true);
         if (!day.isValid()) return { error: `${date} isn't a date` };
-        const title = sync.title({ title: rawTitle });
+        const title = plainday.CalendarSync.title({ title: rawTitle });
         const time = allDay ? "" : /** @type {MomentFn} */ (moment)(start).format("h:mma");
         const dailyPath = plainday.Schedule.dailyNotePath(day);
+        // The tab the log will open in, chosen now, so it's the one whose note ⌘Z shows again
+        const leaf = app.workspace.getLeaf(false);
+        const run = () => this.openLogIn(leaf, { date, title, time, allDay, dailyPath });
+        return plainday.Undo?.outside ? plainday.Undo.outside("Open Log Note", leaf, run, app.vault.getFileByPath(dailyPath) ? dailyPath : "") : run();
+    }
+
+    // openLog's work, the log opened in `leaf`
+    /**
+     * @param {WorkspaceLeaf} leaf
+     * @param {{ date: string, title: string, time: string, allDay: boolean, dailyPath: string }} event
+     * @returns {Promise<Opened>}
+     */
+    async openLogIn(leaf, { date, title, time, allDay, dailyPath }) {
+        const tasks = plainday.AddTaskNote;
+        // The day's open editors are saved before it's read on disk, and again once its line is written there
+        const saveDay = async () => {
+            for (const l of app.workspace.getLeavesOfType("markdown")) {
+                const view = /** @type {MarkdownView | undefined} */ (l.view);
+                if (view?.file?.path === dailyPath) await view.save?.();
+            }
+        };
+        await saveDay();
         const daily = app.vault.getFileByPath(dailyPath);
         const hit = daily ? this.eventLineFor(await app.vault.read(daily), title, time, allDay) : null;
         let name = this.nameFor(date, title);
         if (hit?.link) {
             const linkpath = hit.link[1].split("#")[0].trim();
             const file = app.metadataCache.getFirstLinkpathDest(linkpath, dailyPath);
-            if (file) return this.opened(file, "opened", { linked: true, dailyNote: true });
+            if (file) return this.opened(file, leaf, "opened", { linked: true, dailyNote: true });
             name = linkpath.split("/").pop().replace(/\.md$/, "");
         }
         const existing = app.metadataCache.getFirstLinkpathDest(name, dailyPath);
         if (hit && !hit.link) {
-            // The line links the log first, at its end before any ID, as Add note links it, so recording it finds it
-            await app.vault.process(daily, (text) => {
+            // The line links the log first, at its end before any ID, as Add note links it, so recording it finds it.
+            // Written as Schedule writes a note, so Undo records it.
+            await plainday.Schedule.rewrite(daily, (text) => {
                 const lines = text.split("\n");
                 if (lines[hit.i] !== hit.line) return text;
                 lines[hit.i] = tasks.endWith(hit.line, `[[${name}|${tasks.constructor.NOTE_MARK}]]`);
                 return lines.join("\n");
             });
+            await saveDay();
         }
-        if (existing) return this.opened(existing, "opened", { linked: !!hit, dailyNote: !!daily });
+        if (existing) return this.opened(existing, leaf, "opened", { linked: !!hit, dailyNote: !!daily });
         const made = await this.make({ date, title, name, time });
         if (!made) return { error: `Couldn't make the log ${name}` };
-        return this.opened(made.file, made.made ? "created" : "opened", { linked: !!hit, dailyNote: !!daily });
+        return this.opened(made.file, leaf, made.made ? "created" : "opened", { linked: !!hit, dailyNote: !!daily });
     }
 
     // The event line CalNav means, in a daily note's text: { i, line, link } (link, the log link ending the line, as a
@@ -190,20 +214,24 @@ export default class EventLog {
         return hit && { i: hit.i, line: hit.line, link: hit.link };
     }
 
-    // Opens `file` and puts the cursor at the end of its body, so you can start typing, then says what happened
+    // Opens `file` in `leaf` and puts the cursor at the end of its body, so you can start typing, then says what
+    // happened. For a log just made, the note `leaf` shows gets its step for ⌘Z first, as for New event log; one that
+    // was there leaves it alone, so ⌘Z there never takes a link off a day you can't see.
     /**
      * @param {TFile} file
+     * @param {WorkspaceLeaf} leaf
      * @param {"opened" | "created"} status
      * @param {{ linked?: boolean, dailyNote?: boolean }} [more]
      * @returns {Promise<Opened>}
      */
-    async opened(file, status, more = {}) {
-        await this.open(file);
+    async opened(file, leaf, status, more = {}) {
+        if (status === "created") plainday.Undo?.leaving?.();
+        await this.open(file, leaf);
         return { status, name: file.basename, path: file.path, ...more };
     }
 
-    // In `leaf` when given (Undo opening a log again on ⇧⌘Z), else in this tab. ⌘Z in a log New event log just made
-    // takes it back (OBS-392).
+    // In `leaf` when given (openLog, and Undo opening a log again on ⇧⌘Z), else in this tab. ⌘Z in a log New event log
+    // or openLog just made takes it back (OBS-392, OBS-422).
     /** @param {TFile} file @param {WorkspaceLeaf} [leaf] */
     async open(file, leaf) {
         const tab = leaf ?? app.workspace.getLeaf(false);

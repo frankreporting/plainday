@@ -455,3 +455,132 @@ test("New project's name box closed: nothing is recorded (OBS-392)", async () =>
     await U.command("NewProject", () => v.plainday.ProjectNotes.create("project"));
     assert.equal(last(), null);
 });
+
+// ------------------------------------------------------------------ Raycast's actions, and Jump to date (OBS-422)
+
+// Raycast's Open Log Note runs EventLog.openLog, its day, week and month actions JumpToDate.openNote. The tab they open
+// their note in shows the open note, as Obsidian's getLeaf(false) gives it.
+const DAY17 = day("2026-09-17"), STANDUP = "Inbox/2026-09-17 Kestrel standup.md";
+const EVENTS = "- [<] all day\tKestrel standup ^e-q7m2xk\n- [ ] Send the invoice\n";
+const fromRaycast = (options) => {
+    const { v, U, last } = setUp({ notes: { [DAY17]: EVENTS, [MOVED]: taskNote() }, at: 0, ...options });
+    const told = [], opened = [];
+    U.opened = async (leaf, file, by) => { told.push({ path: file.path, by, recording: U.live()?.name ?? null }); };
+    v.app.workspace.getLeaf = () => ({ view: v.app.workspace.activeLeaf.view, openFile: async (f, how) => { opened.push([f.path, how?.state?.mode ?? null]); v.open(f.path, 0); } });
+    const openLog = () => v.plainday.EventLog.openLog({ date: "2026-09-17", title: "Kestrel standup", allDay: true });
+    const openNote = (date, unit) => v.plainday.JumpToDate.openNote(v.plainday.JumpToDate.target(v.plainday.DatePrompt.result(date, unit), v.plainday.DatePrompt.weekRules()));
+    return { v, U, last, told, opened, openLog, openNote };
+};
+
+test("Open Log Note from an unrelated note, and from none: the record holds the day's line and the log made; ⌘Z takes both back, ⇧⌘Z writes them again (OBS-422)", async () => {
+    for (const reading of [false, true]) {
+        const { v, U, last, told, openLog } = fromRaycast({ open: MOVED });
+        v.reading(reading);
+        const was = v.notes();
+        assert.deepEqual(plain(await openLog()), { status: "created", name: "2026-09-17 Kestrel standup", path: STANDUP, linked: true, dailyNote: true });
+        const after = v.notes(), rec = last();
+        assert.match(after[DAY17], /Kestrel standup \[\[2026-09-17 Kestrel standup\|📝\]\] \^e-q7m2xk/);
+        assert.equal(rec.name, "Open Log Note");
+        assert.equal(rec.home, reading ? DAY17 : MOVED, reading ? "no note being edited: the event's day" : "the note you were on");
+        assert.deepEqual([...rec.notes.keys()], [DAY17]);
+        assert.deepEqual([...rec.made.keys()], [STANDUP]);
+        assert.deepEqual(told, [{ path: STANDUP, by: "EventLog", recording: "Open Log Note" }]);
+        // As from the log, the note the ⌘Z went through
+        await U.takeBack(rec, STANDUP);
+        assert.deepEqual(v.notes(), was);
+        await U.putBack(rec, STANDUP);
+        assert.deepEqual(v.notes(), after);
+        assert.deepEqual(plain(v.notices), []);
+    }
+});
+
+test("Open Log Note with the day open: its line is written in its editor, as the system's edit, unsaved typing there kept (OBS-422)", async () => {
+    const { v, last, openLog } = fromRaycast({ open: DAY17 });
+    await openLog();
+    assert.equal(last().home, DAY17);
+    assert.deepEqual([...last().made.keys()], [STANDUP]);
+    assert.match(v.notes()[DAY17], /Kestrel standup \[\[2026-09-17 Kestrel standup\|📝\]\] \^e-q7m2xk\n- \[ \] Send the invoice/);
+});
+
+test("Open Log Note for a log that's there: nothing made; with its line linked already, no record at all (OBS-422)", async () => {
+    const { v, U, last, openLog } = fromRaycast({ open: MOVED });
+    let left = 0;
+    U.leaving = () => { left++; };
+    await v.app.vault.create(STANDUP, "Notes\n");
+    assert.equal((await openLog()).status, "opened");
+    const rec = last();
+    assert.equal(rec.made.size, 0);
+    assert.deepEqual([...rec.notes.keys()], [DAY17], "the link it added to the event's line");
+    await U.takeBack(rec);
+    assert.equal(v.notes()[DAY17], EVENTS);
+    assert.equal(v.notes()[STANDUP], "Notes\n");
+    await U.putBack(rec);
+    v.open(MOVED, 0);
+    await openLog();
+    assert.equal(last(), rec, "linked already: nothing to record");
+    assert.equal(left, 0, "the note you were on gets no step, so ⌘Z there leaves the day's link");
+});
+
+test("Open Log Note on a day with no daily note, from no note: the day it made goes to the trash with the log (OBS-422)", async () => {
+    const { v, U, last, openLog } = fromRaycast({ notes: { [MOVED]: taskNote() }, open: MOVED });
+    v.reading(true);
+    const was = v.notes();
+    await openLog();
+    const after = v.notes(), rec = last();
+    assert.ok(after[DAY17]);
+    assert.equal(rec.home, "");
+    assert.deepEqual([...rec.made.keys()].sort(), [STANDUP, DAY17].sort());
+    await U.takeBack(rec, STANDUP);
+    assert.deepEqual(v.notes(), was);
+    await U.putBack(rec, STANDUP);
+    assert.deepEqual(v.notes(), after);
+});
+
+test("a day, a week and a month made from outside are recorded, their folders too; one that's there is only opened (OBS-422)", async () => {
+    for (const [date, unit, name] of [["2026-09-20", "day", "Open Daily Note"], ["2026-09-20", "week", "Open Weekly Note"], ["2026-09-01", "month", "Open Monthly Note"]]) {
+        const { v, U, last, told, opened, openNote } = fromRaycast({ open: DAY17 });
+        const was = v.notes();
+        const { file, made } = await openNote(date, unit);
+        const after = v.notes(), rec = last();
+        assert.equal(made, true);
+        assert.equal(rec.name, name);
+        assert.equal(rec.home, DAY17);
+        assert.deepEqual([...rec.made.keys()], [file.path]);
+        assert.deepEqual(told, [{ path: file.path, by: "JumpToDate", recording: name }]);
+        await U.takeBack(rec, file.path);
+        assert.deepEqual(v.notes(), was);
+        await U.putBack(rec, file.path);
+        assert.deepEqual(v.notes(), after);
+        v.open(DAY17, 0);
+        assert.equal((await openNote(date, unit)).made, false);
+        assert.equal(last(), rec, "nothing more to take back");
+        assert.deepEqual(opened, [[file.path, "source"], [file.path, null]], "a new note for editing; one that was there as your tab opens it");
+    }
+});
+
+test("Jump to date records the note it makes once you say Create, and nothing when you cancel; with ⌘⏎ it opens in a split and shows no note again (OBS-422)", async () => {
+    for (const [yes, split] of [[true, false], [true, true], [false, false]]) {
+        const { v, last } = fromRaycast({ open: DAY17 });
+        const jump = v.plainday.JumpToDate, leaf = v.app.workspace.getLeaf, asked = [];
+        v.app.workspace.getLeaf = (...a) => { asked.push(a); return a[0] ? { openFile: async () => {} } : leaf(); };
+        jump.skipping = () => false;
+        jump.confirm = async () => yes;
+        let pick = null;
+        v.plainday.DatePrompt.open = (title, onPick) => { pick = onPick; return {}; };
+        await jump.invoke();
+        await pick(v.plainday.DatePrompt.result("2026-09-20", "day"), { close() {} }, { metaKey: split });
+        assert.equal(day("2026-09-20") in v.notes(), yes);
+        assert.equal(last()?.name ?? null, yes ? "Jump to date" : null);
+        if (yes) assert.equal(last().home, split ? "" : DAY17);
+        assert.deepEqual(asked, yes ? [split ? ["split", "vertical"] : [false]] : []);
+        assert.deepEqual(plain(v.notices), []);
+    }
+});
+
+test("without Undo, Open Log Note and a day from outside still make and open their notes, as Raycast's tests load Plainday (OBS-422)", async () => {
+    const { v, openLog, openNote } = fromRaycast({ open: MOVED });
+    delete v.plainday.Undo;
+    assert.equal((await openLog()).status, "created");
+    assert.equal((await openNote("2026-09-20", "day")).made, true);
+    assert.equal(v.app.workspace.getActiveFile().path, day("2026-09-20"));
+});

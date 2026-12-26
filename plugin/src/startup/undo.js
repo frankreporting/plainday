@@ -29,7 +29,7 @@ import { app, plainday } from "../host.js";
  * A note the command made and opened in the tab it ran from (OBS-392): its path; the class that opens it again
  * (`by`); and once a ⌘Z in it showed the note the command ran from again in that tab (`leaf`), `back`, so the ⇧⌘Z
  * there that writes the command again opens it again in that tab
- * @typedef {{ path: string, by: "ProjectNotes" | "EventLog", back: boolean, leaf: WorkspaceLeaf | null }} Opened
+ * @typedef {{ path: string, by: "ProjectNotes" | "EventLog" | "JumpToDate", back: boolean, leaf: WorkspaceLeaf | null }} Opened
  *
  * A command's record (OBS-390): its name for a notice, the note it ran from (`home`, a path), and where it is:
  * waiting for its date box to be answered, recording, closed (⌘Z takes it back), or undone (⇧⌘Z writes it again).
@@ -72,12 +72,13 @@ import { app, plainday } from "../host.js";
  * writes go to now, the last record's id, the chain's next ⌘Z, how many ⌘Zs the chain has sent for this press, whether
  * it's putting back an edit it reached by mistake, the queue its writes wait in, the note whose next write from
  * outside its editor stays out of its history (`hush`, frontMatter), or is the step `ref` (hushed), the last ⌘Z
- * refused (`refused`, so its notice shows once), and how many take-backs and write-agains are queued or running
- * (`busy`).
+ * refused (`refused`, so its notice shows once), how many take-backs and write-agains are queued or running
+ * (`busy`), and the last action from outside Obsidian, once it's done (`outside`).
  * @typedef {{
  *   step?: StateEffectType<StepRef>, records: Rec[], slot?: Extension[], current: Rec | null, seq: number,
  *   expect: Expect | null, chained: number, reversing: boolean, queue: Promise<unknown>,
  *   hush?: { path: string, until: number, ref?: StepRef | null } | null, refused?: { id: number, at: number } | null, busy?: number,
+ *   outside?: Promise<void>,
  * }} Kept
  * @typedef {Window & { pmUndo?: Kept }} KeptWindow
  */
@@ -108,6 +109,8 @@ export default class Undo {
     //     note the command ran from again in that tab and presses ⌘Z there for you (handBack): that note takes the
     //     command back through its own history, the new note goes to the trash, and ⇧⌘Z there writes it all again
     //     and opens the new note again.
+    //   - Raycast's actions, and Jump to date when it makes a note, make a record too (outside, OBS-422): the event
+    //     log, day, week or month they make and open gets the same ⌘Z.
     //   - Which runs make a record: Schedule and Due date (COMMANDS), from your answer in their date box to their
     //     last write, and Add note, Add to project, Move to project, Convert to project and New event log (OBS-391)
     //     and New project, New area and New client (OBS-392) from the start, from the palette, a hotkey, the phone's
@@ -156,6 +159,8 @@ export default class Undo {
     static HUSH_MS = 2000;
     // How long a note being opened is waited for to show in its tab (showing; OBS-392)
     static OPEN_MS = 2000;
+    // How long an action from outside Obsidian waits for the one before it (outside; OBS-422)
+    static OUTSIDE_MS = 10000;
 
     // An edit tagged `userEvent` is ⌘Z or ⇧⌘Z
     /** @param {string | undefined} userEvent @returns {boolean} */
@@ -374,6 +379,31 @@ export default class Undo {
         return this.within(this.open(name, file.path, "recording"), run, true);
     }
 
+    // `run`, recorded as `name`: an action that opens its note in `leaf` and has no command of its own, such as
+    // Raycast's Open Log Note, or Jump to date once its question is answered (OBS-422). It ran from the note `leaf`
+    // shows in editing view, which ⌘Z in the new note shows again. With none there (an empty tab, a PDF, reading
+    // view, a new split), it ran from `fallback` (a path; a log's day), or from no note at all (""): then ⌘Z takes it
+    // back from the new note itself. One at a time, so two presses in Raycast don't write in each other's records.
+    /** @template T @param {string} name @param {WorkspaceLeaf | null} leaf @param {() => Promise<T>} run @param {string} [fallback] @returns {Promise<T>} */
+    async outside(name, leaf, run, fallback = "") {
+        const k = this.kept(), before = k.outside;
+        /** @type {() => void} */
+        let done = () => {};
+        k.outside = new Promise((r) => { done = r; });
+        try {
+            if (before) {
+                let timer = 0;
+                await Promise.race([before, new Promise((r) => { timer = window.setTimeout(r, Undo.OUTSIDE_MS); })]);
+                window.clearTimeout(timer);
+            }
+            const view = /** @type {MarkdownView | undefined} */ (leaf?.view);
+            const editing = view?.file && view.editor && (view.getMode?.() ?? "source") === "source";
+            return await this.within(this.open(name, editing ? view.file.path : fallback, "recording"), run, true);
+        } finally {
+            done();
+        }
+    }
+
     // `run` with `rec` as the record writes go to; closed once it's done when `close`
     /** @template T @param {Rec} rec @param {() => Promise<T>} run @param {boolean} [close] @returns {Promise<T>} */
     async within(rec, run, close = false) {
@@ -572,7 +602,8 @@ export default class Undo {
 
     // The tab that shows note `file` in editing view, with its text loaded: `leaf` when it does, else any. Opening a
     // note can finish a moment after openFile or the back button says it has: a plugin that wraps openFile, such as
-    // Vertical Tabs, opens it then, and can open it in another tab. Null after OPEN_MS.
+    // Vertical Tabs, opens it then, and can open it in another tab. Null after OPEN_MS, or at once when `leaf` shows
+    // it in reading view.
     /** @param {TFile} file @param {WorkspaceLeaf | null} leaf @returns {Promise<{ leaf: HistoryLeaf, view: MarkdownView } | null>} */
     async showing(file, leaf) {
         const shows = async (/** @type {WorkspaceLeaf | null | undefined} */ l) => {
@@ -583,7 +614,8 @@ export default class Undo {
         for (const end = Date.now() + Undo.OPEN_MS; ;) {
             if (await shows(leaf)) return { leaf: /** @type {HistoryLeaf} */ (leaf), view: /** @type {MarkdownView} */ (leaf?.view) };
             for (const l of app.workspace.getLeavesOfType("markdown")) if (await shows(l)) return { leaf: l, view: /** @type {MarkdownView} */ (l.view) };
-            if (Date.now() >= end) return null;
+            const view = /** @type {MarkdownView | undefined} */ (leaf?.view);
+            if (Date.now() >= end || (view?.file?.path === file.path && view.getMode?.() === "preview")) return null;
             await new Promise((r) => window.setTimeout(r, 20));
         }
     }
@@ -593,11 +625,13 @@ export default class Undo {
     // note leaves the tab's back and forward history. Then ⌘Z is pressed there for you: that note takes the command
     // back through its own history, as the walker (reach), the new note goes to the trash with the rest, and its
     // ⇧⌘Z writes it all again (putBack, which opens the new note again). The press goes through the command's own
-    // last edit there when that's what its history ends on (New event log's 📝); else a step of a new flip with no
-    // changes is put there and taken back at once, so it waits for ⇧⌘Z, live. The new note is saved first, so
+    // last step there when that's what its history ends on (New event log's 📝, or leaving's step with no changes);
+    // else a step of a new flip is put there and taken back at once, so it waits for ⇧⌘Z, live: with no changes, or,
+    // when the command wrote there and Obsidian dropped its history (a sync wrote to it meanwhile, OBS-396) or it
+    // wasn't open (a log's day, OBS-422), with what the command wrote (again). The new note is saved first, so
     // whether it changed since is read as its editor has it. When the note the command ran from can't take the press
-    // (it's gone, or not shown in editing view, or the command wrote there and its history doesn't end on that),
-    // the new note is the walker, as for a ⌘Z in any other note the command wrote (OBS-393).
+    // (it's gone, or not shown in editing view, or the command wrote there and its history ends on something else, or
+    // its lines changed since), the new note is the walker, as for a ⌘Z in any other note the command wrote (OBS-393).
     /** @param {Rec} rec @param {EditorView} view @returns {Promise<void>} */
     async handBack(rec, view) {
         const o = rec.opened, k = this.kept(), step = k.step;
@@ -610,7 +644,8 @@ export default class Undo {
         if (!leaf || !home || !step) return elsewhere();
         await /** @type {MarkdownView} */ (leaf.view).save?.();
         const h = leaf.history, at = (/** @type {HistoryEntry | undefined} */ e) => e?.state?.state?.file;
-        if (h && at(h.backHistory.at(-1)) === rec.home) await h.back();
+        const prior = h?.backHistory.at(-1);
+        if (h && at(prior) === rec.home && prior?.state?.state?.mode !== "preview") await h.back();
         else await leaf.openFile(home, { state: { mode: "source" }, eState: { focus: true } });
         const shown = await this.showing(home, leaf), cm = /** @type {CmEditor | undefined} */ (shown?.view.editor)?.cm;
         for (const l of new Set([leaf, shown?.leaf])) {
@@ -624,10 +659,11 @@ export default class Undo {
         o.back = true;
         o.leaf = shown.leaf;
         const last = [...rec.steps.entries()].filter(([, s]) => s.path === rec.home && s.done).sort(([a], [b]) => b - a)[0];
-        if (last && !Undo.blank(last[1])) {
+        let other = false;
+        if (last) {
             k.expect = { view: cm, dir: "undo", rec, i: last[0] };
             try {
-                undo(cm);
+                other = undo(cm);
             } finally {
                 k.expect = null;
             }
@@ -635,10 +671,26 @@ export default class Undo {
             await Promise.resolve();
             if (!last[1].done) return;
         }
-        if (rec.notes.has(rec.home)) return elsewhere();
-        const f = Undo.flip(rec, "closed");
-        cm.dispatch({ effects: step.of({ id: rec.id, i: rec.next++, f }), annotations: isolateHistory.of("full") });
-        undo(cm);
+        const w = rec.notes.get(rec.home);
+        if (!w) {
+            const f = Undo.flip(rec, "closed");
+            cm.dispatch({ effects: step.of({ id: rec.id, i: rec.next++, f }), annotations: isolateHistory.of("full") });
+            undo(cm);
+        } else if (other || !this.again(rec, shown.view, w)) elsewhere();
+    }
+
+    // The note `rec` ran from, shown in `view` with none of the command's steps in its history, though the command
+    // wrote there (`w`): its lines go back as they were by an edit kept out of the history, then are written again as
+    // a step of a new flip, which is taken back at once, so ⇧⌘Z there writes them, and everything else, again
+    // (OBS-396). False when its lines aren't found: they changed since.
+    /** @param {Rec} rec @param {MarkdownView} view @param {Wrote} w @returns {boolean} */
+    again(rec, view, w) {
+        const now = view.editor.getValue(), was = Undo.reapply(now, w.after, w.before);
+        if (was === null || was === now) return false;
+        this.writeEditor(view, now, was, null);
+        this.writeEditor(view, was, now, { id: rec.id, i: rec.next++, f: Undo.flip(rec, "closed") });
+        undo(/** @type {CmEditor} */ (view.editor).cm);
+        return true;
     }
 
     // ⇧⌘Z in the note `rec` ran from wrote it all again, after a ⌘Z in the note it made and opened had shown that note
