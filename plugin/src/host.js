@@ -83,7 +83,7 @@ export * as chronoEn from "chrono-node/en";
  * A tab's back and forward history, as its back and forward buttons use it: each entry is a view's
  * state, whose own state names the note it showed (`file`, a path); `back()` shows the last entry
  * of `backHistory`, as the back button does (Undo, OBS-392):
- * @typedef {{ state?: { state?: { file?: unknown } } }} HistoryEntry
+ * @typedef {{ state?: { state?: { file?: unknown, mode?: unknown } } }} HistoryEntry
  * @typedef {{ backHistory: HistoryEntry[], forwardHistory: HistoryEntry[], back(): Promise<void> }} LeafHistory
  * @typedef {WorkspaceLeaf & { history?: LeafHistory }} HistoryLeaf
  *

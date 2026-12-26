@@ -1009,7 +1009,7 @@ function tabs({ lag = 0 } = {}) {
     const editorInfoField = StateField.define({ create: () => ({ file: opening }), update: (v) => v });
     const extensions = () => [history(), editorInfoField, slot];
     // The editor of `file`, with Obsidian's history and Plainday's extensions, as an EditorView dispatches
-    const editorOf = (file, state) => {
+    const editorOf = (file, state, mode = "source") => {
         const cm = {
             get state() { return state; },
             dispatch(spec) {
@@ -1019,7 +1019,7 @@ function tabs({ lag = 0 } = {}) {
                 for (const l of state.facet(EditorView.updateListener)) l({ transactions: [tr], view: cm, state });
             },
         };
-        return { file, getMode: () => "source", save: async () => {}, editor: { cm, getValue: () => cm.state.doc.toString(), replaceRange: (text, from, to) => cm.dispatch({ changes: { from, to, insert: text }, userEvent: ORIGIN }) } };
+        return { file, getMode: () => mode, save: async () => {}, editor: { cm, getValue: () => cm.state.doc.toString(), replaceRange: (text, from, to) => cm.dispatch({ changes: { from, to, insert: text }, userEvent: ORIGIN }) } };
     };
     const leaf = {
         view: null,
@@ -1029,36 +1029,38 @@ function tabs({ lag = 0 } = {}) {
                 const e = this.backHistory.pop();
                 if (!e) return;
                 this.forwardHistory.push(leaf.entry());
-                await leaf.later(e.state.state.file);
+                await leaf.later(e.state.state.file, e.state.state.mode);
             },
         },
         changed: 0,
-        entry: () => ({ state: { type: "markdown", state: { file: leaf.view.file.path } } }),
+        entry: () => (leaf.view.file ? { state: { type: "markdown", state: { file: leaf.view.file.path, mode: leaf.view.getMode() } } } : { state: { type: "empty", state: {} } }),
         trigger(name) { if (name === "history-change") leaf.changed++; },
-        async openFile(file) {
+        async openFile(file, { state = {} } = {}) {
             if (leaf.view) {
                 leaf.history.backHistory.push(leaf.entry());
                 leaf.history.forwardHistory = [];
             }
-            await leaf.later(file.path);
+            await leaf.later(file.path, state.mode);
         },
-        async later(path) {
-            if (lag) setTimeout(() => void leaf.show(path), lag);
-            else await leaf.show(path);
+        async later(path, mode) {
+            if (lag) setTimeout(() => void leaf.show(path, mode), lag);
+            else await leaf.show(path, mode);
         },
-        async show(path) {
+        // The note at `path`, in editing view unless `mode` is "preview"; an empty tab for null
+        async show(path, mode = "source") {
             const was = leaf.view;
-            if (was && vault.has(was.file.path)) {
+            if (was?.file && vault.has(was.file.path)) {
                 const json = was.editor.cm.state.toJSON({ history: historyField });
                 if ([...json.history.done, ...json.history.undone].some((e) => e.changes)) kept.set(was.file.path, { length: json.doc.length, history: json.history });
             }
             await Promise.resolve();
+            if (path === null) { leaf.view = {}; return; }
             const file = fileOf(path), text = vault.get(path), k = kept.get(path);
             opening = file;
             const state = k && k.length === text.length
                 ? EditorState.fromJSON({ doc: text, selection: { ranges: [{ anchor: 0, head: 0 }], main: 0 }, history: k.history }, { extensions: extensions() }, { history: historyField })
                 : EditorState.create({ doc: text, extensions: extensions() });
-            leaf.view = editorOf(file, state);
+            leaf.view = editorOf(file, state, mode);
         },
     };
     const app = {
@@ -1077,7 +1079,7 @@ function tabs({ lag = 0 } = {}) {
             createFolder: async (p) => { folders.add(p); },
             process: async (f, fn) => {
                 const t = fn(vault.get(f.path));
-                if (leaf.view?.file.path === f.path) leaf.view.editor.cm.dispatch({ changes: { from: 0, to: leaf.view.editor.cm.state.doc.length, insert: t }, userEvent: "set" });
+                if (leaf.view?.file?.path === f.path) leaf.view.editor.cm.dispatch({ changes: { from: 0, to: leaf.view.editor.cm.state.doc.length, insert: t }, userEvent: "set" });
                 vault.set(f.path, t);
                 return t;
             },
@@ -1092,11 +1094,12 @@ function tabs({ lag = 0 } = {}) {
     };
     const plainday = {
         plugin: { registerEditorExtension: (e) => { slot = e; } },
-        TaskIds: { readNow: async (f) => (leaf.view?.file.path === f.path ? leaf.view.editor.getValue() : vault.get(f.path)), touched() {} },
+        TaskIds: { readNow: async (f) => (leaf.view?.file?.path === f.path ? leaf.view.editor.getValue() : vault.get(f.path)), touched() {} },
         CheckOff: { ticks: () => false },
         // As ProjectNotes and EventLog open a note they made: in the tab given, else this one, then Undo told
         ProjectNotes: { look: async (f, kind) => looks.push([f.path, kind]), async open(file, tab = leaf) { await tab.openFile(file); await plainday.Undo.opened(tab, file, "ProjectNotes"); } },
         EventLog: { async open(file, tab = leaf) { await tab.openFile(file); await plainday.Undo.opened(tab, file, "EventLog"); } },
+        JumpToDate: { async open(file, tab = leaf) { await tab.openFile(file); await plainday.Undo.opened(tab, file, "JumpToDate"); } },
     };
     const context = vm.createContext({
         EditorView, EditorState, StateEffect, Transaction, invertedEffects, isolateHistory, undo, redo, editorInfoField,
@@ -1116,9 +1119,9 @@ function tabs({ lag = 0 } = {}) {
         }
     };
     // The tab opens the note it shows first
-    const start = async (path = HOME) => {
+    const start = async (path = HOME, mode) => {
         await U.invoke();
-        await leaf.show(path);
+        await leaf.show(path, mode);
     };
     // The tab, once it shows what it was last asked to
     const shown = () => new Promise((r) => setTimeout(r, lag * 3));
@@ -1136,9 +1139,9 @@ function tabs({ lag = 0 } = {}) {
     };
     // New event log, run from the note the tab shows: the 📝 on the day's event line, through its editor when the tab
     // shows the day, else on disk, as Schedule.rewrite writes a note that isn't open; then the log made and opened
-    const newEventLog = async () => {
-        await U.command("NewEventLog", async () => {
-            if (leaf.view.file.path === HOME) {
+    const newEventLog = async (record = (run) => U.command("NewEventLog", run)) => {
+        await record(async () => {
+            if (leaf.view.file?.path === HOME && leaf.view.getMode() === "source") {
                 const cm = leaf.view.editor.cm, at = cm.state.doc.toString().indexOf("Kestrel standup") + "Kestrel standup".length;
                 leaf.view.editor.replaceRange(" [[2026-09-17 Kestrel standup|📝]]", at, at);
             } else {
@@ -1152,10 +1155,19 @@ function tabs({ lag = 0 } = {}) {
             await plainday.EventLog.open(file);
         });
     };
+    // Open Log Note from Raycast, as EventLog.openLog makes the log, and Open Daily Note, as JumpToDate.openNote makes a
+    // day (OBS-422)
+    const openLog = () => newEventLog((run) => U.outside("Open Log Note", leaf, run, HOME));
+    const openDay = (path, text = "- [ ] From its template\n") => U.outside("Open Daily Note", leaf, async () => {
+        let file = fileOf(path);
+        if (!file) U.made(file = await app.vault.create(path, text));
+        U.leaving();
+        await plainday.JumpToDate.open(file, leaf);
+    });
     const shows = () => leaf.view.file.path;
     const cm = () => leaf.view.editor.cm;
     const inHistory = (h) => [...h.backHistory, ...h.forwardHistory].map((e) => e.state.state.file);
-    return { U, app, vault, folders, notices, trashed, looks, kept, leaf, settle, start, newProject, newEventLog, shows, cm, files: inHistory, fileOf, shown, records: () => context.window.pmUndo.records };
+    return { U, app, vault, folders, notices, trashed, looks, kept, leaf, settle, start, newProject, newEventLog, openLog, openDay, shows, cm, files: inHistory, fileOf, shown, records: () => context.window.pmUndo.records };
 }
 
 for (const lag of [0, 30]) test(`New project: ⌘Z in the note it opened puts it and its folder in the trash and shows the day again in that tab; ⇧⌘Z there makes it again and opens it; ⌘Z there takes it back again; ⌘Z back on the day leaves it in the trash${lag ? ", with the tab a moment behind openFile" : ""}`, async () => {
@@ -1294,18 +1306,39 @@ test("a synced write into the open new note: the first ⌘Z takes it back, as in
     assert.equal(s.vault.get(p.path), undefined);
 });
 
-test("the day's history not given back (its length changed meanwhile): ⌘Z in the log still takes the 📝 off and the log back, from the log", async () => {
+test("a sync wrote to the day while the log had the tab: ⌘Z in the log takes the 📝 and the log back and keeps the synced line; ⇧⌘Z on the day makes both again, each time (OBS-396)", async () => {
     const s = tabs();
     await s.start();
     await s.newEventLog();
-    // A sync wrote to the day while the log had the tab
+    // Its length changed, so Obsidian drops the day's undo history
     s.vault.set(HOME, `${s.vault.get(HOME)}- [ ] Synced in\n`);
+    const after = s.vault.get(HOME), log = s.vault.get(LOG);
+    for (let round = 0; round < 3; round++) {
+        undo(s.cm());
+        await s.settle();
+        assert.equal(s.shows(), HOME);
+        assert.equal(s.vault.get(HOME), `${DAY}- [ ] Synced in\n`, "the 📝 off, the synced line kept");
+        assert.equal(s.vault.get(LOG), undefined);
+        redo(s.cm());
+        await s.settle();
+        assert.equal(s.vault.get(HOME), after, "the 📝 back");
+        assert.equal(s.vault.get(LOG), log, "the log made again");
+        assert.equal(s.shows(), LOG, "and opened");
+    }
+    assert.deepEqual(s.notices, []);
+});
+
+test("the day's line changed in that sync too: ⌘Z in the log puts the log in the trash, leaves the line, and says so", async () => {
+    const s = tabs();
+    await s.start();
+    await s.newEventLog();
+    const changed = s.vault.get(HOME).replace("Kestrel standup [[", "Kestrel standup, moved [[");
+    s.vault.set(HOME, changed);
     undo(s.cm());
     await s.settle();
-    assert.equal(s.shows(), HOME);
-    assert.equal(s.vault.get(HOME), `${DAY}- [ ] Synced in\n`, "the 📝 off, the synced line kept");
+    assert.equal(s.vault.get(HOME), changed);
     assert.equal(s.vault.get(LOG), undefined);
-    assert.deepEqual(s.notices, []);
+    assert.deepEqual(s.notices, ["Undo left 2026-09-17 as it is: changed after New event log"]);
 });
 
 test("a log that was there already: the command made nothing, so ⌘Z in it acts as ever", async () => {
@@ -1351,4 +1384,128 @@ for (const trip of ["back", "again", "each"]) test(`New event log run from a pro
         assert.equal(s.cm().state.doc.toString(), "# Kestrel\n\n- [ ] Draft the wireframes\n", "nothing in the note itself");
     }
     assert.deepEqual(s.notices, []);
+});
+
+// ------------------------------------------------------------------ actions from outside Obsidian (OBS-422)
+
+const COPY = "Projects/Kestrel/Write brochure copy.md", COPY_TEXT = "# Write brochure copy\n";
+const typeIn = (s, text) => s.cm().dispatch({ changes: { from: s.cm().state.doc.length, insert: text }, userEvent: "input.type" });
+
+for (const lag of [0, 30]) test(`Raycast's Open Log Note from an unrelated note: ⌘Z in the log takes it and the day's 📝 back and shows that note, your typing there kept; ⇧⌘Z and ⌘Z again; one more ⌘Z takes back the typing${lag ? ", with the tab a moment behind openFile" : ""}`, async () => {
+    const s = tabs({ lag });
+    s.vault.set(COPY, COPY_TEXT);
+    await s.start(COPY);
+    typeIn(s, "Typed first\n");
+    await s.openLog();
+    const after = s.vault.get(HOME), log = s.vault.get(LOG);
+    assert.equal(s.shows(), LOG);
+    assert.equal(s.records()[0].name, "Open Log Note");
+    for (const [press, day, made, shown] of [[undo, DAY, undefined, COPY], [redo, after, log, LOG], [undo, DAY, undefined, COPY]]) {
+        press(s.cm());
+        await s.settle();
+        assert.equal(s.vault.get(HOME), day);
+        assert.equal(s.vault.get(LOG), made);
+        assert.equal(s.shows(), shown);
+        assert.equal(s.vault.get(COPY), `${COPY_TEXT}Typed first\n`);
+    }
+    undo(s.cm());
+    await s.settle();
+    assert.equal(s.vault.get(COPY), COPY_TEXT, "one press, no dead one first");
+    assert.equal(s.vault.get(LOG), undefined);
+    assert.deepEqual(s.notices, []);
+});
+
+for (const [from, path, mode] of [["an empty tab", null], ["a note in reading view", COPY, "preview"], ["the day in reading view", HOME, "preview"]]) {
+    test(`Raycast's Open Log Note from ${from}: ⌘Z in the log takes it back and shows the event's day in editing view; ⇧⌘Z there makes it again, each time`, async () => {
+        const s = tabs();
+        s.vault.set(COPY, COPY_TEXT);
+        await s.start(path, mode);
+        await s.openLog();
+        const after = s.vault.get(HOME), log = s.vault.get(LOG);
+        assert.match(after, /\|📝\]\]/);
+        for (let round = 0; round < 3; round++) {
+            undo(s.cm());
+            await s.settle();
+            assert.equal(s.shows(), HOME);
+            assert.equal(s.leaf.view.getMode(), "source");
+            assert.equal(s.vault.get(HOME), DAY);
+            assert.equal(s.vault.get(LOG), undefined);
+            redo(s.cm());
+            await s.settle();
+            assert.equal(s.shows(), LOG);
+            assert.equal(s.vault.get(HOME), after);
+            assert.equal(s.vault.get(LOG), log);
+        }
+        assert.deepEqual(s.notices, []);
+    });
+}
+
+test("Raycast's Open Daily Note makes a day: ⌘Z there puts it in the trash and shows the note you were on, ⇧⌘Z makes and opens it again; a day that was there keeps no record", async () => {
+    const s = tabs(), DAY20 = "Reference/Planner/days/2026-09-20.md";
+    await s.start();
+    typeIn(s, "- [ ] Typed first\n");
+    const typed = s.vault.get(HOME);
+    await s.openDay(DAY20);
+    const text = s.vault.get(DAY20);
+    for (let round = 0; round < 2; round++) {
+        undo(s.cm());
+        await s.settle();
+        assert.equal(s.shows(), HOME);
+        assert.equal(s.vault.get(DAY20), undefined);
+        assert.equal(s.vault.get(HOME), typed);
+        redo(s.cm());
+        await s.settle();
+        assert.equal(s.shows(), DAY20);
+        assert.equal(s.vault.get(DAY20), text);
+    }
+    const kept = s.records().length;
+    await s.openDay(DAY18);
+    assert.equal(s.records().length, kept, "only opened");
+    undo(s.cm());
+    await s.settle();
+    assert.equal(s.shows(), DAY18);
+    assert.ok(s.vault.has(DAY18));
+    assert.deepEqual(s.notices, []);
+});
+
+test("Raycast's Open Daily Note from an empty tab: ⌘Z puts the day in the trash", async () => {
+    const s = tabs(), DAY20 = "Reference/Planner/days/2026-09-20.md";
+    await s.start(null);
+    await s.openDay(DAY20);
+    undo(s.cm());
+    await s.settle();
+    assert.equal(s.vault.get(DAY20), undefined);
+    assert.deepEqual(s.trashed, [DAY20]);
+    assert.deepEqual(s.notices, []);
+});
+
+test("two Raycast actions at once run one after the other, each with its own record; one that fails doesn't stop the next", async () => {
+    const s = tabs(), DAY20 = "Reference/Planner/days/2026-09-20.md";
+    await s.start();
+    const failing = s.U.outside("Open Daily Note", s.leaf, async () => { throw new Error("no"); });
+    await Promise.all([assert.rejects(failing, /no/), s.openLog(), s.openDay(DAY20)]);
+    assert.deepEqual([...s.records()].map((r) => [r.name, r.home, [...r.made.keys()]]), [["Open Log Note", HOME, [LOG]], ["Open Daily Note", LOG, [DAY20]]], "each its own");
+    undo(s.cm());
+    await s.settle();
+    assert.equal(s.vault.get(DAY20), undefined);
+    assert.equal(s.shows(), LOG, "back in the log");
+    undo(s.cm());
+    await s.settle();
+    assert.equal(s.vault.get(LOG), undefined);
+    assert.equal(s.shows(), HOME);
+    assert.equal(s.vault.get(HOME), DAY);
+    assert.deepEqual(s.notices, []);
+});
+
+test("Raycast's Open Log Note while a Plainday command waits for its date: the command keeps its own record", async () => {
+    const s = tabs();
+    await s.start();
+    let waiting = null;
+    await s.U.command("Schedule", async () => {
+        waiting = s.records()[0];
+        await s.openLog();
+        s.U.answered();
+        assert.equal(waiting.state, "recording");
+    });
+    assert.deepEqual([...s.records()].map((r) => r.name), ["Open Log Note"], "Schedule wrote nothing");
 });

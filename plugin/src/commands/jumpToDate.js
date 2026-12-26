@@ -1,7 +1,7 @@
 import { Modal, moment, Notice } from "obsidian";
 import { app, plainday } from "../host.js";
 
-/** @import { TFile } from "obsidian" */
+/** @import { TFile, WorkspaceLeaf } from "obsidian" */
 /** @import { MomentFn } from "../host.js" */
 /** @import { Period, WeekRules } from "../shared/datePrompt.js" */
 /**
@@ -31,14 +31,8 @@ export default class JumpToDate {
             let target;
             try {
                 target = this.target(result, rules);
-                let file = app.vault.getFileByPath(target.path);
-                if (!file) {
-                    if (!this.skipping() && !(await this.confirm(target))) return;
-                    file = await this.create(target);
-                }
-                const split = event.metaKey || event.ctrlKey;
-                const leaf = split ? app.workspace.getLeaf("split", "vertical") : app.workspace.getLeaf(false);
-                await leaf.openFile(file);
+                if (!app.vault.getFileByPath(target.path) && !this.skipping() && !(await this.confirm(target))) return;
+                await this.openNote(target, { split: event.metaKey || event.ctrlKey, name: "Jump to date" });
             } catch (err) {
                 console.error("JumpToDate:", err);
                 new Notice(`Couldn't open ${target ? this.title(target) : "that note"}: ${err.message}`);
@@ -162,6 +156,37 @@ export default class JumpToDate {
      */
     periodName({ date, unit }, rules) {
         return /** @type {MomentFn} */ (moment)(date, "YYYY-MM-DD", true).locale(rules.locale).format(rules.format[unit]);
+    }
+
+    // Opens the note `target` names in this tab, or in a split to the right, making it first when it isn't there,
+    // without asking. One ⌘Z in a note it made puts it in the trash and shows the note you were on (Undo.outside,
+    // OBS-422). `name` is what a notice calls it. Raycast's Open Daily, Weekly and Monthly Note call this from
+    // outside (RAY-84), so it keeps its arguments and its result: { file, made }.
+    /**
+     * @param {JumpTarget} target
+     * @param {{ split?: boolean, name?: string }} [options]
+     * @returns {Promise<{ file: TFile, made: boolean }>}
+     */
+    async openNote(target, { split = false, name = `Open ${target.kind[0].toUpperCase()}${target.kind.slice(1)} Note` } = {}) {
+        JumpToDate.stopUnlessSetUp();
+        // This tab, chosen now, so it's the one whose note ⌘Z shows again; a split is new, so it has none
+        const tab = split ? null : app.workspace.getLeaf(false);
+        const run = async () => {
+            const there = app.vault.getFileByPath(target.path), file = there ?? await this.create(target);
+            plainday.Undo?.leaving?.();
+            const leaf = tab ?? app.workspace.getLeaf("split", "vertical");
+            await (there ? leaf.openFile(there) : this.open(file, leaf));
+            return { file, made: !there };
+        };
+        return plainday.Undo?.outside ? plainday.Undo.outside(name, tab, run) : run();
+    }
+
+    // `file`, a note just made, opened in `leaf`: by openNote, and by Undo when ⇧⌘Z makes it again. In editing view, as
+    // a new log opens, since ⌘Z works only there and a tab in reading view would keep to it.
+    /** @param {TFile} file @param {WorkspaceLeaf} leaf @returns {Promise<void>} */
+    async open(file, leaf) {
+        await leaf.openFile(file, { state: { mode: "source" }, eState: { focus: true } });
+        await plainday.Undo?.opened?.(leaf, file, "JumpToDate");
     }
 
     // The note a date opens: { path, name, kind, when, result }, where PeriodicNotes puts it. CalNav calls
